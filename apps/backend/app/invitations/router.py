@@ -1,0 +1,342 @@
+from datetime import UTC, datetime
+from pathlib import Path as FilePath
+from typing import Annotated
+from uuid import UUID, uuid4
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi.responses import FileResponse
+from pydantic import TypeAdapter
+from sqlalchemy import func, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.admin.audit import record
+from app.admin.router import verify_actor
+from app.auth.contracts import AccountView
+from app.auth.router import current_account, same_origin, sessions
+from app.catalog.contracts import Revision
+from app.catalog.models import Category, Template, TemplateVersion
+from app.config import settings
+from app.identity.models import Creator
+from app.identity.router import CreatorView, me
+from app.invitations.access import configure, require_access, set_grant, status, verify_pin
+from app.invitations.attachments import configure_attachments, ids, views
+from app.invitations.contracts import (
+    AccessStatus,
+    AdminInvitation,
+    AdminInvitationPage,
+    InvitationContent,
+    InvitationCreate,
+    InvitationPersonalization,
+    InvitationUpdate,
+    InvitationView,
+    PublicInvitation,
+    RecipientReply,
+    Snapshot,
+    Status,
+    UnlockRequest,
+)
+from app.invitations.models import Invitation
+from app.media.models import MediaAsset
+from app.payments.router import guard_mutation
+
+router = APIRouter(prefix="/api", tags=["invitations"])
+Owner = Annotated[CreatorView, Depends(me)]
+Admin = Annotated[AccountView, Depends(current_account)]
+Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
+
+
+def validate_content(content: InvitationPersonalization, snapshot: Snapshot) -> None:
+    if content.theme not in snapshot.template.themes:
+        raise HTTPException(422, "Theme unavailable")
+    if "background" in content.model_fields_set and not snapshot.template.background.allows(
+        content.background
+    ):
+        raise HTTPException(422, "Background unavailable")
+
+
+async def view(db: AsyncSession, row: Invitation) -> InvitationView:
+    attachments = await views(db, row)
+    return InvitationView(
+        id=row.id,
+        template_id=row.template_id,
+        template_version=row.template_version,
+        snapshot=Snapshot.model_validate(row.snapshot),
+        content=InvitationContent.model_validate(row.content),
+        attachments=attachments,
+        status=TypeAdapter(Status).validate_python(row.status),
+        token=row.token,
+        opens_at=row.opens_at,
+        pin_enabled=row.pin_hash is not None,
+        expires_at=row.expires_at,
+        revision=row.revision,
+        created_at=row.created_at,
+        opened_at=row.opened_at,
+        response=RecipientReply.model_validate(row.response) if row.response else None,
+        responded_at=row.responded_at,
+    )
+
+
+async def owned(db: AsyncSession, invitation_id: UUID, owner: UUID, revision: int) -> Invitation:
+    row = await db.scalar(
+        select(Invitation)
+        .where(Invitation.id == invitation_id, Invitation.creator_id == owner)
+        .with_for_update()
+    )
+    if row is None:
+        raise HTTPException(404, "Invitation not found")
+    if row.revision != revision:
+        raise HTTPException(409, "Stale revision")
+    return row
+
+
+async def lookup_public(db: AsyncSession, token: str, lock: bool = False) -> Invitation:
+    query = select(Invitation).where(Invitation.token == token, Invitation.status == "published")
+    row = await db.scalar(query.with_for_update() if lock else query)
+    if row is None:
+        raise HTTPException(404, "Invitation unavailable")
+    if row.expires_at is None or row.expires_at <= datetime.now(UTC):
+        raise HTTPException(410, "Invitation expired")
+    return row
+
+
+async def public(db: AsyncSession, token: str, request: Request, lock: bool = False) -> Invitation:
+    row = await lookup_public(db, token, lock)
+    require_access(row, request)
+    return row
+
+
+@router.post("/invitations", status_code=201, dependencies=[Depends(same_origin)])
+async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
+    async with sessions() as db, db.begin():
+        await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
+        if (
+            await db.scalar(
+                select(func.count())
+                .select_from(Invitation)
+                .where(Invitation.creator_id == owner.id)
+            )
+            or 0
+        ) >= 100:
+            raise HTTPException(409, "Invitation limit reached")
+        result = (
+            await db.execute(
+                select(Template, Category, TemplateVersion)
+                .join(Category, Category.id == Template.category_id)
+                .join(
+                    TemplateVersion,
+                    (TemplateVersion.template_id == Template.id)
+                    & (TemplateVersion.version == Template.published_version),
+                )
+                .where(
+                    Template.id == payload.template_id,
+                    TemplateVersion.version == payload.template_version,
+                    Category.enabled,
+                )
+            )
+        ).one_or_none()
+        if result is None:
+            raise HTTPException(409, "Template version unavailable")
+        template, category, version = result
+        snapshot = Snapshot.model_validate(
+            {
+                "category_id": category.id,
+                "category_label": category.label,
+                "icon": category.icon,
+                "template": version.content,
+            }
+        )
+        validate_content(payload.content, snapshot)
+        row = Invitation(
+            id=uuid4(),
+            creator_id=owner.id,
+            template_id=template.id,
+            template_version=version.version,
+            snapshot=snapshot.model_dump(mode="json"),
+            content=InvitationContent.from_template(payload.content, snapshot.template).model_dump(
+                mode="json"
+            ),
+            status="draft",
+            revision=1,
+            created_at=datetime.now(UTC),
+            notify_attempts=0,
+        )
+        await configure(row, payload)
+        db.add(row)
+        await configure_attachments(db, row, owner.id, payload)
+        return await view(db, row)
+
+
+@router.get("/invitations")
+async def listing(owner: Owner) -> list[InvitationView]:
+    async with sessions() as db:
+        rows = await db.scalars(
+            select(Invitation)
+            .where(Invitation.creator_id == owner.id)
+            .order_by(Invitation.created_at.desc())
+            .limit(100)
+        )
+        return [await view(db, row) for row in rows]
+
+
+@router.put("/invitations/{invitation_id}", dependencies=[Depends(same_origin)])
+async def update(invitation_id: UUID, payload: InvitationUpdate, owner: Owner) -> InvitationView:
+    async with sessions() as db, db.begin():
+        row = await owned(db, invitation_id, owner.id, payload.revision)
+        if row.status != "draft":
+            raise HTTPException(409, "Only drafts can be edited")
+        await guard_mutation(db, row.id)
+        snapshot = Snapshot.model_validate(row.snapshot)
+        validate_content(payload.content, snapshot)
+        await configure(row, payload)
+        await configure_attachments(db, row, owner.id, payload)
+        row.content = InvitationContent.from_template(
+            payload.content, snapshot.template
+        ).model_dump(mode="json")
+        row.revision += 1
+        return await view(db, row)
+
+
+@router.post("/invitations/{invitation_id}/revoke", dependencies=[Depends(same_origin)])
+async def revoke(invitation_id: UUID, payload: Revision, owner: Owner) -> InvitationView:
+    async with sessions() as db, db.begin():
+        row = await owned(db, invitation_id, owner.id, payload.revision)
+        if row.status != "published":
+            raise HTTPException(409, "Invitation is not published")
+        row.status, row.token = "revoked", None
+        row.revision += 1
+        return await view(db, row)
+
+
+@router.delete("/invitations/{invitation_id}", status_code=204, dependencies=[Depends(same_origin)])
+async def remove(invitation_id: UUID, payload: Revision, owner: Owner) -> None:
+    async with sessions() as db, db.begin():
+        row = await owned(db, invitation_id, owner.id, payload.revision)
+        if row.status == "published":
+            raise HTTPException(409, "Revoke before deletion")
+        await guard_mutation(db, row.id)
+        await db.delete(row)
+
+
+@router.get("/public/invitations/{token}/access")
+async def access_status(token: Token, request: Request) -> AccessStatus:
+    async with sessions() as db:
+        return status(await lookup_public(db, token), request)
+
+
+@router.post(
+    "/public/invitations/{token}/unlock", status_code=204, dependencies=[Depends(same_origin)]
+)
+async def unlock(token: Token, payload: UnlockRequest, response: Response) -> None:
+    async with sessions() as db, db.begin():
+        row = await lookup_public(db, token, True)
+        result = await verify_pin(row, payload.pin)
+    if result != 204:
+        raise HTTPException(result, "PIN unavailable or incorrect")
+    set_grant(row, response)
+
+
+@router.get("/public/invitations/{token}")
+async def recipient(token: Token, request: Request) -> PublicInvitation:
+    async with sessions() as db:
+        row = await public(db, token, request)
+        snapshot = Snapshot.model_validate(row.snapshot)
+        attachments = await views(db, row)
+        assert row.expires_at is not None
+        return PublicInvitation(
+            title=snapshot.template.title,
+            default_message=snapshot.template.message,
+            icon=snapshot.icon,
+            animation=snapshot.template.animation,
+            content=InvitationContent.model_validate(row.content),
+            attachments=attachments,
+            responded=row.responded_at is not None,
+            expires_at=row.expires_at,
+        )
+
+
+@router.post(
+    "/public/invitations/{token}/open", status_code=204, dependencies=[Depends(same_origin)]
+)
+async def opened(token: Token, request: Request) -> None:
+    async with sessions() as db, db.begin():
+        row = await public(db, token, request, True)
+        if row.opened_at is None:
+            row.opened_at = datetime.now(UTC)
+
+
+@router.post(
+    "/public/invitations/{token}/reply", status_code=204, dependencies=[Depends(same_origin)]
+)
+async def reply(token: Token, payload: RecipientReply, request: Request) -> None:
+    async with sessions() as db, db.begin():
+        row = await public(db, token, request, True)
+        if row.responded_at is not None:
+            if row.response == payload.model_dump(mode="json"):
+                return
+            raise HTTPException(409, "Already answered")
+        content = InvitationContent.model_validate(row.content)
+        if not content.accepts(payload):
+            raise HTTPException(422, "Invalid response")
+        now = datetime.now(UTC)
+        row.opened_at = row.opened_at or now
+        row.response, row.responded_at, row.notify_after = payload.model_dump(mode="json"), now, now
+
+
+@router.get("/public/invitations/{token}/media/{asset_id}")
+async def public_media(token: Token, request: Request, asset_id: UUID) -> FileResponse:
+    async with sessions() as db:
+        row = await public(db, token, request)
+        if asset_id not in await ids(db, row):
+            raise HTTPException(404, "Media not found")
+        media = await db.get(MediaAsset, asset_id)
+        if media is None:
+            raise HTTPException(404, "Media not found")
+        destination = FilePath(settings.media_root) / media.id.hex
+        if not destination.is_file():
+            raise HTTPException(404, "Media not found")
+        return FileResponse(
+            destination,
+            media_type=media.mime,
+            headers={"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"},
+        )
+
+
+@router.get("/admin/invitations")
+async def admin_listing(
+    _: Admin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    status: Status | None = None,
+    creator_id: UUID | None = None,
+) -> AdminInvitationPage:
+    async with sessions() as db:
+        query = select(Invitation)
+        if status is not None:
+            query = query.where(Invitation.status == status)
+        if creator_id is not None:
+            query = query.where(Invitation.creator_id == creator_id)
+        total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        rows = await db.scalars(
+            query.order_by(Invitation.created_at.desc(), Invitation.id).limit(limit).offset(offset)
+        )
+        return AdminInvitationPage(
+            items=[AdminInvitation.model_validate(row, from_attributes=True) for row in rows],
+            total=total,
+        )
+
+
+@router.post("/admin/invitations/{invitation_id}/revoke", dependencies=[Depends(same_origin)])
+async def admin_revoke(invitation_id: UUID, payload: Revision, actor: Admin) -> AdminInvitation:
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        row = await db.scalar(
+            select(Invitation).where(Invitation.id == invitation_id).with_for_update()
+        )
+        if row is None:
+            raise HTTPException(404, "Invitation not found")
+        if row.revision != payload.revision or row.status != "published":
+            raise HTTPException(409, "Stale revision or status")
+        row.status, row.token = "revoked", None
+        row.revision += 1
+        record(db, actor, "invitation.revoked", str(row.id))
+        return AdminInvitation.model_validate(row, from_attributes=True)

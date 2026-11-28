@@ -1,6 +1,21 @@
 import { expect, test } from '@playwright/test'
-test('proxy and API are healthy', async ({ request }) => {
-  expect((await request.get('/healthz')).ok()).toBeTruthy()
-  expect((await request.get('/api/ready')).ok()).toBeTruthy()
-  expect((await request.get('/')).ok()).toBeTruthy()
+
+test('proxy serves SSR, frontend health and connected backend', async ({ request }) => {
+  const home = await request.get('/')
+  expect(home.ok()).toBeTruthy()
+  expect(await home.text()).toContain('Открытки и приглашения')
+  const constructor = await request.get('/constructor')
+  expect(constructor.ok()).toBeTruthy()
+  const frontend = await request.get('/healthz')
+  expect(frontend.ok()).toBeTruthy()
+  expect(await frontend.json()).toEqual({ status: 'ok', service: 'frontend' })
+  const backend = await request.get('/api/health')
+  expect(backend.ok()).toBeTruthy()
+  expect(await backend.json()).toEqual({ status: 'ok', service: 'backend' })
+  const ready = await request.get('/api/ready')
+  expect(ready.ok()).toBeTruthy()
+  expect(await ready.json()).toEqual({ status: 'ok', database: 'connected' })
+  const openapi = await request.get('/api/openapi.json')
+  expect(openapi.ok()).toBeTruthy()
+  expect(await openapi.json()).toHaveProperty('paths./api/ready')
 })

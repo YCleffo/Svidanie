@@ -1,1 +1,3 @@
-export default defineEventHandler(() => ({ status: 'ok', service: 'frontend' }))
+import { frontendHealth } from '#shared/utils/health'
+
+export default defineEventHandler(frontendHealth)

@@ -1,0 +1,203 @@
+import re
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import delete, select
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.auth.router import same_origin, sessions
+from app.auth.security import new_token, token_digest
+from app.config import settings
+from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
+from app.identity.security import validate_init_data
+from app.identity.service import upsert_creator
+
+router = APIRouter(prefix="/api/identity", tags=["identity"])
+COOKIE = "creator_session"
+CHALLENGE = "creator_login"
+
+
+class CreatorView(BaseModel):
+    id: UUID
+    display_name: str
+    username: str | None
+
+
+class InitData(BaseModel):
+    init_data: str = Field(min_length=1, max_length=8192)
+
+
+class ChallengeView(BaseModel):
+    url: str
+    expires_in: int = 300
+
+
+class PollView(BaseModel):
+    status: Literal["pending", "expired", "authenticated"]
+
+
+def enabled() -> bool:
+    return bool(
+        settings.telegram_auth_enabled
+        and settings.telegram_bot_token
+        and re.fullmatch(r"[A-Za-z0-9_]{5,32}", settings.telegram_bot_username)
+    )
+
+
+def require_enabled() -> None:
+    if not enabled():
+        raise HTTPException(503, "Telegram login is not configured")
+
+
+def cookie(response: Response, name: str, token: str, seconds: int) -> None:
+    response.set_cookie(
+        name,
+        token,
+        max_age=seconds,
+        httponly=True,
+        secure=settings.auth_cookie_secure,
+        samesite="strict",
+        path="/",
+    )
+
+
+def read_cookie(request: Request, name: str) -> str | None:
+    value = request.cookies.get(name)
+    return value if value and len(value) <= 128 else None
+
+
+async def issue(db: AsyncSession, creator_id: UUID, request: Request) -> str:
+    now = datetime.now(UTC)
+    await db.execute(delete(CreatorSession).where(CreatorSession.expires_at <= now))
+    previous = read_cookie(request, COOKIE)
+    if previous:
+        await db.execute(
+            delete(CreatorSession).where(CreatorSession.token_hash == token_digest(previous))
+        )
+    token = new_token()
+    db.add(
+        CreatorSession(
+            token_hash=token_digest(token),
+            creator_id=creator_id,
+            expires_at=now + timedelta(days=7),
+        )
+    )
+    return token
+
+
+@router.get("/status")
+async def status() -> dict[str, bool]:
+    return {"telegram_enabled": enabled()}
+
+
+@router.post("/miniapp", status_code=204, dependencies=[Depends(same_origin)])
+async def miniapp(payload: InitData, request: Request, response: Response) -> None:
+    require_enabled()
+    now = datetime.now(UTC)
+    try:
+        identity, digest = validate_init_data(
+            payload.init_data, settings.telegram_bot_token, int(now.timestamp())
+        )
+    except (ValueError, KeyError) as exc:
+        raise HTTPException(401, "Invalid Telegram data") from exc
+    async with sessions() as db, db.begin():
+        await db.execute(delete(InitReplay).where(InitReplay.expires_at <= now))
+        result = await db.scalar(
+            insert(InitReplay)
+            .values(digest=digest, expires_at=now + timedelta(minutes=6))
+            .on_conflict_do_nothing()
+            .returning(InitReplay.digest)
+        )
+        if result is None:
+            raise HTTPException(409, "Telegram data already used")
+        creator_id = await upsert_creator(db, identity)
+        token = await issue(db, creator_id, request)
+    cookie(response, COOKIE, token, 7 * 86400)
+
+
+@router.post("/challenge", dependencies=[Depends(same_origin)])
+async def challenge(request: Request, response: Response) -> ChallengeView:
+    require_enabled()
+    now = datetime.now(UTC)
+    code, browser = new_token(), new_token()
+    async with sessions() as db, db.begin():
+        await db.execute(delete(LoginChallenge).where(LoginChallenge.expires_at <= now))
+        old = read_cookie(request, CHALLENGE)
+        if old:
+            await db.execute(
+                delete(LoginChallenge).where(LoginChallenge.browser_hash == token_digest(old))
+            )
+        db.add(
+            LoginChallenge(
+                code_hash=token_digest(code),
+                browser_hash=token_digest(browser),
+                expires_at=now + timedelta(minutes=5),
+            )
+        )
+    cookie(response, CHALLENGE, browser, 300)
+    return ChallengeView(url=f"https://t.me/{settings.telegram_bot_username}?start=login_{code}")
+
+
+@router.post("/poll", dependencies=[Depends(same_origin)])
+async def poll(request: Request, response: Response) -> PollView:
+    require_enabled()
+    browser = read_cookie(request, CHALLENGE)
+    if not browser:
+        return PollView(status="expired")
+    async with sessions() as db, db.begin():
+        row = await db.scalar(
+            select(LoginChallenge)
+            .where(LoginChallenge.browser_hash == token_digest(browser))
+            .with_for_update()
+        )
+        if row is None or row.expires_at <= datetime.now(UTC):
+            return PollView(status="expired")
+        if row.creator_id is None:
+            return PollView(status="pending")
+        token = await issue(db, row.creator_id, request)
+        await db.delete(row)
+    cookie(response, COOKIE, token, 7 * 86400)
+    response.delete_cookie(CHALLENGE, path="/")
+    return PollView(status="authenticated")
+
+
+@router.get("/me")
+async def me(request: Request) -> CreatorView:
+    token = read_cookie(request, COOKIE)
+    if not token:
+        raise HTTPException(401, "Authentication required")
+    async with sessions() as db:
+        creator = await db.scalar(
+            select(Creator)
+            .join(CreatorSession)
+            .where(
+                CreatorSession.token_hash == token_digest(token),
+                CreatorSession.expires_at > datetime.now(UTC),
+            )
+        )
+        if creator is None:
+            raise HTTPException(401, "Authentication required")
+        return CreatorView(
+            id=creator.id, display_name=creator.display_name, username=creator.username
+        )
+
+
+@router.post("/logout", status_code=204, dependencies=[Depends(same_origin)])
+async def logout(request: Request, response: Response) -> None:
+    token = read_cookie(request, COOKIE)
+    browser = read_cookie(request, CHALLENGE)
+    async with sessions() as db, db.begin():
+        if token:
+            await db.execute(
+                delete(CreatorSession).where(CreatorSession.token_hash == token_digest(token))
+            )
+        if browser:
+            await db.execute(
+                delete(LoginChallenge).where(LoginChallenge.browser_hash == token_digest(browser))
+            )
+    response.delete_cookie(COOKIE, path="/")
+    response.delete_cookie(CHALLENGE, path="/")

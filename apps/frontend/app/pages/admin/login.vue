@@ -1,0 +1,41 @@
+<script setup lang="ts">
+import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseNotice from '~/components/ui/BaseNotice.vue'
+
+const login = ref('')
+const password = ref('')
+const pending = ref(false)
+const error = ref('')
+useHead({ title: 'Вход в управление', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+
+async function submit() {
+  if (pending.value) return
+  pending.value = true
+  error.value = ''
+  try {
+    await $fetch('/api/auth/login', { method: 'POST', body: { login: login.value, password: password.value } })
+    password.value = ''
+    await navigateTo('/admin')
+  } catch {
+    error.value = 'Не удалось войти. Проверьте данные или повторите позже.'
+  } finally {
+    pending.value = false
+  }
+}
+</script>
+
+<template>
+  <main class="site-shell auth-shell">
+    <NuxtLink to="/" class="back-link">На главную</NuxtLink>
+    <section class="editor-panel editor-content">
+      <h1 class="auth-title">Вход в управление</h1>
+      <p>Для администраторов сервиса.</p>
+      <form class="editor-content" @submit.prevent="submit">
+        <label class="field"><span class="field-label">Логин</span><input v-model="login" class="ui-input" autocomplete="username" required maxlength="100"></label>
+        <label class="field"><span class="field-label">Пароль</span><input v-model="password" class="ui-input" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+        <BaseButton type="submit" :disabled="pending">{{ pending ? 'Входим…' : 'Войти' }}</BaseButton>
+      </form>
+    </section>
+  </main>
+</template>

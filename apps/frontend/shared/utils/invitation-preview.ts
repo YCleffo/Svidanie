@@ -1,0 +1,25 @@
+import { defaultBackground, type Background } from '../types/background'
+import type { Animation, Category, CategoryIcon, PublishedTemplate, Theme } from '../types/catalog'
+
+export interface PreviewDraft {
+  category: string
+  templateId: string
+  version: number
+  theme: Theme
+  icon: CategoryIcon
+  title: string
+  defaultMessage: string
+  animation: Animation
+  background: Background
+  recipient: string
+  message: string
+}
+
+export function createPreviewDraft(template?: PublishedTemplate, category?: Category): PreviewDraft {
+  return { category: category?.id ?? '', templateId: template?.id ?? '', version: template?.version ?? 0, theme: template?.content.default_theme ?? 'rose', icon: category?.icon ?? 'heart', title: template?.content.title ?? 'Личное послание', defaultMessage: template?.content.message ?? '', animation: template?.content.animation ?? 'none', background: { ...(template?.content.background?.default ?? defaultBackground()) }, recipient: '', message: '' }
+}
+
+export function previewTitle(draft: PreviewDraft): string {
+  const name = draft.recipient.trim()
+  return name ? name + ', ' + draft.title.toLocaleLowerCase('ru') : draft.title
+}

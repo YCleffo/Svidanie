@@ -1,0 +1,12 @@
+{
+    "python.terminal.activateEnvironment":  true,
+    "python.analysis.typeCheckingMode":  "strict",
+    "ruff.interpreter":  [
+                             "${workspaceFolder}/.venv/Scripts/python.exe"
+                         ],
+    "python.analysis.extraPaths":  [
+                                       "./apps/backend",
+                                       "./apps"
+                                   ],
+    "python.defaultInterpreterPath":  "${workspaceFolder}/.venv/Scripts/python.exe"
+}

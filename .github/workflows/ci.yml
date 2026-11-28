@@ -1,21 +1,53 @@
 name: Foundation CI
-on: [push, pull_request]
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   python:
+    name: Python quality
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
-      - run: pip install -r apps/backend/requirements-dev.txt
-      - run: ruff check apps/backend/app apps/backend/tests apps/bot
+          python-version: '3.13'
+          cache: pip
+          cache-dependency-path: |
+            apps/backend/requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Install dependencies
+        run: |
+          python -m pip install --only-binary=imageio-ffmpeg -r apps/backend/requirements-dev.txt
+          python -m pip check
+          npm install --global pyright@1.1.414
+          mkdir -p "$RUNNER_TEMP/media-bin"
+          ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/media-bin/ffmpeg"
+          echo "$RUNNER_TEMP/media-bin" >> "$GITHUB_PATH"
+      - run: ruff check apps/backend apps/bot
+      - run: ruff format --check apps/backend apps/bot
       - run: pyright
-      - run: python -m pytest apps/backend/tests
-        env:
-          PYTHONPATH: apps/backend
+      - run: ffmpeg -version
+      - run: python -m pytest
+      - name: Python dependency audit
+        run: pip-audit -r apps/backend/requirements.lock.txt --no-deps --disable-pip
+
   frontend:
+    name: Frontend quality
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: apps/frontend
@@ -23,28 +55,70 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
+          node-version: '24'
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
-      - run: npm ci
-      - run: npm run lint
+      - run: npm ci --no-fund --no-audit
+      - run: npm audit --audit-level=moderate
+      - run: npm run lint -- --max-warnings=0
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+
   compose:
+    name: Docker integration
     runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [python, frontend]
+    env:
+      COMPOSE_PROJECT_NAME: svidanie-ci
+      POSTGRES_PASSWORD: ci-local-only
+      BOT_ENABLED: 'false'
+      TELEGRAM_AUTH_ENABLED: 'true'
+      TELEGRAM_BOT_TOKEN: synthetic-test-token
+      TELEGRAM_BOT_USERNAME: synthetic_test_bot
+      IDENTITY_TEST_PROJECT: svidanie-ci
+      PAYMENT_MODE: mock
+      PAYMENT_TEST_GUARD: isolated-ci-only
+      E2E_BASE_URL: http://127.0.0.1:8077
+      HTTP_PORT: '8077'
     steps:
       - uses: actions/checkout@v4
-      - run: cp .env.example .env
-      - run: docker compose up -d --build --wait --wait-timeout 180
-      - run: curl --fail http://127.0.0.1:8077/api/ready
-      - run: curl --fail http://127.0.0.1:8077/healthz
       - uses: actions/setup-node@v4
         with:
-          node-version: "24"
-      - run: npm ci && npm run test:e2e
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - name: Validate and build stack
+        run: |
+          docker compose config --quiet
+          docker compose up -d --build --wait --wait-timeout 180
+          docker compose ps
+      - name: Database and migration smoke
+        run: |
+          docker compose exec -T backend alembic current
+          docker compose exec -T backend alembic heads
+          docker compose exec -T backend alembic check
+          docker compose exec -T postgres psql -U svidanie -d svidanie -v ON_ERROR_STOP=1 -c 'SELECT 1'
+          curl --fail --silent --show-error http://127.0.0.1:8077/api/ready
+      - name: Create isolated test administrator
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          printf '%s\n' "$password" | docker compose exec -T backend python -m app.auth.bootstrap ci-admin --password-stdin
+          echo "E2E_ADMIN_LOGIN=ci-admin" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Identity smoke (synthetic, no Telegram network)
+        run: python3 scripts/ci/identity-smoke.py
+      - name: Integration tests
         working-directory: apps/frontend
+        run: |
+          npm ci --no-fund --no-audit
+          npx playwright install --with-deps chromium
+          npm run test:e2e
+      - name: Invitation expiry enforcement (isolated)
+        run: python3 scripts/ci/invitation-expiry-smoke.py
+      - if: failure()
+        run: docker compose logs --no-color --tail=200
       - if: always()
-        run: docker compose logs --no-color
-      - if: always()
-        run: docker compose down -v
+        run: docker compose down -v --remove-orphans

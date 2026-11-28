@@ -8,6 +8,19 @@ class Settings(BaseSettings):
     postgres_db: str = "svidanie"
     postgres_user: str = "svidanie"
     postgres_password: str = ""
+    media_root: str = "/var/lib/platform-media"
+    telegram_auth_enabled: bool = False
+    telegram_bot_token: str = ""
+    telegram_bot_username: str = ""
+    payment_mode: str = "disabled"
+    payment_test_guard: str = ""
+    payment_return_origin: str = ""
+    yookassa_shop_id: str = ""
+    yookassa_secret_key: str = ""
+    payment_live_approved: bool = False
+    payment_fiscal_external_confirmed: bool = False
+    auth_cookie_secure: bool = True
+    auth_origins: str = "http://localhost:8077,http://127.0.0.1:8077"
 
     @property
     def database_url(self) -> URL:

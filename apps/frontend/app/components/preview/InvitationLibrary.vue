@@ -1,0 +1,156 @@
+<script setup lang="ts">
+import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseNotice from '~/components/ui/BaseNotice.vue'
+import BaseDialog from '~/components/ui/BaseDialog.vue'
+import BackgroundEditor from './BackgroundEditor.vue'
+import CelebrationBurst from './CelebrationBurst.vue'
+import MotionToggle from './MotionToggle.vue'
+import { defaultPolicy } from '#shared/types/background'
+import AccessEditor from './AccessEditor.vue'
+import AttachmentPicker from './AttachmentPicker.vue'
+import { localDateTime, utcDateTime } from '#shared/utils/invitation-access'
+import { replyLabels, statusLabels, type Invitation, type InvitationMedia } from '#shared/types/invitations'
+import { themeLabels } from '#shared/types/catalog'
+import { paymentLabels, rubles, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
+import { choiceFields } from '#shared/utils/recipient-flow'
+
+const rows = ref<Invitation[]>([])
+const paymentConfig = ref<PaymentConfig | null>(null)
+const orders = ref<PaymentOrder[]>([])
+const checkoutDialog = ref(false)
+const checkoutRow = ref<Invitation | null>(null)
+function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.status !== 'canceled') }
+async function loadPayments() {
+  paymentConfig.value = await $fetch('/api/payments/config')
+  orders.value = await $fetch('/api/payments/orders')
+}
+const media = ref<InvitationMedia[]>([])
+const editing = ref<Invitation | null>(null)
+const selectedMedia = ref<string[]>([])
+const opensAt = ref('')
+const pin = ref('')
+const removePin = ref(false)
+const busy = ref(false)
+const error = ref('')
+const success = ref('')
+const burst = ref(0)
+const confirm = ref<{ row: Invitation, operation: 'revoke' | 'delete' } | null>(null)
+const dialog = ref(false)
+const origin = ref('')
+const now = ref(Date.now())
+let clock: ReturnType<typeof setInterval> | undefined
+function expired(row: Invitation) { return !!row.expires_at && new Date(row.expires_at).getTime() <= now.value }
+onBeforeUnmount(() => { if (clock) clearInterval(clock) })
+const { branding } = useBranding()
+async function load() { rows.value = await $fetch<Invitation[]>('/api/invitations') }
+onMounted(async () => {
+  origin.value = window.location.origin
+  clock = setInterval(() => { now.value = Date.now() }, 1000)
+  try { await load(); await loadPayments(); media.value = await $fetch<InvitationMedia[]>('/api/media') }
+  catch { error.value = 'Не удалось загрузить открытки.' }
+})
+function edit(row: Invitation) {
+  editing.value = { ...row, content: { ...row.content, background: { ...row.content.background } } }
+  selectedMedia.value = row.attachments.map(item => item.id)
+  opensAt.value = localDateTime(row.opens_at); pin.value = ''; removePin.value = false
+}
+async function perform(fn: () => Promise<void>, message: string) {
+  if (busy.value) return
+  busy.value = true; error.value = ''; success.value = ''
+  try { const published = new Set(rows.value.filter(row => row.status === 'published').map(row => row.id)); await fn(); await load(); await loadPayments(); success.value = message; if (rows.value.some(row => row.status === 'published' && !published.has(row.id))) burst.value++ }
+  catch { error.value = 'Не удалось выполнить действие. Обновите список и проверьте данные.' }
+  finally { busy.value = false }
+}
+async function save() {
+  const row = editing.value
+  if (!row) return
+  if (!removePin.value && pin.value && !/^[0-9]{6}$/.test(pin.value)) { error.value = 'PIN-код должен содержать 6 цифр.'; return }
+  await perform(async () => {
+    await $fetch('/api/invitations/' + row.id, { method: 'PUT', body: { revision: row.revision, content: { recipient: row.content.recipient, message: row.content.message, theme: row.content.theme, background: row.content.background }, media_ids: selectedMedia.value, opens_at: utcDateTime(opensAt.value), ...(removePin.value ? { pin: null } : pin.value ? { pin: pin.value } : {}) } })
+    pin.value = ''; editing.value = null
+  }, 'Черновик сохранён.')
+}
+function publish(row: Invitation) {
+  checkoutRow.value = row; checkoutDialog.value = true
+}
+async function startPayment() {
+  const row = checkoutRow.value, config = paymentConfig.value
+  if (!row || !config || !config.available) return
+  await perform(async () => {
+    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: config.tariff.revision } })
+    checkoutDialog.value = false
+  }, 'Заказ создан.')
+}
+async function refreshPayment(order: PaymentOrder) {
+  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/refresh', { method: 'POST' }) }, 'Статус оплаты проверен.')
+}
+async function simulatePayment(order: PaymentOrder, outcome: 'succeeded' | 'canceled') {
+  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? 'Открытка опубликована.' : 'Тестовый платёж отменён.')
+}
+function ask(row: Invitation, operation: 'revoke' | 'delete') { confirm.value = { row, operation }; dialog.value = true }
+async function execute() {
+  const action = confirm.value
+  if (!action) return
+  await perform(async () => {
+    const path = '/api/invitations/' + action.row.id
+    if (action.operation === 'revoke') await $fetch(path + '/revoke', { method: 'POST', body: { revision: action.row.revision } })
+    else await $fetch(path, { method: 'DELETE', body: { revision: action.row.revision } })
+    dialog.value = false; editing.value = null
+  }, action.operation === 'revoke' ? 'Ссылка отключена.' : 'Открытка удалена.')
+}
+async function copy(row: Invitation) {
+  try { await navigator.clipboard.writeText(origin.value + '/invite/' + row.token); success.value = 'Ссылка скопирована.' }
+  catch { error.value = 'Не удалось скопировать. Выберите ссылку вручную.' }
+}
+</script>
+<template>
+  <section class="editor-panel editor-content ambient-burst-host">
+    <CelebrationBurst :trigger="burst" fountain />
+    <h2>Мои открытки</h2>
+    <MotionToggle />
+    <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
+    <p v-if="!rows.length">Открыток пока нет.</p>
+    <article v-for="row in rows" :key="row.id" class="editor-content invitation-record">
+      <strong>{{ row.content.recipient || row.snapshot.template.title }}</strong><small>{{ row.status === 'published' && expired(row) ? 'Срок действия истёк' : statusLabels[row.status] }} · {{ row.snapshot.category_label }} · v{{ row.template_version }}</small>
+      <p v-if="row.attachments?.length">Медиафайлов: {{ row.attachments.length }}</p>
+      <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString() }}</p>
+      <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString() }}</p>
+      <p v-if="row.opened_at">Получатель открыл открытку.</p>
+      <template v-if="row.response"><p>Ответ: {{ replyLabels[row.response.decision] }}</p><dl v-if="Object.keys(row.response.answers).length" class="recipient-summary"><template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template></dl></template>
+            <template v-if="row.status === 'draft'">
+        <template v-if="!activeOrder(row.id)">
+          <BaseButton variant="secondary" :disabled="busy" @click="edit(row)">Редактировать открытку</BaseButton>
+          <BaseButton :disabled="busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig"> · {{ rubles(paymentConfig.tariff.amount_minor) }}</span></BaseButton>
+          <p v-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
+        </template>
+        <template v-else>
+          <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
+            <p>{{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
+            <a v-if="order.confirmation_url" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+            <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+            <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
+              <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
+              <BaseButton :disabled="busy" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
+              <BaseButton variant="secondary" :disabled="busy" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
+            </template>
+          </template>
+        </template>
+      </template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton></template><BaseButton variant="secondary" :disabled="busy" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
+      <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
+        <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40"></label>
+        <label class="field">Послание<textarea v-model="editing.content.message" class="ui-input" maxlength="240" /></label>
+        <label class="field">Тема<select v-model="editing.content.theme" class="ui-input"><option v-for="theme in editing.snapshot.template.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
+        <p v-if="editing.content.mode === 'invitation'">Дату, время, место и другие детали выбирает получатель.</p>
+        <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />
+        <AccessEditor v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
+        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="media" :disabled="busy" />
+        <BaseButton type="submit" :disabled="busy">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
+      </form>
+    </article>
+    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ rubles(order.amount_minor) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
+    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ paymentConfig.tariff.label }} · {{ rubles(paymentConfig.tariff.amount_minor) }}</p><p>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :disabled="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
+  </section>
+</template>

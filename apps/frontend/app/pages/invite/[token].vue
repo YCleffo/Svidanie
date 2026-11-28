@@ -1,0 +1,81 @@
+<script setup lang="ts">
+import DecorativeBackground from '~/components/preview/DecorativeBackground.vue'
+import RecipientExperience from '~/components/preview/RecipientExperience.vue'
+import BaseNotice from '~/components/ui/BaseNotice.vue'
+import BaseButton from '~/components/ui/BaseButton.vue'
+import { Clock, LockKeyhole } from '@lucide/vue'
+import type { InvitationAccess, PublicInvitation, RecipientReply } from '#shared/types/invitations'
+import type { PreviewDraft } from '#shared/utils/invitation-preview'
+import type { LocalMedia } from '#shared/utils/media-preview'
+
+const route = useRoute()
+const token = String(route.params.token ?? '')
+const data = ref<PublicInvitation | null>(null)
+const loading = ref(true)
+const error = ref('')
+const submitted = ref(false)
+const access = ref<InvitationAccess | null>(null)
+const pin = ref('')
+const unlocking = ref(false)
+const unlockError = ref('')
+useHead({ title: 'Личное послание', meta: [{ name: 'robots', content: 'noindex, nofollow, noarchive' }, { name: 'referrer', content: 'no-referrer' }] })
+const api = '/api/public/invitations/' + encodeURIComponent(token)
+async function load() {
+  loading.value = true; error.value = ''; data.value = null
+  try {
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Invalid link')
+    access.value = await $fetch<InvitationAccess>(api + '/access')
+    if (access.value.state === 'ready') data.value = await $fetch<PublicInvitation>(api)
+  } catch (err) { error.value = (err as { statusCode?: number }).statusCode === 410 ? 'Срок действия приглашения истёк.' : 'Открытка недоступна или ссылка отключена.' }
+  finally { loading.value = false }
+}
+onMounted(load)
+async function unlock() {
+  if (unlocking.value || !/^[0-9]{6}$/.test(pin.value)) return
+  unlocking.value = true; unlockError.value = ''
+  try {
+    await $fetch(api + '/unlock', { method: 'POST', body: { pin: pin.value } })
+    pin.value = ''; await load()
+  } catch (err) {
+    const status = (err as { statusCode?: number }).statusCode
+    unlockError.value = status === 429 ? 'Слишком много попыток. Попробуйте позже.' : 'Не удалось открыть. Проверьте PIN-код.'
+    pin.value = ''
+  } finally { unlocking.value = false }
+}
+const draft = computed<PreviewDraft | null>(() => data.value ? { category: '', templateId: '', version: 0, theme: data.value.content.theme, icon: data.value.icon, title: data.value.title, defaultMessage: data.value.default_message, animation: data.value.animation, background: data.value.content.background, recipient: data.value.content.recipient, message: data.value.content.message } : null)
+const attachments = computed<LocalMedia[]>(() => (data.value?.attachments ?? []).map(item => ({ url: api + '/media/' + item.id, kind: item.kind, name: 'Медиа' })))
+async function opened() {
+  await $fetch(api + '/open', { method: 'POST' })
+}
+async function reply(payload: RecipientReply) {
+  await $fetch(api + '/reply', { method: 'POST', body: payload })
+  submitted.value = true
+}
+</script>
+<template>
+  <div class="ambient-page">
+  <DecorativeBackground v-if="draft" :config="draft.background" page />
+  <main class="site-shell auth-shell">
+    <p v-if="loading" role="status">Загрузка открытки…</p>
+    <BaseNotice v-else-if="error" kind="error">{{ error }}</BaseNotice>
+    <section v-else-if="access?.state === 'scheduled'" class="editor-panel recipient-access-panel">
+      <div class="recipient-access-icon" aria-hidden="true"><Clock :size="34" /></div>
+      <h1>Ещё не время!</h1>
+      <p>Открытка станет доступна {{ access.opens_at ? new Date(access.opens_at).toLocaleString() : '' }}.</p>
+      <BaseButton @click="load">Проверить доступ</BaseButton>
+    </section>
+    <form v-else-if="access?.state === 'pin_required'" class="editor-panel recipient-access-panel" @submit.prevent="unlock">
+      <div class="recipient-access-icon" aria-hidden="true"><LockKeyhole :size="34" /></div>
+      <h1>Открытка защищена</h1>
+      <label class="field">PIN-код<input v-model="pin" type="password" class="ui-input recipient-pin" inputmode="numeric" autocomplete="off" required maxlength="6" pattern="[0-9]{6}"></label>
+      <BaseNotice v-if="unlockError" kind="error">{{ unlockError }}</BaseNotice>
+      <BaseButton type="submit" :disabled="unlocking || !/^[0-9]{6}$/.test(pin)">Открыть открытку</BaseButton>
+    </form>
+    <template v-else-if="data && draft">
+      <BaseNotice v-if="data.responded" kind="info">Ответ на эту открытку уже сохранён.</BaseNotice>
+      <RecipientExperience :draft="draft" :settings="data.content" :media="null" :attachments="attachments" :live="true" :answered="data.responded" :open-request="opened" :reply-request="reply" />
+      <p v-if="submitted" role="status">Ответ сохранён.</p>
+    </template>
+  </main>
+  </div>
+</template>

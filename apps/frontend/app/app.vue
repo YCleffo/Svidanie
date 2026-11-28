@@ -1,5 +1,19 @@
+<script setup lang="ts">
+import { neutralBranding, type PublicBranding } from '#shared/types/branding'
+import { brandForeground, brandInk } from '#shared/utils/brand-color'
+
+await useAsyncData('public-branding', () => $fetch<PublicBranding>('/internal/branding'), { default: neutralBranding })
+const { branding, displayName } = useBranding()
+
+useHead(() => ({
+  title: branding.value.seoTitle || displayName.value,
+  meta: [{ name: 'description', content: branding.value.description }],
+  link: branding.value.faviconUrl ? [{ rel: 'icon', href: branding.value.faviconUrl }] : [],
+}))
+</script>
+
 <template>
-  <main class="grid min-h-screen place-items-center bg-neutral-50 p-6 text-neutral-900">
-    <h1 class="text-xl font-semibold">Svidanie В· Foundation</h1>
-  </main>
+  <div :style="{ '--brand-primary': branding.primaryColor, '--brand-foreground': brandForeground(branding.primaryColor), '--brand-ink': brandInk(branding.primaryColor) }" class="min-h-dvh">
+    <NuxtLayout><NuxtPage /></NuxtLayout>
+  </div>
 </template>

@@ -1,10 +1,115 @@
-from fastapi.testclient import TestClient
+import asyncio
 
-from app.main import app
+import httpx
+import pytest
+from sqlalchemy.exc import SQLAlchemyError
+
+import app.main as main
+from app.config import Settings
+
+
+async def request(path: str) -> httpx.Response:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=main.app), base_url="http://test"
+    ) as client:
+        return await client.get(path)
 
 
 def test_health() -> None:
-    with TestClient(app) as client:
-        response = client.get("/api/health")
-        assert response.status_code == 200
-        assert response.json()["status"] == "ok"
+    response = asyncio.run(request("/api/health"))
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "service": "backend"}
+
+
+def test_readiness_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+    class UnavailableEngine:
+        def connect(self) -> None:
+            raise SQLAlchemyError("test database unavailable")
+
+    monkeypatch.setattr(main, "engine", UnavailableEngine())
+    response = asyncio.run(request("/api/ready"))
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database unavailable"}
+
+
+def test_database_url_preserves_special_characters() -> None:
+    settings = Settings(
+        postgres_host="postgres",
+        postgres_db="test_db",
+        postgres_user="test_user",
+        postgres_password="p@ss:/?#",
+    )
+    url = settings.database_url
+    assert url.drivername == "postgresql+psycopg"
+    assert url.password == "p@ss:/?#"
+    assert url.host == "postgres"
+    assert url.database == "test_db"
+
+
+def test_openapi_routes() -> None:
+    response = asyncio.run(request("/api/openapi.json"))
+    assert response.status_code == 200
+    assert set(response.json()["paths"]) == {
+        "/api/health",
+        "/api/ready",
+        "/api/auth/login",
+        "/api/auth/me",
+        "/api/auth/logout",
+        "/api/branding",
+        "/api/admin/branding",
+        "/api/admin/overview",
+        "/api/admin/analytics",
+        "/api/admin/creators",
+        "/api/admin/creators/{creator_id}/revoke-sessions",
+        "/api/admin/accounts",
+        "/api/admin/accounts/{account_id}",
+        "/api/admin/audit",
+        "/api/identity/status",
+        "/api/identity/miniapp",
+        "/api/identity/challenge",
+        "/api/identity/poll",
+        "/api/identity/me",
+        "/api/identity/logout",
+        "/api/media/{kind}",
+        "/api/media",
+        "/api/media/{asset_id}/content",
+        "/api/media/{asset_id}",
+        "/api/admin/media",
+        "/api/admin/media/{asset_id}",
+        "/api/catalog",
+        "/api/invitations",
+        "/api/payments/config",
+        "/api/payments/checkout",
+        "/api/payments/orders",
+        "/api/payments/orders/{order_id}/refresh",
+        "/api/payments/orders/{order_id}/mock",
+        "/api/payments/webhook",
+        "/api/admin/payments",
+        "/api/admin/payments/tariff",
+        "/api/admin/payments/{order_id}/refresh",
+        "/api/invitations/{invitation_id}",
+        "/api/invitations/{invitation_id}/revoke",
+        "/api/public/invitations/{token}",
+        "/api/public/invitations/{token}/access",
+        "/api/public/invitations/{token}/unlock",
+        "/api/public/invitations/{token}/open",
+        "/api/public/invitations/{token}/reply",
+        "/api/public/invitations/{token}/media/{asset_id}",
+        "/api/admin/invitations",
+        "/api/admin/invitations/{invitation_id}/revoke",
+        "/api/admin/catalog",
+        "/api/admin/catalog/categories",
+        "/api/admin/catalog/categories/{category_id}",
+        "/api/admin/catalog/templates",
+        "/api/admin/catalog/templates/{template_id}",
+        "/api/admin/catalog/templates/{template_id}/publish",
+        "/api/admin/catalog/templates/{template_id}/unpublish",
+        "/api/admin/catalog/templates/{template_id}/versions",
+    }
+
+
+def test_request_ids_are_unique() -> None:
+    first = asyncio.run(request("/api/health"))
+    second = asyncio.run(request("/api/health"))
+    assert len(first.headers["X-Request-ID"]) == 32
+    assert first.headers["X-Request-ID"] != second.headers["X-Request-ID"]

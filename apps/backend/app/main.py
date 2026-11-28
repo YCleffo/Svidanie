@@ -1,33 +1,95 @@
-from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+import asyncio
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager, suppress
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 
+from app.admin.analytics import router as analytics_router
+from app.admin.creators import router as creators_router
+from app.admin.router import router as admin_router
+from app.auth.router import router as auth_router
+from app.branding.router import router as branding_router
+from app.catalog.router import router as catalog_router
+from app.core.contracts import HealthResponse, ReadinessResponse
+from app.core.http import request_context
 from app.db import engine
+from app.identity.router import router as identity_router
+from app.invitations.router import router as invitation_router
+from app.media.cleanup import cleanup_loop
+from app.media.router import router as media_router
+from app.payments.router import router as payments_router
+from app.payments.worker import payment_loop
 
 
 @asynccontextmanager
-async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-    yield
-    await engine.dispose()
+async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    tasks = [asyncio.create_task(cleanup_loop()), asyncio.create_task(payment_loop())]
+    try:
+        yield
+    finally:
+        for task in tasks:
+            task.cancel()
+        for task in tasks:
+            with suppress(asyncio.CancelledError):
+                await task
+        await engine.dispose()
 
 
-app = FastAPI(title="Svidanie API", lifespan=lifespan, docs_url="/api/docs",
-              openapi_url="/api/openapi.json", redoc_url=None)
+app = FastAPI(
+    title="Platform API",
+    lifespan=lifespan,
+    docs_url="/api/docs",
+    openapi_url="/api/openapi.json",
+    redoc_url=None,
+)
+app.middleware("http")(request_context)
+app.include_router(auth_router)
+app.include_router(branding_router)
+app.include_router(admin_router)
+app.include_router(analytics_router)
+app.include_router(creators_router)
+app.include_router(identity_router)
+app.include_router(media_router)
+app.include_router(catalog_router)
+app.include_router(invitation_router)
+app.include_router(payments_router)
+
+
+@app.exception_handler(RequestValidationError)
+async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if request.url.path.startswith(
+        (
+            "/api/auth/",
+            "/api/admin/",
+            "/api/identity/",
+            "/api/payments/",
+            "/api/invitations",
+            "/api/public/invitations/",
+        )
+    ):
+        return JSONResponse(
+            status_code=422,
+            content={"detail": "Invalid request"},
+            headers={"Cache-Control": "no-store"},
+        )
+    return await request_validation_exception_handler(request, exc)
 
 
 @app.get("/api/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok", "service": "backend"}
+async def health() -> HealthResponse:
+    return HealthResponse()
 
 
 @app.get("/api/ready")
-async def ready() -> dict[str, str]:
+async def ready() -> ReadinessResponse:
     try:
         async with engine.connect() as connection:
             await connection.execute(text("SELECT 1"))
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
-    return {"status": "ok", "database": "connected"}
+    return ReadinessResponse()

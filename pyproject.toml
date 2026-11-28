@@ -1,13 +1,18 @@
 [tool.ruff]
 target-version = "py313"
 line-length = 100
-src = ["apps/backend", "apps/bot"]
+src = ["apps/backend", "apps"]
 
 [tool.ruff.lint]
-select = ["E4", "E7", "E9", "F", "I", "UP", "B"]
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "ASYNC", "LOG", "RUF"]
 
 [tool.pyright]
 pythonVersion = "3.13"
 typeCheckingMode = "strict"
-include = ["apps/backend/app", "apps/backend/tests", "apps/bot"]
-extraPaths = ["apps/backend"]
+include = ["apps/backend/app", "apps/backend/migrations", "apps/backend/tests", "apps/bot"]
+extraPaths = ["apps/backend", "apps"]
+
+[tool.pytest.ini_options]
+testpaths = ["apps/backend/tests"]
+pythonpath = ["apps/backend", "apps"]
+addopts = "-ra --strict-config --strict-markers"
