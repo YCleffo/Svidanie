@@ -1,0 +1,72 @@
+# Opt-in production overlay. Keep the local compose.yml unchanged in normal development.
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: !reset null
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    secrets:
+      - postgres_password
+  backend:
+    command: ["sh", "-c", "python -m app.core.preflight && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    environment:
+      DEPLOYMENT_MODE: production
+      AUTH_COOKIE_SECURE: "true"
+      AUTH_ORIGINS: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
+      PAYMENT_RETURN_ORIGIN: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
+      POSTGRES_PASSWORD: !reset null
+      TELEGRAM_BOT_TOKEN: !reset null
+      YOOKASSA_SECRET_KEY: !reset null
+    secrets:
+      - postgres_password
+      - telegram_bot_token
+      - yookassa_secret_key
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  bot:
+    environment:
+      DEPLOYMENT_MODE: production
+      AUTH_ORIGINS: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
+      POSTGRES_PASSWORD: !reset null
+      TELEGRAM_BOT_TOKEN: !reset null
+    secrets:
+      - postgres_password
+      - telegram_bot_token
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    depends_on:
+      backend:
+        condition: service_healthy
+  frontend:
+    environment:
+      NUXT_PUBLIC_SITE_ORIGIN: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
+      NUXT_PUBLIC_INDEX_PUBLIC: ${SITE_INDEX_PUBLIC:-false}
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+  nginx:
+    ports: !override
+      - "${TLS_BIND_ADDRESS:-0.0.0.0}:${TLS_PORT:-443}:443"
+    volumes:
+      - ./infrastructure/nginx/tls-server.conf:/etc/nginx/server-extra/tls.conf:ro
+      - ${TLS_CERT_DIR:?Set certificate directory}:/etc/nginx/tls:ro
+    security_opt:
+      - no-new-privileges:true
+
+secrets:
+  postgres_password:
+    file: ${SECRET_DIR:?Set secret directory}/postgres_password
+  telegram_bot_token:
+    file: ${SECRET_DIR:?Set secret directory}/telegram_bot_token
+  yookassa_secret_key:
+    file: ${SECRET_DIR:?Set secret directory}/yookassa_secret_key

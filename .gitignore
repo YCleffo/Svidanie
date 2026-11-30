@@ -13,6 +13,7 @@ __pycache__/
 !.env.example
 playwright-report/
 test-results/
+test-results-*/
 *.log
 
 /wheelhouse/*

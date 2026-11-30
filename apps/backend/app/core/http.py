@@ -20,6 +20,7 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
             "/api/admin/",
             "/api/auth/",
             "/api/identity/",
+            "/api/community/",
             "/api/media",
             "/api/payments/",
             "/api/invitations",

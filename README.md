@@ -52,3 +52,9 @@ The scoped npm override of archiver's readdir-glob addresses GHSA-g3hv-75wg-m249
 - docs/PLATFORM_12_ACCEPTANCE.md — current acceptance evidence
 
 Do not commit .env, generated outputs, wheel binaries, database backups, credentials or captured competitor assets.
+
+
+## Production operations
+See docs/PLATFORM_17_OPERATIONS.md and infrastructure/production.env.example. The opt-in compose.production.yml overlay is not used by default. Backup, isolated recovery and monitoring commands are under scripts/ops. Public rollout and external integrations remain gated.
+
+Final local release candidate evidence: docs/PLATFORM_19_RELEASE.md. Commercial release gates remain open.

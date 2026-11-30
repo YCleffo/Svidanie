@@ -1,10 +1,9 @@
 from datetime import UTC, datetime, timedelta
-from decimal import Decimal, InvalidOperation
 from typing import Annotated
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func, select
+from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.admin.audit import record
@@ -16,7 +15,10 @@ from app.config import settings
 from app.identity.router import CreatorView, me
 from app.invitations.access import PUBLICATION_DAYS
 from app.invitations.models import Invitation
+from app.payments.addons import PRODUCTS, addon_view, apply_addon, pending
 from app.payments.contracts import (
+    AddonProduct,
+    AddonTariff,
     AdminOrder,
     AdminOrderPage,
     Checkout,
@@ -29,8 +31,10 @@ from app.payments.contracts import (
     TariffView,
     Webhook,
 )
+from app.payments.ledger import capture, record_refund, refund_total
 from app.payments.models import PaymentOrder, Tariff
 from app.payments.provider import ProviderUnavailable, call, matches, mock_payment, mode
+from app.payments.refund_service import reconcile_refund_notification
 
 router = APIRouter(prefix="/api", tags=["payments"])
 Owner = Annotated[CreatorView, Depends(me)]
@@ -53,14 +57,16 @@ async def tariff(db: AsyncSession, lock: bool = False) -> Tariff:
 async def active_order(db: AsyncSession, invitation_id: UUID) -> PaymentOrder | None:
     return await db.scalar(
         select(PaymentOrder).where(
-            PaymentOrder.invitation_id == invitation_id, PaymentOrder.status.in_(ACTIVE)
+            PaymentOrder.invitation_id == invitation_id,
+            PaymentOrder.product == "publication",
+            PaymentOrder.status.in_(ACTIVE),
         )
     )
 
 
 async def guard_mutation(db: AsyncSession, invitation_id: UUID) -> None:
-    row = await active_order(db, invitation_id)
-    if row and row.status != "succeeded":
+    row = await pending(db, invitation_id)
+    if row:
         raise HTTPException(409, "Payment in progress")
 
 
@@ -78,24 +84,29 @@ async def apply(
     elif data.status == "succeeded":
         if not data.paid:
             raise HTTPException(409, "Payment not confirmed")
-        if data.refunded_amount:
-            try:
-                if Decimal(data.refunded_amount.value) != 0:
-                    order.status, order.confirmation_url = "review", None
-                    return
-            except InvalidOperation as exc:
-                raise HTTPException(409, "Invalid refund amount") from exc
+        refunded = refund_total(order, data)
+        capture(db, order)
+        if refunded:
+            await record_refund(db, order, invitation, refunded, "verified")
+            order.status, order.confirmation_url = "review", None
+            return
         if (
             invitation is None
-            or invitation.status != "draft"
             or invitation.revision != order.invitation_revision
             or invitation.creator_id != order.creator_id
         ):
             order.status, order.confirmation_url = "review", None
             return
-        invitation.status, invitation.token = "published", new_token()
-        invitation.expires_at = order.updated_at + timedelta(days=PUBLICATION_DAYS)
-        invitation.revision += 1
+        if order.product == "publication":
+            if invitation.status != "draft":
+                order.status, order.confirmation_url = "review", None
+                return
+            invitation.status, invitation.token = "published", new_token()
+            invitation.expires_at = order.updated_at + timedelta(days=PUBLICATION_DAYS)
+            invitation.revision += 1
+        elif not apply_addon(order, invitation, order.updated_at):
+            order.status, order.confirmation_url = "review", None
+            return
         order.status, order.confirmation_url = "succeeded", None
     elif data.status == "pending":
         order.status = "pending"
@@ -157,10 +168,18 @@ async def config() -> PaymentConfig:
     async with sessions() as db:
         row = await tariff(db)
         selected = mode()
+        addons: list[AddonTariff] = []
+        for product, (tariff_id, _, _) in PRODUCTS.items():
+            addon = await db.get(Tariff, tariff_id)
+            if addon is not None:
+                addons.append(addon_view(product, addon))
         return PaymentConfig(
+            addons=addons,
             mode=selected,
             tariff=TariffView.model_validate(row, from_attributes=True),
             available=selected != "disabled" and row.enabled,
+            test_refunds_available=selected == "yookassa_test"
+            and settings.payment_test_refunds_enabled,
         )
 
 
@@ -177,14 +196,58 @@ async def checkout(payload: Checkout, owner: Owner) -> OrderView:
         )
         if invitation is None:
             raise HTTPException(404, "Invitation not found")
-        existing = await active_order(db, invitation.id)
+        if payload.product == "publication":
+            existing = await active_order(db, invitation.id)
+            tariff_id, days, credits = 1, 0, 0
+        else:
+            tariff_id, days, credits = PRODUCTS[payload.product]
+            existing = await db.scalar(
+                select(PaymentOrder)
+                .where(
+                    PaymentOrder.invitation_id == invitation.id,
+                    PaymentOrder.product == payload.product,
+                    PaymentOrder.invitation_revision == payload.revision,
+                    PaymentOrder.status.in_(ACTIVE),
+                )
+                .limit(1)
+            )
         if existing is not None:
+            if existing.mode != selected:
+                raise HTTPException(409, "Payment mode changed")
             order_id = existing.id
         else:
-            if invitation.status != "draft" or invitation.revision != payload.revision:
-                raise HTTPException(409, "Stale draft")
-            current = await tariff(db, True)
-            if not current.enabled or current.revision != payload.tariff_revision:
+            if invitation.revision != payload.revision:
+                raise HTTPException(409, "Stale invitation")
+            if await pending(db, invitation.id):
+                raise HTTPException(409, "Payment in progress")
+            if payload.product == "publication":
+                if invitation.status != "draft":
+                    raise HTTPException(409, "Draft required")
+            else:
+                base = await active_order(db, invitation.id)
+                if (
+                    invitation.status != "published"
+                    or invitation.expires_at is None
+                    or base is None
+                    or base.status != "succeeded"
+                    or base.benefits_revoked
+                    or base.mode != selected
+                ):
+                    raise HTTPException(409, "Eligible publication required")
+                if not days and invitation.expires_at <= datetime.now(UTC):
+                    raise HTTPException(409, "Renew expired invitation first")
+                if days and invitation.expires_at > datetime.now(UTC) + timedelta(
+                    days=365 * 5 - days
+                ):
+                    raise HTTPException(409, "Maximum renewal horizon is five years")
+            current = await db.scalar(
+                select(Tariff).where(Tariff.id == tariff_id).with_for_update()
+            )
+            if (
+                current is None
+                or not current.enabled
+                or current.revision != payload.tariff_revision
+            ):
                 raise HTTPException(409, "Tariff changed or disabled")
             now = datetime.now(UTC)
             order_id = uuid4()
@@ -194,6 +257,9 @@ async def checkout(payload: Checkout, owner: Owner) -> OrderView:
                     invitation_id=invitation.id,
                     creator_id=owner.id,
                     invitation_revision=invitation.revision,
+                    product=payload.product,
+                    extension_days=days,
+                    edit_credits=credits,
                     amount_minor=current.amount_minor,
                     label=current.label,
                     mode=selected,
@@ -214,7 +280,10 @@ async def orders(owner: Owner) -> list[OrderView]:
         rows = await db.scalars(
             select(PaymentOrder)
             .where(PaymentOrder.creator_id == owner.id)
-            .order_by(PaymentOrder.created_at.desc())
+            .order_by(
+                case((PaymentOrder.status.in_(("creating", "pending", "review")), 0), else_=1),
+                PaymentOrder.created_at.desc(),
+            )
             .limit(100)
         )
         return [view(row) for row in rows]
@@ -236,6 +305,14 @@ async def simulate(order_id: UUID, payload: MockResult, owner: Owner) -> OrderVi
 async def webhook(payload: Webhook) -> dict[str, bool]:
     if mode() not in ("yookassa_test", "yookassa_live"):
         raise HTTPException(404, "Unavailable")
+    if payload.event == "refund.succeeded":
+        if payload.object.payment_id is None:
+            raise HTTPException(422, "Payment ID required")
+        try:
+            await reconcile_refund_notification(payload.object.id, payload.object.payment_id)
+        except ProviderUnavailable as exc:
+            raise HTTPException(503, "Provider unavailable") from exc
+        return {"ok": True}
     # Never use the supplied status/amount. Only reconcile known payment IDs.
     async with sessions() as db:
         order_id = await db.scalar(
@@ -290,6 +367,25 @@ async def update_tariff(payload: TariffView, actor: Admin) -> TariffView:
         row.revision += 1
         record(db, actor, "tariff.updated", str(row.id), f"revision={row.revision}")
         return TariffView.model_validate(row, from_attributes=True)
+
+
+@router.put("/admin/payments/addons/{product}", dependencies=[Depends(same_origin)])
+async def update_addon(product: AddonProduct, payload: TariffView, actor: Admin) -> AddonTariff:
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        row = await db.scalar(
+            select(Tariff).where(Tariff.id == PRODUCTS[product][0]).with_for_update()
+        )
+        if row is None or row.revision != payload.revision:
+            raise HTTPException(409, "Stale tariff")
+        row.label, row.amount_minor, row.enabled = (
+            payload.label,
+            payload.amount_minor,
+            payload.enabled,
+        )
+        row.revision += 1
+        record(db, actor, "tariff.updated", product, f"revision={row.revision}")
+        return addon_view(product, row)
 
 
 @router.post("/admin/payments/{order_id}/refresh", dependencies=[Depends(same_origin)])

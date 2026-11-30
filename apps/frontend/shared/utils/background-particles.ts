@@ -9,22 +9,45 @@ const auto: Record<Effect, Exclude<Palette, 'auto'>> = {
   none: 'pastel', snow: 'cool', hearts: 'warm', petals: 'pastel', flowers: 'pastel', confetti: 'rainbow',
   balloons: 'rainbow', stars: 'gold', sparkles: 'gold', bubbles: 'cool', autumn: 'warm', fireflies: 'gold',
 }
-export function particles(config: Background, mobile = false) {
+// Each effect has its own size and timing; snow uses three depth bands.
+const large = new Set<Effect>(['hearts', 'flowers', 'petals', 'autumn', 'balloons'])
+export function particles(config: Background, mobile = false, height = 480, seed = 0) {
   if (config.effect === 'none') return []
-  const count = (mobile ? 6 : 10) * config.density
+  const big = large.has(config.effect)
+  const count = (big ? (mobile ? 2 : 3) : (mobile ? 6 : 10)) * config.density
   const colors = palettes[config.palette === 'auto' ? auto[config.effect] : config.palette]
   const tiny = ['snow', 'sparkles', 'fireflies', 'stars'].includes(config.effect)
-  const random = (index: number, salt: number) => ((Math.imul(index + 11, 2654435761 + salt * 7919) >>> 0) % 1009) / 1009
+  const random = (index: number, salt: number) => {
+    let x = Math.imul(index + 1, 0x9e3779b1) ^ Math.imul(salt + 1, 0x85ebca6b) ^ seed
+    x = Math.imul(x ^ (x >>> 16), 0x7feb352d)
+    x = Math.imul(x ^ (x >>> 15), 0x846ca68b)
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296
+  }
+  // Shuffle the phase bins independently of horizontal position.
+  // Stratification avoids empty regions while eliminating diagonal rows.
+  const phases = Array.from({ length: count }, (_, id) => id)
+  for (let i = count - 1; i > 0; i--) {
+    const j = Math.floor(random(i, 21) * (i + 1))
+    ;[phases[i], phases[j]] = [phases[j]!, phases[i]!]
+  }
+  const travel = Math.max(1, height) + 160
   return Array.from({ length: count }, (_, id) => {
-    const duration = (10 + random(id, 3) * 13) / (config.speed * .35 + .3)
-    return { id, style: {
-      '--x': (random(id, 1) * 100).toFixed(2) + '%',
-      '--size': (tiny ? 4 + random(id, 2) * 10 : 13 + random(id, 2) * 25).toFixed(1) + 'px',
+    const depth = id % 3
+    const size = config.effect === 'snow'
+      ? [3, 6, 10][depth]! + random(id, 2) * 3
+      : big ? 36 + random(id, 2) * 28 : tiny ? 5 + random(id, 2) * 8 : 11 + random(id, 2) * 13
+    const pace = config.effect === 'snow' ? [28, 48, 72][depth]! : big ? 90 : 75
+    const duration = travel / (pace * (.85 + random(id, 3) * .4) * [.7, 1, 1.45][config.speed - 1]!)
+    const alpha = config.effect === 'snow' ? [.6, .82, 1][depth]! : .85 + random(id, 7) * .15
+    const phase = (phases[id]! + .15 + random(id, 4) * .7) / count
+    return { id, depth, style: {
+      '--x': (5 + (id + .15 + random(id, 1) * .7) / count * 90).toFixed(2) + '%',
+      '--size': size.toFixed(1) + 'px',
       '--duration': duration.toFixed(2) + 's',
-      '--delay': (-duration * random(id, 4)).toFixed(2) + 's',
-      '--drift': (random(id, 5) * 100 - 50).toFixed(1) + 'px',
-      '--rotation': (random(id, 6) * 280 - 140).toFixed(1) + 'deg',
-      '--alpha': (config.opacity / 100 * (.35 + random(id, 7) * .65)).toFixed(2),
+      '--delay': (-duration * phase).toFixed(2) + 's',
+      '--drift': ((random(id, 5) * 2 - 1) * (big ? 52 : 35)).toFixed(1) + 'px',
+      '--rotation': ((id % 2 ? -1 : 1) * (90 + random(id, 6) * 180)).toFixed(1) + 'deg',
+      '--alpha': (config.opacity / 100 * alpha).toFixed(2),
       '--particle-color': colors[id % colors.length]!,
     } }
   })

@@ -2,24 +2,29 @@
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
+import ShareQr from './ShareQr.vue'
 import BackgroundEditor from './BackgroundEditor.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
 import MotionToggle from './MotionToggle.vue'
 import { defaultPolicy } from '#shared/types/background'
 import AccessEditor from './AccessEditor.vue'
+import OpeningEditor from './OpeningEditor.vue'
 import AttachmentPicker from './AttachmentPicker.vue'
 import { localDateTime, utcDateTime } from '#shared/utils/invitation-access'
 import { replyLabels, statusLabels, type Invitation, type InvitationMedia } from '#shared/types/invitations'
 import { themeLabels } from '#shared/types/catalog'
-import { paymentLabels, rubles, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
-import { choiceFields } from '#shared/utils/recipient-flow'
+import { paymentLabels, rubles, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
+import ScenarioEditor from './ScenarioEditor.vue'
+import { choiceFields, emptyCustomization, normalizeCustomization, openingError } from '#shared/utils/recipient-flow'
 
 const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
 const orders = ref<PaymentOrder[]>([])
 const checkoutDialog = ref(false)
 const checkoutRow = ref<Invitation | null>(null)
-function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.status !== 'canceled') }
+const checkoutAddon = ref<AddonTariff | null>(null)
+function addonOrders(row: Invitation) { return orders.value.filter(o => o.invitation_id === row.id && o.product !== "publication" && ["creating", "pending", "review"].includes(o.status)) }
+function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.product === 'publication' && order.status !== 'canceled') }
 async function loadPayments() {
   paymentConfig.value = await $fetch('/api/payments/config')
   orders.value = await $fetch('/api/payments/orders')
@@ -27,6 +32,8 @@ async function loadPayments() {
 const media = ref<InvitationMedia[]>([])
 const editing = ref<Invitation | null>(null)
 const selectedMedia = ref<string[]>([])
+const custom = ref(emptyCustomization())
+const imageChoices = computed(() => selectedMedia.value.filter(id => media.value.some(a => a.id === id && a.kind === 'image')).map(id => ({ id, label: 'Фото ' + id.slice(0,8) })))
 const opensAt = ref('')
 const pin = ref('')
 const removePin = ref(false)
@@ -52,6 +59,7 @@ onMounted(async () => {
 function edit(row: Invitation) {
   editing.value = { ...row, content: { ...row.content, background: { ...row.content.background } } }
   selectedMedia.value = row.attachments.map(item => item.id)
+  custom.value = JSON.parse(JSON.stringify(row.content.scenario ?? emptyCustomization()))
   opensAt.value = localDateTime(row.opens_at); pin.value = ''; removePin.value = false
 }
 async function perform(fn: () => Promise<void>, message: string) {
@@ -64,20 +72,28 @@ async function perform(fn: () => Promise<void>, message: string) {
 async function save() {
   const row = editing.value
   if (!row) return
-  if (!removePin.value && pin.value && !/^[0-9]{6}$/.test(pin.value)) { error.value = 'PIN-код должен содержать 6 цифр.'; return }
+  if (custom.value.opening) {
+    const issue = openingError(custom.value.opening, opensAt.value, pin.value, row.pin_enabled)
+    if (issue && !(custom.value.opening.mode === 'scheduled' && custom.value.opening.timing === 'absolute' && opensAt.value === localDateTime(row.opens_at))) { error.value = issue; return }
+  }
+  if (!custom.value.opening && !removePin.value && pin.value && !/^[0-9]{6}$/.test(pin.value)) { error.value = 'PIN-код должен содержать 6 цифр.'; return }
   await perform(async () => {
-    await $fetch('/api/invitations/' + row.id, { method: 'PUT', body: { revision: row.revision, content: { recipient: row.content.recipient, message: row.content.message, theme: row.content.theme, background: row.content.background }, media_ids: selectedMedia.value, opens_at: utcDateTime(opensAt.value), ...(removePin.value ? { pin: null } : pin.value ? { pin: pin.value } : {}) } })
+    await $fetch('/api/invitations/' + row.id, { method: 'PUT', body: { revision: row.revision, content: { recipient: row.content.recipient, message: row.content.message, theme: row.content.theme, background: row.content.background, scenario: normalizeCustomization(custom.value, imageChoices.value.map(item => item.id)) }, media_ids: selectedMedia.value, opens_at: custom.value.opening && (custom.value.opening.mode !== 'scheduled' || custom.value.opening.timing !== 'absolute') ? null : utcDateTime(opensAt.value), ...(custom.value.opening ? (custom.value.opening.mode === 'pin' && pin.value ? { opening_pin: pin.value } : {}) : removePin.value ? { pin: null } : pin.value ? { pin: pin.value } : {}) } })
     pin.value = ''; editing.value = null
-  }, 'Черновик сохранён.')
+  }, row.status === 'published' ? 'Правка сохранена.' : 'Черновик сохранён.')
 }
 function publish(row: Invitation) {
-  checkoutRow.value = row; checkoutDialog.value = true
+  checkoutAddon.value = null; checkoutRow.value = row; checkoutDialog.value = true
+}
+function buyAddon(row: Invitation, addon: AddonTariff) {
+  checkoutRow.value = row; checkoutAddon.value = addon; checkoutDialog.value = true
 }
 async function startPayment() {
   const row = checkoutRow.value, config = paymentConfig.value
-  if (!row || !config || !config.available) return
+  const addon = checkoutAddon.value
+  if (!row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
   await perform(async () => {
-    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: config.tariff.revision } })
+    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, product: addon?.product ?? "publication" } })
     checkoutDialog.value = false
   }, 'Заказ создан.')
 }
@@ -85,7 +101,7 @@ async function refreshPayment(order: PaymentOrder) {
   await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/refresh', { method: 'POST' }) }, 'Статус оплаты проверен.')
 }
 async function simulatePayment(order: PaymentOrder, outcome: 'succeeded' | 'canceled') {
-  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? 'Открытка опубликована.' : 'Тестовый платёж отменён.')
+  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? (order.product === 'publication' ? 'Открытка опубликована.' : 'Дополнительная услуга оплачена.') : 'Тестовый платёж отменён.')
 }
 function ask(row: Invitation, operation: 'revoke' | 'delete') { confirm.value = { row, operation }; dialog.value = true }
 async function execute() {
@@ -136,21 +152,42 @@ async function copy(row: Invitation) {
           </template>
         </template>
       </template>
-      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton></template><BaseButton variant="secondary" :disabled="busy" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <template v-if="row.status === 'published'">
+        <p>Доступно правок: {{ row.edit_credits }}</p>
+        <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
+        <p v-if="paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
+        <div v-else-if="paymentConfig && !row.pending_payment" class="flex flex-wrap gap-2">
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="busy || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ rubles(addon.amount_minor) }}</BaseButton>
+        </div>
+        <template v-for="order in addonOrders(row)" :key="order.id">
+          <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
+          <a v-if="order.confirmation_url" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+          <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+          <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
+            <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
+            <BaseButton :disabled="busy" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
+            <BaseButton variant="secondary" :disabled="busy" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
+          </template>
+        </template>
+      </template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><ShareQr v-if="origin" :url="origin + '/invite/' + row.token" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
+        <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
         <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40"></label>
         <label class="field">Послание<textarea v-model="editing.content.message" class="ui-input" maxlength="240" /></label>
         <label class="field">Тема<select v-model="editing.content.theme" class="ui-input"><option v-for="theme in editing.snapshot.template.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
         <p v-if="editing.content.mode === 'invitation'">Дату, время, место и другие детали выбирает получатель.</p>
         <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />
-        <AccessEditor v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
+        <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
+          <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
         <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="media" :disabled="busy" />
+        <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
       </form>
     </article>
-    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ rubles(order.amount_minor) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
-    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ paymentConfig.tariff.label }} · {{ rubles(paymentConfig.tariff.amount_minor) }}</p><p>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ rubles(order.amount_minor) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
+    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ rubles((checkoutAddon ?? paymentConfig.tariff).amount_minor) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :disabled="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>

@@ -107,7 +107,9 @@ def payload(order: PaymentOrder) -> dict[str, object]:
 
 async def call(method: str, order: PaymentOrder, payment_id: UUID | None = None) -> ProviderPayment:
     if (
-        mode() != order.mode
+        method not in ("GET", "POST")
+        or (method == "GET") != (payment_id is not None)
+        or mode() != order.mode
         or order.mode not in ("yookassa_test", "yookassa_live")
         or order.shop_id != settings.yookassa_shop_id
     ):
@@ -126,6 +128,9 @@ async def call(method: str, order: PaymentOrder, payment_id: UUID | None = None)
                 headers={"Idempotence-Key": str(order.id)} if method == "POST" else None,
             )
             response.raise_for_status()
-            return ProviderPayment.model_validate_json(response.content)
+            result = ProviderPayment.model_validate_json(response.content)
+            if payment_id is not None and result.id != payment_id:
+                raise ProviderUnavailable
+            return result
     except (httpx.HTTPError, ValidationError) as exc:
         raise ProviderUnavailable from exc

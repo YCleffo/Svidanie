@@ -1,22 +1,71 @@
 <script setup lang="ts">
+import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
 import { Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
 import DecorativeBackground from './DecorativeBackground.vue'
+import OccasionMascot from './OccasionMascot.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
 import MotionToggle from './MotionToggle.vue'
+import ScratchReveal from './ScratchReveal.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { RecipientReply } from '#shared/types/invitations'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
 import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
+import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import type { LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, collectAnswers, transition, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, collectAnswers, transition, buttonLabels, type OptionField, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
-const props = defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>()
+const props = defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>()
+const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
 const step = ref<RecipientStep>('opening')
+const opening = computed(() => props.settings.scenario?.opening)
+const previewAnswer = ref('')
+const previewPinError = ref(false)
+const envelopeMoving = ref(false)
+const motionPaused = useState('ambient-disabled', () => false)
+const now = ref(0)
+const deadline = ref(0)
+const timerValid = computed(() => Number.isFinite(deadline.value) && deadline.value > 0 && (opening.value?.timing !== 'on_open' || (Number.isInteger(opening.value.delay_seconds) && opening.value.delay_seconds >= 60 && opening.value.delay_seconds <= 86400)))
+const remaining = computed(() => timerValid.value ? Math.max(0, Math.ceil((deadline.value - now.value) / 1000)) : 0)
+const previewRun = ref(0)
+const countdown = computed(() => [Math.floor(remaining.value / 3600), Math.floor(remaining.value / 60) % 60, remaining.value % 60].map(value => String(value).padStart(2, '0')).join(':'))
+let clock: ReturnType<typeof setInterval> | undefined
+let envelopeTimer: ReturnType<typeof setTimeout> | undefined
+function stopOpeningTimers() {
+  if (clock) clearInterval(clock)
+  if (envelopeTimer) clearTimeout(envelopeTimer)
+  clock = undefined
+  envelopeTimer = undefined
+  envelopeMoving.value = false
+}
+function startOpening() {
+  stopOpeningTimers()
+  if (opening.value?.mode === 'none' || (props.live && ['scheduled', 'pin'].includes(opening.value?.mode ?? ''))) { void go('open'); return }
+  if (!props.live && opening.value?.mode === 'scheduled') {
+    now.value = Date.now()
+    deadline.value = opening.value.timing === 'on_open' ? now.value + opening.value.delay_seconds * 1000 : Date.parse(props.previewOpensAt ?? '')
+
+    clock = setInterval(() => { now.value = Date.now() }, 250)
+  }
+}
+function openEnvelope() {
+  if (busy.value || envelopeMoving.value) return
+  if (motionPaused.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { void go('open'); return }
+  envelopeMoving.value = true
+  envelopeTimer = setTimeout(() => { envelopeMoving.value = false; void go('open') }, 360)
+}
+function checkPreviewPin() {
+  previewPinError.value = !/^[0-9]{1,8}$/.test(props.previewPin ?? '') || previewAnswer.value !== props.previewPin
+  if (!previewPinError.value) { previewAnswer.value = ''; void go('open') }
+}
+onMounted(startOpening)
+onBeforeUnmount(stopOpeningTimers)
 const burst = ref(0)
 watch(step, value => { if (['message', 'accepted', 'finished'].includes(value) && !props.answered) burst.value++ })
 const stageElement = useTemplateRef<HTMLElement>('stageElement')
+const root = useTemplateRef<HTMLElement>('root')
+let focusNext = false
 const progressSteps = computed<RecipientStep[]>(() => {
   if (props.settings.mode === 'greeting' || props.answered) return ['opening', 'message', 'finished']
   return ['opening', 'message', 'decision', 'preferences', 'accepted']
@@ -26,6 +75,8 @@ const progress = computed(() => {
   return Math.max(1, progressSteps.value.indexOf(step.value) + 1)
 })
 watch(step, async () => {
+  if (props.embedded && !focusNext) return
+  focusNext = false
   await nextTick()
   const heading = stageElement.value?.querySelector<HTMLElement>('h2')
   if (heading) {
@@ -34,6 +85,14 @@ watch(step, async () => {
   }
 })
 const answers = ref<RecipientAnswer>({})
+const customization = computed(() => props.settings.scenario)
+function title(fallback: string) { return customization.value?.titles[step.value]?.trim() || fallback }
+function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
+function options(field: string) { return customization.value?.options[field as OptionField]?.map(item => item.trim()).filter(Boolean) ?? [] }
+const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media ? [props.media] : [])])
+const stagePhoto = computed(() => mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value]))
+const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
+const messageDraft = computed(() => ({ ...props.draft, title: customization.value?.titles.message?.trim() || props.draft.title }))
 const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields : [])
 const summary = computed(() => collectAnswers(fields.value.map(field => field.id), answers.value))
 const busy = ref(false)
@@ -42,7 +101,12 @@ async function go(event: FlowEvent) {
   if (busy.value) return
   const next = props.live && props.answered && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
   if (next === step.value) return
-  if (!props.live) { step.value = next; return }
+  if (!props.live) {
+    focusNext = !!root.value?.contains(document.activeElement)
+    stopOpeningTimers()
+    step.value = next
+    return
+  }
   busy.value = true; error.value = ''
   try {
     if (event === 'open') await props.openRequest?.()
@@ -54,54 +118,103 @@ async function go(event: FlowEvent) {
   finally { busy.value = false }
 }
 function reset() {
+  focusNext = false
+  previewRun.value++
   step.value = 'opening'
   answers.value = {}
+  previewAnswer.value = ''
+  previewPinError.value = false
+  startOpening()
 }
+defineExpose({ reset })
+watch([() => opening.value?.mode, () => opening.value?.timing, () => props.settings.mode, () => props.draft.category], () => { if (!props.live) reset() })
+watch([() => opening.value?.delay_seconds, () => props.previewOpensAt], () => { if (!props.live && step.value === 'opening' && opening.value?.mode === 'scheduled') startOpening() })
+watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = ''; previewPinError.value = false } })
 </script>
 
 <template>
-  <section class="recipient-experience" :data-theme="draft.theme" aria-label="Сценарий получателя">
+  <section ref="root" class="recipient-experience" :data-theme="draft.theme" :data-occasion="draft.icon" :data-mood="mood" aria-label="Сценарий получателя">
     <DecorativeBackground :config="draft.background" />
     <CelebrationBurst :trigger="burst" :fountain="step === 'accepted' || step === 'finished'" />
-    <MotionToggle />
+    <MotionToggle v-if="!embedded" />
     <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
     <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressSteps.length }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressSteps.length" :key="index" :data-complete="index <= progress" /></div></div>
-    <div ref="stageElement" class="recipient-stage" :data-step="step"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <div ref="stageElement" class="recipient-stage" :data-step="step"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
-        <div class="recipient-symbol"><MailOpen :size="54" :stroke-width="1.4" /></div>
-        <h2>Для тебя кое-что есть</h2><p>Небольшое личное послание.</p>
-        <BaseButton :disabled="busy" @click="go('open')">Открыть <ArrowRight :size="17" /></BaseButton>
+        <template v-if="opening?.mode === 'scratch'">
+          <h2>{{ title('Сотри фон') }}</h2>
+          <ScratchReveal :key="previewRun" :color="opening.scratch_color" :hint="opening.hint" :disabled="busy" @reveal="go('open')" />
+        </template>
+        <template v-else-if="!live && opening?.mode === 'scheduled'">
+          <h2>{{ title(opening.hint || 'Ещё не время!') }}</h2>
+          <p role="timer" class="opening-countdown">{{ timerValid ? countdown : '—:—:—' }}</p>
+          <BaseButton :disabled="!timerValid || remaining > 0" @click="go('open')">{{ button('open') }}</BaseButton>
+          <button v-if="timerValid && remaining > 0" type="button" class="back-link" @click="go('open')">Пропустить ожидание в предпросмотре</button>
+        </template>
+        <form v-else-if="!live && opening?.mode === 'pin'" class="recipient-form" @submit.prevent="checkPreviewPin">
+          <h2>{{ opening.pin_question || 'Введите код' }}</h2>
+          <label class="field">Код из цифр<input v-model="previewAnswer" class="ui-input recipient-pin" inputmode="numeric" :maxlength="opening.pin_digits" autocomplete="off"></label>
+          <BaseNotice v-if="previewPinError" kind="error">Неверный код. Попробуйте ещё раз.</BaseNotice>
+          <BaseButton type="submit" :disabled="!previewPin || previewAnswer.length !== opening.pin_digits">{{ button('open') }}</BaseButton>
+        </form>
+        <template v-else-if="opening?.mode === 'envelope'">
+          <div class="opening-envelope" :data-opening="envelopeMoving" aria-hidden="true"><div class="opening-envelope-paper"><Heart :size="30" /></div><div class="opening-envelope-front"/></div>
+          <h2>{{ title('Для тебя кое-что есть') }}</h2><p>{{ opening.hint || 'Небольшое личное послание.' }}</p>
+          <BaseButton :disabled="busy || envelopeMoving" @click="openEnvelope">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
+        </template>
+        <template v-else>
+          <OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><MailOpen :size="54" :stroke-width="1.4" /></div>
+          <h2>{{ title('Для тебя кое-что есть') }}</h2><p>Небольшое личное послание.</p>
+          <BaseButton :disabled="busy" @click="go('open')">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
+        </template>
       </template>
       <template v-else-if="step === 'message'">
-        <InvitationCard :draft="draft" :live="live" />
-        <LocalMediaPreview v-if="media" :media="media" />
-        <LocalMediaPreview v-for="item in attachments ?? []" :key="item.url" :media="item" />
-        <BaseButton :disabled="busy" @click="go('continue')">Продолжить <ArrowRight :size="17" /></BaseButton>
+        <InvitationCard :draft="messageDraft" :live="live" />
+        <LocalMediaPreview v-for="item in generalMedia" :key="item.url" :media="item" />
+        <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'decision' && !answered">
         <div class="recipient-symbol"><Heart :size="48" :stroke-width="1.5" /></div>
-        <h2>Пойдём на свидание?</h2><p>Выбирай то, что действительно хочется.</p>
-        <BaseButton :disabled="busy" @click="go('accept')">Да, с удовольствием</BaseButton>
-        <BaseButton :disabled="busy" variant="secondary" @click="go('decline')">Нет, спасибо</BaseButton>
+        <h2>{{ title('Пойдём на свидание?') }}</h2><p>Выбирай то, что действительно хочется.</p>
+        <BaseButton :disabled="busy" @click="go('accept')">{{ button('accept') }}</BaseButton>
+        <BaseButton :disabled="busy" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
       </template>
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
-        <h2>Как тебе будет удобно?</h2><p>Все поля необязательны.</p>
-        <label v-for="field in fields" :key="field.id" class="field">
-          <span class="field-label">{{ field.label }}</span>
-          <input v-model="answers[field.id]" class="ui-input" :type="field.type" :placeholder="field.placeholder" :maxlength="field.type === 'text' ? 120 : undefined">
-        </label>
-        <BaseButton type="submit" :disabled="busy">Готово</BaseButton>
+        <h2>{{ title('Как тебе будет удобно?') }}</h2><p>Все поля необязательны.</p>
+        <template v-for="field in fields" :key="field.id">
+            <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" />
+            <label v-else class="field">
+              <span class="field-label">{{ field.label }}</span>
+              <select v-if="options(field.id).length" v-model="answers[field.id]" class="ui-input"><option value="">Не выбирать</option><option v-for="option in options(field.id)" :key="option" :value="option">{{ option }}</option></select>
+              <input v-else v-model="answers[field.id]" class="ui-input" type="text" :placeholder="field.placeholder" maxlength="120">
+            </label>
+          </template>
+        <BaseButton type="submit" :disabled="busy">{{ button('finish') }}</BaseButton>
       </form>
       <template v-else-if="step === 'accepted'">
         <div class="recipient-symbol"><Heart :size="48" /></div>
-        <h2>До встречи!</h2><p>Вот что получилось выбрать.</p>
+        <h2>{{ title('До встречи!') }}</h2><p>Вот что получилось выбрать.</p>
         <dl v-if="Object.keys(summary).length" class="recipient-summary">
           <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ summary[field.id] }}</dd></template></template>
         </dl>
       </template>
-      <template v-else-if="step === 'declined'"><h2>Спасибо за ответ</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
-      <template v-else><div class="recipient-symbol"><Heart :size="48" /></div><h2>Пусть день будет прекрасным!</h2></template>
+      <template v-else-if="step === 'declined'"><h2>{{ title('Спасибо за ответ') }}</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
+      <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
       <p v-if="!live && ['accepted', 'declined', 'finished'].includes(step)" class="demo-note">Демонстрация: ответ никуда не отправлен.</p>
     </div>
   </section>
 </template>
+
+<style scoped>
+.recipient-occasion-art{width:112px;height:118px;margin:4px auto 10px;pointer-events:none}
+.recipient-experience[data-occasion=gift] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=gift] .recipient-stage[data-step=finished]{background:#fff7ed;border-radius:30px;padding:28px 16px;color:#49364c}
+.recipient-experience[data-occasion=flower] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=flower] .recipient-stage[data-step=finished]{background:#eef5e9;border-radius:44px 44px 24px 24px;padding:28px 16px;color:#345842}
+.recipient-experience{--occasion-accent:var(--card-ink,#a7466d);--occasion-soft:var(--card-bg,#f3dfe8)}
+.recipient-experience[data-mood=winter] .recipient-stage[data-step=opening],.recipient-experience[data-mood=winter] .recipient-stage[data-step=finished]{background:#eaf3fc;color:#34597d;--occasion-accent:#3b719c;--occasion-soft:#dcecf9}
+.opening-envelope{position:relative;width:140px;height:112px;margin:12px auto 0;border-radius:14px;background:var(--card-bg,#f3dfe8)}
+.opening-envelope-paper{position:absolute;left:19px;right:19px;top:9px;height:82px;display:grid;place-items:center;border-radius:9px;background:white;color:var(--card-ink,#a7466d);transition:translate .36s ease}
+.opening-envelope-front{position:absolute;inset:34px 0 0;background:color-mix(in srgb,var(--card-ink,#a7466d) 28%,white);clip-path:polygon(0 0,50% 44%,100% 0,100% 100%,0 100%);border-radius:0 0 14px 14px}
+.opening-envelope[data-opening=true] .opening-envelope-paper{translate:0 -52px}
+.opening-countdown{font-size:2rem;font-variant-numeric:tabular-nums;font-weight:750}
+@media(prefers-reduced-motion:reduce){.opening-envelope-paper{transition:none}}
+</style>

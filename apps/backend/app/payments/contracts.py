@@ -7,6 +7,8 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 from app.catalog.contracts import Contract
 
 Mode = Literal["disabled", "mock", "yookassa_test", "yookassa_live"]
+Product = Literal["publication", "edit", "extend30", "extend90", "extend365"]
+AddonProduct = Literal["edit", "extend30", "extend90", "extend365"]
 OrderStatus = Literal["creating", "pending", "succeeded", "canceled", "review"]
 
 
@@ -17,13 +19,25 @@ class TariffView(Contract):
     revision: int = Field(ge=1)
 
 
+class AddonTariff(TariffView):
+    product: AddonProduct
+    extension_days: int
+    edit_credits: int
+
+
 class Checkout(Contract):
+    product: Product = "publication"
     invitation_id: UUID
     revision: int = Field(ge=1)
     tariff_revision: int = Field(ge=1)
 
 
 class OrderView(Contract):
+    product: Product = "publication"
+    extension_days: int = 0
+    edit_credits: int = 0
+    credits_used: int = 0
+    benefits_revoked: bool = False
     id: UUID
     invitation_id: UUID
     amount_minor: int
@@ -36,6 +50,11 @@ class OrderView(Contract):
 
 
 class AdminOrder(Contract):
+    product: Product = "publication"
+    extension_days: int = 0
+    edit_credits: int = 0
+    credits_used: int = 0
+    benefits_revoked: bool = False
     id: UUID
     invitation_id: UUID
     amount_minor: int
@@ -57,7 +76,9 @@ class PaymentConfig(Contract):
     mode: Mode
     tariff: TariffView
     available: bool
+    addons: list[AddonTariff] = Field(default_factory=list[AddonTariff])
     validity_days: Literal[30] = 30
+    test_refunds_available: bool = False
 
 
 class ProviderModel(BaseModel):
@@ -91,10 +112,13 @@ class ProviderPayment(ProviderModel):
 
 class WebhookObject(ProviderModel):
     id: UUID
+    payment_id: UUID | None = None
 
 
 class Webhook(ProviderModel):
-    event: Literal["payment.succeeded", "payment.canceled", "payment.waiting_for_capture"]
+    event: Literal[
+        "payment.succeeded", "payment.canceled", "payment.waiting_for_capture", "refund.succeeded"
+    ]
     object: WebhookObject
 
 

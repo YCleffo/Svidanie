@@ -3,6 +3,7 @@ import logging
 from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
+from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from sqlalchemy import select
 
 from app.auth.router import sessions
@@ -31,7 +32,8 @@ async def notification_loop(bot: Bot) -> None:
                 if row is not None:
                     creator = await db.get(Creator, row.creator_id)
                     row.notify_attempts += 1
-                    row.notify_after = datetime.now(UTC) + timedelta(minutes=2**row.notify_attempts)
+                    retry_at = datetime.now(UTC) + timedelta(minutes=2**row.notify_attempts)
+                    row.notify_after = retry_at
                     if creator:
                         try:
                             await asyncio.wait_for(
@@ -41,6 +43,15 @@ async def notification_loop(bot: Bot) -> None:
                                 ),
                                 timeout=15,
                             )
+                        except TelegramRetryAfter as exc:
+                            row.notify_after = max(
+                                retry_at,
+                                datetime.now(UTC) + timedelta(seconds=exc.retry_after),
+                            )
+                            logger.warning("Invitation notification rate limited; retry scheduled")
+                        except TelegramForbiddenError:
+                            row.notify_attempts = 5
+                            logger.warning("Invitation notification forbidden; stopped")
                         except Exception:
                             logger.warning("Invitation notification failed; retry scheduled")
                         else:

@@ -6,6 +6,7 @@ export interface PublicBranding {
   description: string
   seoTitle: string | null
   contactEmail: string | null
+  supportTelegram: string | null
   mediaEnabled: boolean
 }
 
@@ -14,5 +15,5 @@ export interface BrandingView extends PublicBranding {
 }
 
 export function neutralBranding(): PublicBranding {
-  return { name: null, logoUrl: null, faviconUrl: null, primaryColor: '#a43b54', description: 'Интерактивные открытки и приглашения', seoTitle: null, contactEmail: null, mediaEnabled: true }
+  return { name: 'Loventra', logoUrl: '/brand/loventra.svg', faviconUrl: '/brand/loventra.svg', primaryColor: '#a43b54', description: 'Интерактивные открытки и приглашения', seoTitle: 'Loventra', contactEmail: null, supportTelegram: null, mediaEnabled: true }
 }

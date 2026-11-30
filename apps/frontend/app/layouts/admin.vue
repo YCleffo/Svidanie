@@ -4,11 +4,13 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
 
+const { branding, displayName } = useBranding()
 const account = useState<AccountView | null>('admin-account', () => null)
 const pending = ref(true)
 const error = ref('')
 const route = useRoute()
 const links = [
+  { to: '/admin/community', label: 'Отзывы и партнёры', icon: Users },
   { to: '/admin', label: 'Обзор', icon: LayoutDashboard },
   { to: '/admin/branding', label: 'Настройки бренда', icon: Palette },
   { to: '/admin/accounts', label: 'Администраторы', icon: Users },
@@ -43,7 +45,7 @@ async function logout() {
 <template>
   <div v-if="account && !pending" class="admin-layout">
     <aside class="admin-sidebar">
-      <div class="admin-brand"><strong>Управление</strong><small>{{ account.login }}</small></div>
+      <div class="admin-brand"><div class="brand"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" class="brand-icon" width="38" height="38"><strong class="brand-name">{{ displayName }}</strong></div><small>{{ account.login }}</small></div>
       <nav class="admin-nav" aria-label="Разделы управления">
         <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-current="route.path === link.to ? 'page' : undefined"><component :is="link.icon" :size="19" aria-hidden="true" /><span>{{ link.label }}</span></NuxtLink>
       </nav>

@@ -53,12 +53,13 @@ async function save() {
     <p v-if="pending" role="status">Загрузка настроек…</p>
     <form v-if="form" class="editor-panel editor-content" @submit.prevent="save">
       <label class="field"><span class="field-label">Название сервиса</span><input v-model="form.name" class="ui-input" maxlength="100" placeholder="Не задано"></label>
-      <label class="field"><span class="field-label">Логотип (HTTPS URL)</span><input v-model="form.logoUrl" class="ui-input" type="url" maxlength="500"></label>
-      <label class="field"><span class="field-label">Favicon (HTTPS URL)</span><input v-model="form.faviconUrl" class="ui-input" type="url" maxlength="500"></label>
+      <label class="field"><span class="field-label">Логотип (HTTPS URL или /brand/loventra.svg)</span><input v-model="form.logoUrl" class="ui-input" type="text" maxlength="500"></label>
+      <label class="field"><span class="field-label">Favicon (HTTPS URL или /brand/loventra.svg)</span><input v-model="form.faviconUrl" class="ui-input" type="text" maxlength="500"></label>
       <label class="color-field">Акцентный цвет <input v-model="form.primaryColor" type="color" aria-label="Акцентный цвет"></label>
       <label class="field"><span class="field-label">SEO-заголовок</span><input v-model="form.seoTitle" class="ui-input" maxlength="120"></label>
       <label class="field"><span class="field-label">Описание</span><textarea v-model="form.description" class="ui-input" maxlength="300" required rows="3" /></label>
       <label class="field"><span class="field-label">Контактный email</span><input v-model="form.contactEmail" class="ui-input" type="email" maxlength="254"></label>
+      <label class="field"><span class="field-label">Telegram поддержки (username)</span><input v-model.trim="form.supportTelegram" class="ui-input" maxlength="33" placeholder="@username" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
       <BaseSwitch v-model="form.mediaEnabled" label="Мультимедиа в конструкторе" />
       <div class="catalog-actions"><BaseButton type="submit" :disabled="saving">Сохранить</BaseButton><BaseButton variant="secondary" :disabled="saving" @click="load">Обновить настройки</BaseButton></div>
     </form>

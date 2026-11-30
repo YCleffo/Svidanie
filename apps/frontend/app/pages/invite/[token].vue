@@ -18,6 +18,12 @@ const access = ref<InvitationAccess | null>(null)
 const pin = ref('')
 const unlocking = ref(false)
 const unlockError = ref('')
+const pinDigits = computed(() => access.value?.pin_digits ?? 6)
+const validPin = computed(() => /^[0-9]+$/.test(pin.value) && pin.value.length === pinDigits.value)
+const now = ref(0)
+const remaining = computed(() => Math.max(0, Math.ceil((Date.parse(access.value?.opens_at ?? '') - now.value) / 1000) || 0))
+const countdown = computed(() => [Math.floor(remaining.value / 3600), Math.floor(remaining.value / 60) % 60, remaining.value % 60].map(value => String(value).padStart(2, '0')).join(':'))
+let clock: ReturnType<typeof setInterval> | undefined
 useHead({ title: 'Личное послание', meta: [{ name: 'robots', content: 'noindex, nofollow, noarchive' }, { name: 'referrer', content: 'no-referrer' }] })
 const api = '/api/public/invitations/' + encodeURIComponent(token)
 async function load() {
@@ -29,9 +35,17 @@ async function load() {
   } catch (err) { error.value = (err as { statusCode?: number }).statusCode === 410 ? 'Срок действия приглашения истёк.' : 'Открытка недоступна или ссылка отключена.' }
   finally { loading.value = false }
 }
-onMounted(load)
+onMounted(() => {
+  now.value = Date.now()
+  void load()
+  clock = setInterval(() => {
+    now.value = Date.now()
+    if (access.value?.state === 'scheduled' && access.value.opens_at && !remaining.value && !loading.value) void load()
+  }, 1000)
+})
+onBeforeUnmount(() => { if (clock) clearInterval(clock) })
 async function unlock() {
-  if (unlocking.value || !/^[0-9]{6}$/.test(pin.value)) return
+  if (unlocking.value || !validPin.value) return
   unlocking.value = true; unlockError.value = ''
   try {
     await $fetch(api + '/unlock', { method: 'POST', body: { pin: pin.value } })
@@ -43,7 +57,7 @@ async function unlock() {
   } finally { unlocking.value = false }
 }
 const draft = computed<PreviewDraft | null>(() => data.value ? { category: '', templateId: '', version: 0, theme: data.value.content.theme, icon: data.value.icon, title: data.value.title, defaultMessage: data.value.default_message, animation: data.value.animation, background: data.value.content.background, recipient: data.value.content.recipient, message: data.value.content.message } : null)
-const attachments = computed<LocalMedia[]>(() => (data.value?.attachments ?? []).map(item => ({ url: api + '/media/' + item.id, kind: item.kind, name: 'Медиа' })))
+const attachments = computed<LocalMedia[]>(() => (data.value?.attachments ?? []).map(item => ({ id: item.id, url: api + '/media/' + item.id, kind: item.kind, name: 'Медиа' })))
 async function opened() {
   await $fetch(api + '/open', { method: 'POST' })
 }
@@ -60,16 +74,16 @@ async function reply(payload: RecipientReply) {
     <BaseNotice v-else-if="error" kind="error">{{ error }}</BaseNotice>
     <section v-else-if="access?.state === 'scheduled'" class="editor-panel recipient-access-panel">
       <div class="recipient-access-icon" aria-hidden="true"><Clock :size="34" /></div>
-      <h1>Ещё не время!</h1>
+      <h1>{{ access.hint || 'Ещё не время!' }}</h1><p role="timer" class="opening-countdown">{{ countdown }}</p>
       <p>Открытка станет доступна {{ access.opens_at ? new Date(access.opens_at).toLocaleString() : '' }}.</p>
       <BaseButton @click="load">Проверить доступ</BaseButton>
     </section>
     <form v-else-if="access?.state === 'pin_required'" class="editor-panel recipient-access-panel" @submit.prevent="unlock">
       <div class="recipient-access-icon" aria-hidden="true"><LockKeyhole :size="34" /></div>
-      <h1>Открытка защищена</h1>
-      <label class="field">PIN-код<input v-model="pin" type="password" class="ui-input recipient-pin" inputmode="numeric" autocomplete="off" required maxlength="6" pattern="[0-9]{6}"></label>
+      <h1>{{ access.pin_question || 'Открытка защищена' }}</h1>
+      <label class="field">PIN-код<input v-model="pin" type="password" class="ui-input recipient-pin" inputmode="numeric" autocomplete="off" required :maxlength="pinDigits" :pattern="'[0-9]{' + pinDigits + '}'"></label>
       <BaseNotice v-if="unlockError" kind="error">{{ unlockError }}</BaseNotice>
-      <BaseButton type="submit" :disabled="unlocking || !/^[0-9]{6}$/.test(pin)">Открыть открытку</BaseButton>
+      <BaseButton type="submit" :disabled="unlocking || !validPin">Открыть открытку</BaseButton>
     </form>
     <template v-else-if="data && draft">
       <BaseNotice v-if="data.responded" kind="info">Ответ на эту открытку уже сохранён.</BaseNotice>

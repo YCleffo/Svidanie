@@ -36,8 +36,8 @@ jobs:
           mkdir -p "$RUNNER_TEMP/media-bin"
           ln -s "$(python -c 'import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())')" "$RUNNER_TEMP/media-bin/ffmpeg"
           echo "$RUNNER_TEMP/media-bin" >> "$GITHUB_PATH"
-      - run: ruff check apps/backend apps/bot
-      - run: ruff format --check apps/backend apps/bot
+      - run: ruff check apps/backend apps/bot scripts
+      - run: ruff format --check apps/backend apps/bot scripts
       - run: pyright
       - run: ffmpeg -version
       - run: python -m pytest
@@ -99,6 +99,7 @@ jobs:
           docker compose exec -T backend alembic current
           docker compose exec -T backend alembic heads
           docker compose exec -T backend alembic check
+          test "$(docker compose exec -T postgres psql -U svidanie -d svidanie -Atc 'SELECT amount_minor FROM payment_tariffs WHERE id=1')" = 40000
           docker compose exec -T postgres psql -U svidanie -d svidanie -v ON_ERROR_STOP=1 -c 'SELECT 1'
           curl --fail --silent --show-error http://127.0.0.1:8077/api/ready
       - name: Create isolated test administrator
@@ -116,8 +117,47 @@ jobs:
           npm ci --no-fund --no-audit
           npx playwright install --with-deps chromium
           npm run test:e2e
+      - name: SEO public launch-mode contract (reserved domain)
+        run: |
+          restore_seo() {
+            SITE_ORIGIN= SITE_INDEX_PUBLIC=false docker compose up -d --no-deps --no-build --wait frontend
+            docker compose exec -T nginx nginx -s reload
+          }
+          trap restore_seo EXIT
+          SITE_ORIGIN=https://loventra.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
+          docker compose exec -T nginx nginx -s reload
+          (cd apps/frontend && E2E_SITE_ORIGIN=https://loventra.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts)
+          restore_seo
+          trap - EXIT
       - name: Invitation expiry enforcement (isolated)
         run: python3 scripts/ci/invitation-expiry-smoke.py
+      - name: Privacy retention smoke
+        run: docker compose exec -T backend python - < scripts/ci/privacy-retention-smoke.py
+      - name: Privacy rate-limit smoke
+        run: docker compose exec -T backend python - < scripts/ci/privacy-rate-smoke.py
+      - name: Privacy concurrency smoke
+        run: docker compose exec -T backend python - < scripts/ci/privacy-concurrency-smoke.py
+      - name: Provider refund lifecycle (mocked transport only)
+        run: docker compose exec -T backend python - < scripts/ci/provider-refund-smoke.py
+      - name: Community lifecycle smoke
+        run: docker compose exec -T backend python - < scripts/ci/community-smoke.py
+      - name: Paid add-ons lifecycle smoke
+        run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
+      - name: Custom scenario lifecycle smoke
+        run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
+      - name: Backup and isolated recovery drill
+        run: |
+          docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py
+          docker compose stop backend bot
+          trap 'docker compose up -d --no-build --wait backend bot' EXIT
+          python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/loventra-backup"
+          backup=("$RUNNER_TEMP/loventra-backup"/svidanie-ci-*)
+          python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-python:local
+          docker compose up -d --no-build --wait backend bot
+          trap - EXIT
+          python3 scripts/ops/monitor.py http://127.0.0.1:8077 --local-http --backup-dir "$RUNNER_TEMP/loventra-backup" --project svidanie-ci
+      - name: Privacy quota smoke
+        run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
       - if: failure()
         run: docker compose logs --no-color --tail=200
       - if: always()

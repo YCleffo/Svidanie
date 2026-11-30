@@ -9,13 +9,17 @@ from app.branding.models import Branding
 from app.catalog.models import Category, Template, TemplateVersion
 from app.config import settings
 from app.db import Base, engine
+from app.engagement import Partner, Referral, Review
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
 from app.invitations.models import Invitation
 from app.media.models import MediaAsset
 from app.payments.models import PaymentOrder, Tariff
 
 assert (
-    AuditEvent.__table__ is not None
+    Partner.__table__ is not None
+    and Referral.__table__ is not None
+    and Review.__table__ is not None
+    and AuditEvent.__table__ is not None
     and Account.__table__ is not None
     and Session.__table__ is not None
     and Branding.__table__ is not None

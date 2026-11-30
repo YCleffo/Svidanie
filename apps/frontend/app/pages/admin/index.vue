@@ -39,7 +39,7 @@ const peak = computed(() => Math.max(1, ...(data.value?.daily.map(item => item.l
 function percent(value: number, total: number) { return total ? Math.round(value / total * 1000) / 10 + '%' : '—' }
 function exportReport() {
   if (!data.value) return
-  const lines = ['date,live_gross_kopecks,test_gross_kopecks,live_paid,test_paid', ...data.value.daily.map(row => [row.day, row.live_minor, row.test_minor, row.live_paid, row.test_paid].join(','))]
+  const lines = ['date,live_gross_kopecks,test_gross_kopecks,live_paid,test_paid,live_refunded_kopecks,test_refunded_kopecks', ...data.value.daily.map(row => [row.day, row.live_minor, row.test_minor, row.live_paid, row.test_paid, row.live_refunded_minor, row.test_refunded_minor].join(','))]
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'payments-' + data.value.start + '.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -59,7 +59,13 @@ function exportReport() {
           <article class="admin-metric"><span>Пользователи всего</span><strong>{{ data.creators }}</strong></article>
           <article class="admin-metric"><span>Ожидают оплаты / проверки</span><strong>{{ data.pending }} / {{ data.review }}</strong></article>
         </div>
-        <p class="demo-note">Валовые подтверждённые суммы, без вычета комиссий и возвратов. Тестовые платежи не входят в реальные.</p>
+        <p class="demo-note">Валовые подтверждённые суммы. Возвраты учитываются отдельно по дате регистрации; остаток после возвратов не учитывает комиссии и не является бухгалтерской прибылью. Тестовые платежи не входят в реальные.</p>
+        <div class="admin-metrics">
+          <article class="admin-metric"><span>Реальные возвраты</span><strong>{{ rubles(data.live_refunded_minor) }}</strong></article>
+          <article class="admin-metric"><span>Реальные поступления за вычетом возвратов</span><strong>{{ rubles(data.live_minor - data.live_refunded_minor) }}</strong></article>
+          <article class="admin-metric"><span>Тестовые возвраты</span><strong>{{ rubles(data.test_refunded_minor) }}</strong></article>
+          <article class="admin-metric"><span>Тестовый остаток</span><strong>{{ rubles(data.test_minor - data.test_refunded_minor) }}</strong></article>
+        </div>
         <h3>Динамика платежей</h3>
         <div class="analytics-chart" role="img" aria-label="Дневные суммы реальных и тестовых оплат">
           <div v-for="row in data.daily" :key="row.day" class="analytics-column" :title="row.day + ': ' + rubles(row.live_minor) + ' / тест ' + rubles(row.test_minor)">

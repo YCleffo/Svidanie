@@ -18,17 +18,26 @@ from app.catalog.router import router as catalog_router
 from app.core.contracts import HealthResponse, ReadinessResponse
 from app.core.http import request_context
 from app.db import engine
+from app.engagement import router as engagement_router
+from app.identity.privacy import router as privacy_router
+from app.identity.retention import retention_loop
 from app.identity.router import router as identity_router
 from app.invitations.router import router as invitation_router
 from app.media.cleanup import cleanup_loop
 from app.media.router import router as media_router
+from app.payments.finance_router import router as finance_router
+from app.payments.refund_service import router as refund_router
 from app.payments.router import router as payments_router
 from app.payments.worker import payment_loop
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
-    tasks = [asyncio.create_task(cleanup_loop()), asyncio.create_task(payment_loop())]
+    tasks = [
+        asyncio.create_task(cleanup_loop()),
+        asyncio.create_task(payment_loop()),
+        asyncio.create_task(retention_loop()),
+    ]
     try:
         yield
     finally:
@@ -54,10 +63,14 @@ app.include_router(admin_router)
 app.include_router(analytics_router)
 app.include_router(creators_router)
 app.include_router(identity_router)
+app.include_router(privacy_router)
 app.include_router(media_router)
 app.include_router(catalog_router)
 app.include_router(invitation_router)
 app.include_router(payments_router)
+app.include_router(finance_router)
+app.include_router(refund_router)
+app.include_router(engagement_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -67,6 +80,7 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
             "/api/auth/",
             "/api/admin/",
             "/api/identity/",
+            "/api/community/",
             "/api/payments/",
             "/api/invitations",
             "/api/public/invitations/",

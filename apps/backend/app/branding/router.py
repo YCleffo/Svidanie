@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 
 from app.admin.audit import record
+from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
 from app.branding.contracts import BrandingUpdate, BrandingView, PublicBranding
@@ -22,6 +23,7 @@ def view(row: Branding) -> BrandingView:
         description=row.description,
         seoTitle=row.seo_title,
         contactEmail=row.contact_email,
+        supportTelegram=row.support_telegram,
         mediaEnabled=row.media_enabled,
         revision=row.revision,
     )
@@ -57,6 +59,7 @@ async def update_branding(
 ) -> BrandingView:
     response.headers["Cache-Control"] = "no-store"
     async with sessions() as db, db.begin():
+        await verify_actor(db, account)
         row = await db.scalar(select(Branding).where(Branding.id == 1).with_for_update())
         if row is None:
             raise HTTPException(503, "Branding not initialized")
@@ -69,6 +72,8 @@ async def update_branding(
         row.description = payload.description
         row.seo_title = payload.seoTitle
         row.contact_email = payload.contactEmail
+        if "supportTelegram" in payload.model_fields_set:
+            row.support_telegram = payload.supportTelegram
         row.media_enabled = payload.mediaEnabled
         row.updated_by = account.id
         row.updated_at = datetime.now(UTC)

@@ -19,6 +19,7 @@ class Branding(Base):
     description: Mapped[str] = mapped_column(String(300))
     seo_title: Mapped[str | None] = mapped_column(String(120))
     contact_email: Mapped[str | None] = mapped_column(String(254))
+    support_telegram: Mapped[str | None] = mapped_column(String(32))
     media_enabled: Mapped[bool]
     revision: Mapped[int]
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))

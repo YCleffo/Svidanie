@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test'
+
+test('FAQ accordion and public legal documents', async ({ page }) => {
+  await page.goto('/')
+  const question = page.getByRole('button', { name: 'Как работает онлайн-открытка?' })
+  await question.click()
+  await expect(question).toHaveAttribute('aria-expanded', 'true')
+  const second = page.getByRole('button', { name: 'Нужна ли регистрация?' })
+  await second.click()
+  await expect(question).toHaveAttribute('aria-expanded', 'false')
+  await expect(second).toHaveAttribute('aria-expanded', 'true')
+  await second.click()
+  await expect(second).toHaveAttribute('aria-expanded', 'false')
+  for (const [path, title] of [['offer', 'Публичная оферта'], ['privacy', 'Политика обработки персональных данных'], ['cookies', 'Политика cookies'], ['consent', 'Согласие на обработку персональных данных']]) {
+    await page.goto('/' + path)
+    await expect(page.getByRole('heading', { name: title, exact: true })).toBeVisible()
+    await expect(page.locator('.legal-back')).toBeVisible()
+  }
+})
+
+test('optional recipient preference is consent gated and reversible', async ({ page, context }) => {
+  await context.clearCookies()
+  await page.goto('/')
+  const notice = page.locator('.cookie-notice')
+  await expect(notice).toBeVisible()
+  await notice.getByRole('button', { name: 'Только необходимые' }).click()
+  await expect(notice).toHaveCount(0)
+  await page.getByRole('radio', { name: 'Для него' }).check()
+  expect(await page.evaluate(() => localStorage.getItem('loventra-recipient-preference'))).toBeNull()
+  await page.reload()
+  await expect(notice).toHaveCount(0)
+  await expect(page.getByRole('radio', { name: 'Для неё' })).toBeChecked()
+  await page.getByRole('button', { name: 'Настройки cookies', exact: true }).click()
+  await notice.getByRole('button', { name: 'Разрешить настройки' }).click()
+  await page.getByRole('radio', { name: 'Для него' }).check()
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('loventra-recipient-preference'))).toBe('him')
+  await page.reload()
+  await expect(page.getByRole('radio', { name: 'Для него' })).toBeChecked()
+  await page.getByRole('button', { name: 'Настройки cookies', exact: true }).click()
+  await notice.getByRole('button', { name: 'Только необходимые' }).click()
+  expect(await page.evaluate(() => localStorage.getItem('loventra-recipient-preference'))).toBeNull()
+})

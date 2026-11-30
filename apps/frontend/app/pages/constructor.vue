@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, Check } from '@lucide/vue'
+import RecipientSwitch from '~/components/preview/RecipientSwitch.vue'
+import { occasionKind, occasionPalette, preferredTheme } from '#shared/utils/occasion-palette'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
+import LegalFooter from '~/components/layout/LegalFooter.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { Invitation, InvitationMedia } from '#shared/types/invitations'
@@ -13,29 +17,68 @@ import { defaultPolicy } from '#shared/types/background'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
 import MediaPicker from '~/components/ui/MediaPicker.vue'
 import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
-import AccessEditor from '~/components/preview/AccessEditor.vue'
+import OpeningEditor from '~/components/preview/OpeningEditor.vue'
 import AttachmentPicker from '~/components/preview/AttachmentPicker.vue'
 import { utcDateTime } from '#shared/utils/invitation-access'
+import ScenarioEditor from '~/components/preview/ScenarioEditor.vue'
+import { defaultOpening, emptyCustomization, normalizeCustomization, openingError } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
+import { rubles, type PaymentConfig } from '#shared/types/payments'
+definePageMeta({ themedFooter: true })
 
 const { categories, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
 const { branding } = useBranding()
-const recipientPreview = ref(false)
-function showRecipient() { recipientPreview.value = true; nextTick(() => document.getElementById("recipient-preview")?.scrollIntoView({ block: "start" })) }
+const route = useRoute()
+const audience = ref<'her' | 'him'>(route.query.recipient === 'him' ? 'him' : 'her')
+const mood = computed(() => occasionKind(draft.category, draft.icon))
+const palette = computed(() => occasionPalette(mood.value, audience.value))
+function applyAudience() {
+
+  const theme = preferredTheme(mood.value, audience.value, selected.value?.content.themes ?? [])
+  if (theme) draft.theme = theme
+}
+if (typeof route.query.category === 'string') selectCategory(route.query.category)
+if (typeof route.query.template === 'string') selectTemplate(route.query.template)
+if (route.query.recipient === 'him' || route.query.recipient === 'her') applyAudience()
+watch(audience, applyAudience)
+// Category changes select a recipient-appropriate default; explicit template selection preserves its authored theme.
+watch(() => draft.category, applyAudience)
+const hydrated = ref(false)
+onMounted(() => { hydrated.value = true })
+const previewMode = ref<'scenario' | 'card'>('scenario')
+const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
+const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
+function jumpPreview() { nextTick(() => document.getElementById('recipient-preview')?.scrollIntoView({ block: 'start' })) }
+async function showRecipient() {
+  previewMode.value = 'scenario'
+  await nextTick()
+  experience.value?.reset()
+  jumpPreview()
+}
+function backToEditor() { document.getElementById('constructor-editor')?.scrollIntoView({ block: 'start' }) }
 const { media, error, select, clear } = useLocalMedia()
+const custom = ref(emptyCustomization())
+const previewMedia = computed(() => media.value ? { ...media.value, id: 'local-preview' } : null)
+const customDraft = computed(() => ({ ...draft, title: custom.value.titles.message?.trim() || draft.title }))
+const customSettings = computed(() => ({ ...scenario.value, scenario: custom.value }))
 const authenticated = ref(false)
 const assets = ref<InvitationMedia[]>([])
 const assetIds = ref<string[]>([])
-const pending = shallowRef<{ file: File, kind: MediaKind, preview: LocalMedia | null }[]>([])
+const pending = shallowRef<{ id: string, file: File, kind: MediaKind, preview: LocalMedia | null }[]>([])
 const mediaError = ref('')
 const previews = computed<LocalMedia[]>(() => [
   ...assetIds.value.flatMap(id => {
     const asset = assets.value.find(item => item.id === id)
-    return asset ? [{ url: '/api/media/' + id + '/content', kind: asset.kind, name: id.slice(0, 8) }] : []
+    return asset ? [{ id, url: '/api/media/' + id + '/content', kind: asset.kind, name: id.slice(0, 8) }] : []
   }),
   ...pending.value.flatMap(item => item.preview ? [item.preview] : []),
 ])
+const imageChoices = computed(() => branding.value.mediaEnabled ? [
+  ...assetIds.value.filter(id => assets.value.some(a => a.id === id && a.kind === 'image')).map(id => ({ id, label: 'Фото ' + id.slice(0,8) })),
+  ...pending.value.filter(item => item.kind === 'image').map(item => ({ id: item.id, label: item.file.name })),
+  ...(previewMedia.value?.kind === 'image' ? [{ id: 'local-preview', label: previewMedia.value.name }] : []),
+] : [])
 function removePending(index: number) {
   const item = pending.value[index]
   if (item?.preview) URL.revokeObjectURL(item.preview.url)
@@ -47,7 +90,10 @@ const saveError = ref('')
 const saved = ref<Invitation | null>(null)
 const opensAt = ref('')
 const pin = ref('')
-const removePin = ref(false)
+const opening = ref(defaultOpening())
+const openingIssue = computed(() => openingError(opening.value, opensAt.value, pin.value))
+watch(opening, value => { custom.value.opening = { ...value } }, { deep: true, immediate: true })
+
 onMounted(async () => {
   try {
     await $fetch('/api/identity/me')
@@ -63,12 +109,13 @@ function pick(file: File, kind: MediaKind) {
   const issue = validateMedia(file, kind)
   const heic = kind === 'image' && /\.(heic|heif)$/i.test(file.name) && file.size > 0 && file.size <= 10 * 1024 * 1024
   if (issue && !heic) { mediaError.value = 'Формат или размер файла не поддерживается.'; return }
-  pending.value = [...pending.value, { file, kind, preview: heic ? null : { url: URL.createObjectURL(file), kind, name: file.name } }]
+  const id = 'pending-' + crypto.randomUUID()
+  pending.value = [...pending.value, { id, file, kind, preview: heic ? null : { id, url: URL.createObjectURL(file), kind, name: file.name } }]
 }
 function clearPicked() { clear() }
 async function saveInvitation() {
   if (!authenticated.value || saving.value || saved.value) return
-  if (pin.value && !/^[0-9]{6}$/.test(pin.value)) { saveError.value = 'PIN-код должен содержать 6 цифр.'; return }
+  if (openingIssue.value) { saveError.value = openingIssue.value; return }
   saving.value = true; saveError.value = ''
   try {
     while (pending.value.length && branding.value.mediaEnabled) {
@@ -76,23 +123,28 @@ async function saveInvitation() {
       const asset = await $fetch<InvitationMedia>('/api/media/' + item.kind, { method: 'POST', body: item.file, headers: { 'Content-Type': 'application/octet-stream' } })
       assets.value = [asset, ...assets.value]
       assetIds.value = [...assetIds.value, asset.id]
+      for (const stage of Object.keys(custom.value.photos) as (keyof typeof custom.value.photos)[]) {
+        if (custom.value.photos[stage] === item.id) custom.value.photos[stage] = asset.id
+      }
       removePending(0)
     }
-    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: utcDateTime(opensAt.value), pin: pin.value || null } })
+    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization(custom.value, branding.value.mediaEnabled ? assetIds.value.filter(id => assets.value.some(a => a.id === id && a.kind === 'image')) : []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
     pin.value = ''
   } catch { saveError.value = 'Не удалось сохранить открытку. Проверьте авторизацию, шаблон и файл.' }
   finally { saving.value = false }
 }
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
+const { data: payment, execute: loadPayment, status: paymentStatus } = useFetch<PaymentConfig>('/api/payments/config', { server: false, immediate: false })
+watch(step, value => { if (value === steps.length - 1) void loadPayment() })
 function next() { if (step.value < steps.length - 1) step.value++ }
-function previous() { if (step.value > 0) step.value--; recipientPreview.value = false }
+function previous() { if (step.value > 0) step.value-- }
 </script>
 
 <template>
-  <div class="ambient-page">
+  <div class="ambient-page occasion-constructor" :data-mood="mood" :data-audience="audience" :style="palette">
     <DecorativeBackground :config="draft.background" page />
-    <SiteHeader />
+    <SiteHeader minimal />
   <main class="site-shell constructor-shell">
     <NuxtLink to="/" class="back-link"><ArrowLeft :size="17" aria-hidden="true" /> На главную</NuxtLink>
     <div class="section-heading"><p class="eyebrow">Конструктор</p><h1>Создайте послание</h1><p>Настройте оформление и текст, затем сохраните открытку в личном кабинете.</p></div>
@@ -102,16 +154,17 @@ function previous() { if (step.value > 0) step.value--; recipientPreview.value =
       </li>
     </ol>
     <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid">
-      <section class="editor-panel" aria-label="Настройки открытки">
+      <section id="constructor-editor" class="editor-panel" aria-label="Настройки открытки">
         <div v-if="step === 0" class="editor-content">
+          <RecipientSwitch v-model="audience" />
           <h2>Выберите повод</h2>
           <div class="option-list">
-            <button v-for="item in categories" :key="item.id" type="button" class="option-button" :aria-pressed="draft.category === item.id" @click="selectCategory(item.id)">{{ item.label }}<Check v-if="draft.category === item.id" :size="17" aria-hidden="true" /></button>
+            <button v-for="item in categories" :key="item.id" type="button" class="option-button" :disabled="!hydrated" :aria-pressed="draft.category === item.id" @click="selectCategory(item.id)">{{ item.label }}<Check v-if="draft.category === item.id" :size="17" aria-hidden="true" /></button>
           </div>
                     <template v-if="matching.length > 1">
             <h2>Шаблон</h2>
             <div class="template-style-grid">
-              <button v-for="item in matching" :key="item.id" type="button" class="template-style" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
+              <button v-for="item in matching" :key="item.id" type="button" class="template-style" :disabled="!hydrated" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
                 <span class="template-style-art" :data-theme="item.content.default_theme" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
                 <strong>{{ item.content.label }}</strong>
                 <small>{{ animationLabels[item.content.animation] }}</small>
@@ -121,13 +174,13 @@ function previous() { if (step.value > 0) step.value--; recipientPreview.value =
           </template>
           <h2>Цветовая тема</h2>
           <div class="theme-list">
-            <button v-for="theme in selected?.content.themes ?? []" :key="theme" type="button" class="theme-button" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
+            <button v-for="theme in selected?.content.themes ?? []" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
           </div>
           <BackgroundEditor v-model="draft.background" :policy="selected?.content.background ?? defaultPolicy()" />
-          <MotionToggle />
+
         </div>
         <div v-else-if="step === 1" class="editor-content">
-          <h2>Ваши слова</h2>
+          <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" />
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
           <MediaPicker v-if="branding.mediaEnabled" :media="media" :allow-heic="authenticated" :error="mediaError || error" @select="pick" @clear="clearPicked" />
@@ -136,29 +189,64 @@ function previous() { if (step.value > 0) step.value--; recipientPreview.value =
             <div v-for="(item, index) in pending" :key="index" class="media-selected"><span>{{ item.file.name }}</span><button type="button" :aria-label="'Удалить ' + item.file.name" :disabled="saving || !!saved" @click="removePending(index)">Удалить</button></div>
             <AttachmentPicker v-model="assetIds" :assets="assets" :max="5 - pending.length" :disabled="saving || !!saved" />
           </div>
+          <ScenarioEditor v-model="custom" :mode="scenario.mode" :images="imageChoices" :disabled="saving || !!saved" />
         </div>
         <div v-else class="editor-content">
           <h2>Как получатель увидит ваше послание</h2>
           <p v-if="scenario.mode === 'invitation'">После согласия получатель сам выберет дату, время, место, еду и занятие. Вам не нужно планировать встречу заранее.</p>
           <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
-          <BaseButton @click="showRecipient">Посмотреть глазами получателя</BaseButton>
+          <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
+          <BaseButton :disabled="!!openingIssue" @click="showRecipient">Посмотреть глазами получателя</BaseButton>
+          <p class="demo-note publication-price" aria-live="polite">
+            Создание и предпросмотр бесплатны.
+            <template v-if="payment"> Публикация — {{ rubles(payment.tariff.amount_minor) }}, ссылка на {{ payment.validity_days }} дней.</template>
+            <template v-else-if="paymentStatus === 'pending'"> Уточняем стоимость публикации…</template>
+            <template v-else> Актуальная стоимость будет показана перед оплатой.</template>
+          </p>
                     <template v-if="authenticated && !saved">
-            <AccessEditor v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" />
+
             <BaseNotice v-if="saveError" kind="error">{{ saveError }}</BaseNotice>
-            <BaseButton :disabled="saving" @click="saveInvitation">Сохранить открытку</BaseButton>
+            <BaseButton :disabled="saving || !!openingIssue" @click="saveInvitation">Сохранить открытку</BaseButton>
           </template>
           <template v-else-if="saved"><BaseNotice kind="success">Открытка сохранена.</BaseNotice><NuxtLink to="/account" class="ui-button ui-button--primary">Перейти к открыткам</NuxtLink></template>
           <template v-else><p class="demo-note">Предпросмотр не сохраняется. Для публикации войдите через Telegram.</p><NuxtLink to="/account" class="back-link">Войти для сохранения</NuxtLink></template>
         </div>
+        <button type="button" class="back-link mobile-preview-link" @click="jumpPreview">К живому предпросмотру <ArrowRight :size="15" /></button>
         <div class="editor-actions">
           <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="17" aria-hidden="true" /> Назад</BaseButton>
           <BaseButton v-if="step < steps.length - 1" @click="next">Далее <ArrowRight :size="17" aria-hidden="true" /></BaseButton>
-          <BaseButton v-else @click="step = 0; recipientPreview = false">К оформлению</BaseButton>
+          <BaseButton v-else @click="step = 0">К оформлению</BaseButton>
         </div>
       </section>
-      <aside class="preview-panel" aria-label="Предпросмотр"><p class="eyebrow">Так выглядит открытка</p><InvitationCard :draft="draft" /><LocalMediaPreview v-if="branding.mediaEnabled && media" :media="media" /><LocalMediaPreview v-for="item in branding.mediaEnabled ? previews : []" :key="item.url" :media="item" /></aside>
+      <aside id="recipient-preview" class="preview-panel live-preview-panel" aria-label="Предпросмотр">
+        <div class="live-preview-heading"><p class="eyebrow">Живой предпросмотр</p><MotionToggle /></div>
+        <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
+        <RecipientExperience v-if="previewMode === 'scenario'" ref="experience" :draft="customDraft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? previewMedia : null" :attachments="branding.mediaEnabled ? previews : []" embedded />
+        <template v-else>
+          <InvitationCard :draft="customDraft" />
+          <LocalMediaPreview v-if="branding.mediaEnabled && media" :media="media" />
+          <LocalMediaPreview v-for="item in branding.mediaEnabled ? previews : []" :key="item.url" :media="item" />
+        </template>
+        <p class="demo-note preview-disclaimer">Изменения видны сразу. Ответы в предпросмотре не отправляются.</p>
+        <button type="button" class="back-link mobile-preview-return" @click="backToEditor">Вернуться к редактированию</button>
+      </aside>
     </div>
-  <div v-if="recipientPreview" id="recipient-preview" class="recipient-wrap"><RecipientExperience :draft="draft" :settings="scenario" :media="branding.mediaEnabled ? media : null" :attachments="branding.mediaEnabled ? previews : []" /><BaseButton variant="secondary" @click="recipientPreview = false">Вернуться к редактированию</BaseButton></div>
   </main>
+    <LegalFooter />
   </div>
 </template>
+
+<style scoped>
+.occasion-constructor{background:var(--occasion-surface);transition:background-color .45s ease}
+.occasion-constructor :deep(.brand-name){color:var(--occasion-accent)}
+@media(prefers-reduced-motion:reduce){.occasion-constructor{transition:none}}
+.live-preview-panel{scroll-margin-top:16px;gap:12px;min-width:0}
+.live-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.live-preview-heading .eyebrow{margin:0}
+.live-preview-panel :deep(.recipient-experience){box-shadow:none;padding:12px}
+.preview-disclaimer{margin:0;text-align:center}
+.mobile-preview-link,.mobile-preview-return{align-self:center;justify-self:center}
+#constructor-editor{scroll-margin-top:16px}
+@media(min-width:900px){.mobile-preview-link{display:none}.mobile-preview-return{display:none}.live-preview-panel{position:sticky;top:18px}}
+@media(max-width:899px){.mobile-preview-link{display:flex;justify-content:center;margin-top:16px}}
+</style>

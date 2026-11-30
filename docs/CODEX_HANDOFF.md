@@ -29,3 +29,24 @@ Main 8077 now 0014; canonical attachments implemented, old media/publish API rem
 
 ## PLATFORM_15 follow-up
 Read PLATFORM_15.md. Source implementation ready for authenticated E2E: new z-analytics.spec.ts plus full existing suite. Anonymous admin access denied, local quality and isolated Docker pass. Full authenticated run was blocked by remote tool; do not treat as passed. Verify 31 E2E, CSV, refund/accounting plan and remaining release gates before deploying 15. Main 8077 still 14_R1. No new migration. Do not mix mock/test revenue with real payments.
+
+## PLATFORM_16 remaining acceptance
+Read PLATFORM_16_SECURITY.md, DATA_RETENTION.md and LEGAL_DRAFTS.md. Do not repeat implemented source changes. New privacy.spec.ts contains isolated account deletion and header coverage. Destructive E2E was not executed due to tool security block. Final media refinement needs integration build/test. Validate account deletion races and preserved financial ledger, retention cleanup, rate limits and full authenticated regression; use synthetic fixtures exclusively and do not mutate main. Main 8077 remains 15_R1. Legal texts are internal drafts pending operator facts and legal approval. No new migration.
+
+
+## PLATFORM_16_R1 final local checkpoint
+PLATFORM_16_R1_LOCAL_PASS / RELEASE_GATES_OPEN. Backend 52/52, frontend 19/19, full E2E 43/43, 36 concurrency cases and quotas passed on isolated 8081. Four privacy smoke scripts wired into CI. See PLATFORM_16_SECURITY.md for evidence and outstanding release gates. Next PLATFORM_17; main 8077 remains 15_R1. No new migration, commit or push.
+
+## PLATFORM_17 checkpoint
+PLATFORM_17_LOCAL_PASS / RELEASE_GATES_OPEN. Production-style TLS overlay, file secrets and preflight passed on isolated localhost:8443. Python 66/66, Pyright zero diagnostics, database/media backup and recovery drill passed (1 creator, 1 invitation, 1 media file, no orphan). External monitor checks passed. CI backup/recovery step added; remote CI not executed. Public deployment, cert renewal, encrypted off-site backup/schedule, external alerts and OS security/load gates remain open. See PLATFORM_17_OPERATIONS.md. Next PLATFORM_18 integration acceptance. Main 8077 unchanged; no commit/push.
+## PLATFORM_18 checkpoint
+PLATFORM_18_LOCAL_PASS / EXTERNAL_ACCEPTANCE_OPEN. Migration 0017 preserved 37 orders and 26 ledger events on isolated 8081; guarded test refund intent, provider verification and Telegram startup hardening implemented. Python 73/73, frontend 19/19, full Playwright 43/43, mocked provider lifecycle and identity/media smoke passed. Remote CI and real Telegram/test merchant, public TLS, fiscal, legal and live operations remain unverified; no outbound provider or Telegram network operation was executed. No live refund creation. Main 8077 unchanged, no commit or push. Next PLATFORM_19 release preparation; commercial launch blocked on external gates. See PLATFORM_18_INTEGRATIONS.md.
+## PLATFORM_19 final checkpoint
+PLATFORM_19_LOCAL_PASS / COMMERCIAL_RELEASE_BLOCKED. Fresh isolated integration 135/135 (73 backend, 19 frontend, 43 Playwright), all additional smoke checks, dependency audits and actionlint pass. Populated financial DB/media recovery matched six table fingerprints and two media files. Owner-requested cleanup removed 24 test containers, 16 volumes, 17 images and five networks; global build cache 9.971 GB reclaimed, 0 B remains. Other projects and primary 8077 preserved. Primary still at 0016; candidate at 0017 requires planned deployment after backup. Remote CI, public infrastructure, external Telegram/payment and legal gates remain open. No commit or push. See PLATFORM_19_RELEASE.md.
+
+## PLATFORM_19_R2 checkpoint
+LOCAL_DEPLOY_PASS / COMMERCIAL_RELEASE_BLOCKED. QR sharing, occasion routes, verified reviews and partner referrals implemented. Primary 8077 updated to 0018 after verified database/media backup and restore drill; PostgreSQL container and volumes preserved. Backend 73/73, frontend 19/19, Pyright clean, community smoke pass, isolated E2E 45/47 then public rerun 8/8, primary smoke 12/12. Fresh full authenticated rerun tool-blocked; remote CI not run. No real payments or Telegram. Test stack removed. See docs/PLATFORM_19_R2_COMMUNITY.md.
+
+
+## PLATFORM_19_R8 checkpoint
+PARTIAL / LOCAL_SERVICE_PASS. 95 backend, 21 frontend, 51/60 E2E (9 skipped: admin), 10 service smokes pass; dependency audits clean. Primary backup and isolated upgrade 0018->0020 preserved 12 tables; populated test restore tool-blocked. Both 8077/8079 healthy; primary not migrated, test stack retained. Payout terms, missing admin UI checks and remote CI remain open. See PLATFORM_19_R8_ACCEPTANCE.md.

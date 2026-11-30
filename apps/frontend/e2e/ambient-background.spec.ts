@@ -17,9 +17,12 @@ for (const width of [320, 390, 430, 1280, 1920]) {
     await page.getByRole('button', { name: 'Сердечки', exact: true }).click()
     await expect(layer).toHaveAttribute('data-effect', 'hearts')
     await page.getByRole('button', { name: 'Отключить эффекты' }).click()
-    await expect(layer.locator('.ambient-particle')).toHaveCount(0)
+    await expect(layer).toHaveAttribute('data-paused', 'true')
+    await expect(layer).toHaveCSS('opacity', '0')
+    await expect(layer.locator('.ambient-particle').first()).toHaveCSS('animation-play-state', 'paused')
     await page.getByRole('button', { name: 'Включить эффекты' }).click()
-    await expect(layer.locator('.ambient-particle').first()).toBeVisible()
+    await expect(layer).toHaveCSS('opacity', '1')
+    await expect(layer).toHaveAttribute('data-paused', 'false')
     await page.getByRole('button', { name: 'Далее' }).click()
     await expect(layer).toHaveAttribute('data-effect', 'hearts')
     await page.getByRole('button', { name: 'Далее' }).click()
@@ -44,9 +47,7 @@ test('ambient settings, persistent pause and greeting fountain', async ({ page }
   await page.goto('/constructor')
   const layer = page.locator('.ambient-layer--page')
   await page.getByRole('button', { name: 'День рождения', exact: true }).click()
-  const intensity = page.getByRole('slider').first()
-  await intensity.focus()
-  await intensity.press('End')
+  await page.getByRole('group', { name: 'Интенсивность' }).getByRole('radio', { name: 'Много' }).check()
   await expect(layer.locator('.ambient-particle')).toHaveCount(30)
   await page.locator('.ambient-editor select').selectOption('cool')
   await expect(layer.locator('.ambient-particle').first()).toHaveCSS('color', 'rgb(131, 189, 225)')
@@ -65,4 +66,45 @@ test('ambient settings, persistent pause and greeting fountain', async ({ page }
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await expect(preview.locator('.ambient-burst--fountain')).toHaveCount(1)
   await expect(preview.locator('.ambient-burst')).toHaveCount(0)
+})
+
+test('particles actually move inside the measured viewport and card', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/constructor')
+  await page.getByRole('button', { name: 'Свидание', exact: true }).click()
+  const layer = page.locator('.ambient-layer--page')
+  await expect(layer).toHaveAttribute('data-effect', 'snow')
+  await expect(layer).toHaveAttribute('data-paused', 'false')
+  await expect.poll(async () => layer.evaluate(node => parseFloat(node.style.getPropertyValue('--ambient-travel')))).toBeGreaterThan(700)
+  const particle = layer.locator('.ambient-particle').first()
+  // Seek the actual browser animation: bounding boxes must move downward
+  // and the particle must be visible within its layer during the cycle.
+  const movement = await particle.evaluate(node => {
+    const animation = node.getAnimations()[0]!
+    const duration = Number(animation.effect!.getComputedTiming().duration)
+    const delay = Number(animation.effect!.getTiming().delay)
+    animation.pause()
+    animation.currentTime = duration * .25 + delay
+    const first = node.getBoundingClientRect().top
+    animation.currentTime = duration * .65 + delay
+    const second = node.getBoundingClientRect().top
+    const opacity = Number(getComputedStyle(node).opacity)
+    const layer = node.parentElement!.getBoundingClientRect()
+    animation.play()
+    return { delta: second - first, visible: second > layer.top && second < layer.bottom && opacity > .1 }
+  })
+  expect(movement.delta).toBeGreaterThan(200)
+  expect(movement.visible).toBe(true)
+  await page.getByRole('button', { name: '8 Марта', exact: true }).click()
+  await page.getByRole('button', { name: 'Цветы', exact: true }).click()
+  await expect(layer).toHaveAttribute('data-effect', 'flowers')
+  await expect(layer.locator('.ambient-particle')).toHaveCount(4)
+  const flower = layer.locator('.ambient-particle').first()
+  expect(await flower.evaluate(node => parseFloat(getComputedStyle(node).width))).toBeGreaterThanOrEqual(36)
+  await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
+  const cardLayer = page.locator('.invitation-card > .ambient-layer')
+  await expect(cardLayer).toHaveAttribute('data-effect', 'flowers')
+  await expect.poll(async () => cardLayer.evaluate(node => parseFloat(node.style.getPropertyValue('--ambient-travel')))).toBeGreaterThan(200)
+  expect(await cardLayer.evaluate(node => node.clientHeight)).toBeLessThan(844)
+  await expect(layer).toHaveCSS('pointer-events', 'none')
 })

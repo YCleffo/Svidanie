@@ -1,6 +1,8 @@
 <script setup lang="ts">
+import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
+import CommunityAccount from '~/components/preview/CommunityAccount.vue'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
 import MediaLibrary from '~/components/preview/MediaLibrary.vue'
 import InvitationLibrary from '~/components/preview/InvitationLibrary.vue'
@@ -13,6 +15,21 @@ const enabled = ref(false)
 const link = ref('')
 const busy = ref(true)
 const error = ref('')
+const deleting = ref(false)
+const deleteDialog = ref(false)
+const confirmation = ref('')
+const deleted = ref(false)
+async function deleteAccount() {
+  if (deleting.value || confirmation.value !== 'DELETE') return
+  deleting.value = true; error.value = ''
+  try {
+    await $fetch('/api/identity/account', { method: 'DELETE', body: { confirm: 'DELETE' } })
+    creator.value = null; deleteDialog.value = false; confirmation.value = ''; deleted.value = true
+  } catch (err) {
+    const status = (err as { statusCode?: number }).statusCode
+    error.value = status === 409 ? 'Сначала завершите сверку незаконченных платежей через поддержку.' : 'Не удалось удалить аккаунт. Попробуйте снова.'
+  } finally { deleting.value = false }
+}
 let timer: ReturnType<typeof setInterval> | undefined
 let polling = false
 let disposed = false
@@ -76,6 +93,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
       <section class="editor-panel editor-content">
         <h1 class="auth-title">Личный кабинет</h1>
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+        <BaseNotice v-if="deleted" kind="success">Аккаунт удалён. Ссылки больше не работают.</BaseNotice>
         <p v-if="busy" role="status">Проверяем вход…</p>
         <template v-else-if="creator">
           <p>Здравствуйте, {{ creator.display_name }}!</p>
@@ -93,6 +111,19 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
       </section>
     <InvitationLibrary v-if="creator" />
     <MediaLibrary v-if="creator && branding.mediaEnabled" />
+    <CommunityAccount v-if="creator" />
+    <section v-if="creator" class="editor-panel editor-content">
+      <h2>Конфиденциальность</h2>
+      <p>Удаление аккаунта закрывает все ссылки и удаляет личные послания, ответы, профиль и медиа. Финансовые записи без Telegram-профиля сохраняются для сверки.</p>
+      <BaseButton variant="secondary" @click="confirmation = ''; deleteDialog = true">Удалить аккаунт</BaseButton>
+    </section>
+    <BaseDialog v-model="deleteDialog" title="Удаление аккаунта">
+      <p>Это действие необратимо. Оплаченные ссылки также перестанут работать; автоматического возврата не будет.</p>
+      <label class="field">Введите DELETE для подтверждения<input v-model="confirmation" class="ui-input" autocomplete="off"></label>
+      <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+      <BaseButton :disabled="deleting || confirmation !== 'DELETE'" @click="deleteAccount">Удалить навсегда</BaseButton>
+      <BaseButton variant="secondary" :disabled="deleting" @click="deleteDialog = false">Отмена</BaseButton>
+    </BaseDialog>
     </main>
   </div>
 </template>

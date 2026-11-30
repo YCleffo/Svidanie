@@ -2,6 +2,7 @@
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 
+const { branding, displayName } = useBranding()
 const login = ref('')
 const password = ref('')
 const pending = ref(false)
@@ -28,6 +29,7 @@ async function submit() {
   <main class="site-shell auth-shell">
     <NuxtLink to="/" class="back-link">На главную</NuxtLink>
     <section class="editor-panel editor-content">
+      <div class="brand"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" class="brand-icon" width="38" height="38"><strong class="brand-name">{{ displayName }}</strong></div>
       <h1 class="auth-title">Вход в управление</h1>
       <p>Для администраторов сервиса.</p>
       <form class="editor-content" @submit.prevent="submit">

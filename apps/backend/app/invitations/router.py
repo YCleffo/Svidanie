@@ -18,7 +18,15 @@ from app.catalog.models import Category, Template, TemplateVersion
 from app.config import settings
 from app.identity.models import Creator
 from app.identity.router import CreatorView, me
-from app.invitations.access import configure, require_access, set_grant, status, verify_pin
+from app.invitations.access import (
+    configure_opening,
+    opening_of,
+    require_access,
+    set_grant,
+    start_timer,
+    status,
+    verify_pin,
+)
 from app.invitations.attachments import configure_attachments, ids, views
 from app.invitations.contracts import (
     AccessStatus,
@@ -31,12 +39,14 @@ from app.invitations.contracts import (
     InvitationView,
     PublicInvitation,
     RecipientReply,
+    ScenarioCustomization,
     Snapshot,
     Status,
     UnlockRequest,
 )
 from app.invitations.models import Invitation
 from app.media.models import MediaAsset
+from app.payments.addons import available_credits, consume_credit, pending
 from app.payments.router import guard_mutation
 
 router = APIRouter(prefix="/api", tags=["invitations"])
@@ -54,9 +64,21 @@ def validate_content(content: InvitationPersonalization, snapshot: Snapshot) -> 
         raise HTTPException(422, "Background unavailable")
 
 
+async def validate_scenario_media(
+    db: AsyncSession, row: Invitation, scenario: ScenarioCustomization
+) -> None:
+    if not scenario.photos:
+        return
+    attached = {item.id for item in await views(db, row) if item.kind == "image"}
+    if not set(scenario.photos.values()).issubset(attached):
+        raise HTTPException(422, "Stage photos must be attached images")
+
+
 async def view(db: AsyncSession, row: Invitation) -> InvitationView:
     attachments = await views(db, row)
     return InvitationView(
+        edit_credits=await available_credits(db, row.id) if row.status == "published" else 0,
+        pending_payment=await pending(db, row.id) is not None,
         id=row.id,
         template_id=row.template_id,
         template_version=row.template_version,
@@ -108,7 +130,9 @@ async def public(db: AsyncSession, token: str, request: Request, lock: bool = Fa
 @router.post("/invitations", status_code=201, dependencies=[Depends(same_origin)])
 async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
     async with sessions() as db, db.begin():
-        await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
+        creator = await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
+        if creator is None:
+            raise HTTPException(401, "Authentication required")
         if (
             await db.scalar(
                 select(func.count())
@@ -160,9 +184,10 @@ async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
             created_at=datetime.now(UTC),
             notify_attempts=0,
         )
-        await configure(row, payload)
+        await configure_opening(row, payload, payload.content.scenario.opening)
         db.add(row)
         await configure_attachments(db, row, owner.id, payload)
+        await validate_scenario_media(db, row, payload.content.scenario)
         return await view(db, row)
 
 
@@ -182,15 +207,29 @@ async def listing(owner: Owner) -> list[InvitationView]:
 async def update(invitation_id: UUID, payload: InvitationUpdate, owner: Owner) -> InvitationView:
     async with sessions() as db, db.begin():
         row = await owned(db, invitation_id, owner.id, payload.revision)
-        if row.status != "draft":
-            raise HTTPException(409, "Only drafts can be edited")
         await guard_mutation(db, row.id)
+        if row.status == "published":
+            await consume_credit(db, row)
+        elif row.status != "draft":
+            raise HTTPException(409, "Invitation not editable")
         snapshot = Snapshot.model_validate(row.snapshot)
         validate_content(payload.content, snapshot)
-        await configure(row, payload)
+        previous_opening = opening_of(row)
+        personalization = payload.content
+        if (
+            "opening" not in personalization.scenario.model_fields_set
+            and previous_opening is not None
+        ):
+            personalization.scenario.opening = previous_opening
+        await configure_opening(row, payload, personalization.scenario.opening, previous_opening)
         await configure_attachments(db, row, owner.id, payload)
+        if "scenario" not in personalization.model_fields_set:
+            personalization = personalization.model_copy(
+                update={"scenario": InvitationContent.model_validate(row.content).scenario}
+            )
+        await validate_scenario_media(db, row, personalization.scenario)
         row.content = InvitationContent.from_template(
-            payload.content, snapshot.template
+            personalization, snapshot.template
         ).model_dump(mode="json")
         row.revision += 1
         return await view(db, row)
@@ -202,6 +241,7 @@ async def revoke(invitation_id: UUID, payload: Revision, owner: Owner) -> Invita
         row = await owned(db, invitation_id, owner.id, payload.revision)
         if row.status != "published":
             raise HTTPException(409, "Invitation is not published")
+        await guard_mutation(db, row.id)
         row.status, row.token = "revoked", None
         row.revision += 1
         return await view(db, row)
@@ -219,8 +259,10 @@ async def remove(invitation_id: UUID, payload: Revision, owner: Owner) -> None:
 
 @router.get("/public/invitations/{token}/access")
 async def access_status(token: Token, request: Request) -> AccessStatus:
-    async with sessions() as db:
-        return status(await lookup_public(db, token), request)
+    async with sessions() as db, db.begin():
+        row = await lookup_public(db, token, True)
+        start_timer(row, datetime.now(UTC))
+        return status(row, request)
 
 
 @router.post(
@@ -243,7 +285,8 @@ async def recipient(token: Token, request: Request) -> PublicInvitation:
         attachments = await views(db, row)
         assert row.expires_at is not None
         return PublicInvitation(
-            title=snapshot.template.title,
+            title=InvitationContent.model_validate(row.content).scenario.titles.get("message")
+            or snapshot.template.title,
             default_message=snapshot.template.message,
             icon=snapshot.icon,
             animation=snapshot.template.animation,

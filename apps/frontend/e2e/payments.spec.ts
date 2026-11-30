@@ -1,5 +1,6 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
+import QRCode from 'qrcode'
 import type { Invitation } from '../shared/types/invitations'
 import type { PaymentConfig, PaymentOrder, Tariff } from '../shared/types/payments'
 
@@ -18,13 +19,15 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     params.set('hash', createHmac('sha256', createHmac('sha256', 'WebAppData').update(token!).digest()).update(message).digest('hex'))
     expect((await client.post('/api/identity/miniapp', { headers, data: { init_data: params.toString() } })).status()).toBe(204)
   }
+  let initialTariff: Tariff | undefined
   try {
-    await authenticate(712345691, page.request)
-    await authenticate(712345692, other.request)
+    await authenticate(randomInt(2000000000, 3000000000), page.request)
+    await authenticate(randomInt(3000000000, 4000000000), other.request)
     expect((await admin.request.post('/api/auth/login', { headers, data: { login, password } })).status()).toBe(200)
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
     expect(config.mode).toBe('mock')
-    expect(config.tariff.amount_minor).toBe(40000)
+    initialTariff = config.tariff
+    expect(config.tariff.amount_minor).toBeGreaterThan(0)
     expect(config.validity_days).toBe(30)
     const content = { recipient: 'Payment test', message: 'Test', theme: 'rose' }
     const created = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, media_ids: [] } })
@@ -68,6 +71,29 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     expect(published.revision).toBe(draft.revision + 1)
     expect(published.token).toBeTruthy()
     expect((await request.get('/api/public/invitations/' + published.token)).status()).toBe(200)
+    await page.goto('/account')
+    await page.getByRole('button', { name: 'QR-код открытки' }).click()
+    const qr = page.getByRole('img', { name: 'QR-код ссылки на открытку' })
+    await expect(qr).toBeVisible()
+    const modules = QRCode.create(baseURL + '/invite/' + published.token, { errorCorrectionLevel: 'M' }).modules
+    const expected = Array.from(modules.data)
+    const actual = await qr.evaluate((node, size) => {
+      const img = node as HTMLImageElement
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth; canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      const scale = canvas.width / (size + 8)
+      return Array.from({ length: size * size }, (_, index) => {
+        const x = Math.floor((index % size + 4.5) * scale)
+        const y = Math.floor((Math.floor(index / size) + 4.5) * scale)
+        return pixels[(y * canvas.width + x) * 4]! < 128 ? 1 : 0
+      })
+    }, modules.size)
+    expect(actual).toEqual(expected)
+    await expect(page.getByRole('link', { name: 'Скачать PNG' })).toHaveAttribute('download', 'loventra-qr.png')
+    await page.getByRole('button', { name: 'Закрыть окно' }).click()
     const history = await (await page.request.get('/api/payments/orders')).json() as PaymentOrder[]
     expect(history.map(item => item.status).sort()).toEqual(['canceled', 'succeeded'])
     const adminPage = await admin.newPage()
@@ -78,5 +104,15 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     await adminPage.getByLabel('Цена в копейках').fill(String(config.tariff.amount_minor))
     await adminPage.getByRole('button', { name: 'Сохранить тариф' }).click()
     await expect(adminPage.getByText('Тариф сохранён.')).toBeVisible()
-  } finally { await admin.close(); await other.close() }
+  } finally {
+    try {
+      if (initialTariff) {
+        const current = (await (await request.get('/api/payments/config')).json() as PaymentConfig).tariff
+        if (current.amount_minor !== initialTariff.amount_minor) {
+          const restored = await admin.request.put('/api/admin/payments/tariff', { headers, data: { ...initialTariff, revision: current.revision } })
+          expect(restored.ok()).toBeTruthy()
+        }
+      }
+    } finally { await admin.close(); await other.close() }
+  }
 })

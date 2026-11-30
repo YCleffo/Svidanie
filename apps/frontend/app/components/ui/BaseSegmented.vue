@@ -1,0 +1,41 @@
+<script setup lang="ts" generic="T extends string | number">
+const props = defineProps<{
+  label: string
+  options: { value: T, label: string, symbol?: string }[]
+  compact?: boolean
+  recipient?: boolean
+}>()
+const model = defineModel<T>({ required: true })
+const group = useId()
+const paused = useState('ambient-disabled', () => false)
+const capsuleStyle = computed(() => {
+  const count = Math.max(1, props.options.length)
+  const index = Math.max(0, props.options.findIndex(option => option.value === model.value))
+  const deduction = (10 + 7 * (count - 1)) / count
+  return { width: 'calc(' + 100 / count + '% - ' + deduction + 'px)', left: 'calc(' + index * 100 / count + '% + ' + (5 + index * (7 - deduction)) + 'px)' }
+})
+</script>
+
+<template>
+  <fieldset class="base-segmented" :class="{ 'base-segmented--compact': compact }" :data-paused="paused" data-magnetic-group>
+    <legend class="sr-only">{{ label }}</legend>
+    <span v-if="options.length" class="segmented-capsule" :class="{ 'recipient-capsule': recipient }" :style="capsuleStyle" data-magnetic-motion aria-hidden="true" />
+    <label v-for="option in options" :key="option.value" :data-selected="model === option.value">
+      <input v-model="model" type="radio" :name="group" :value="option.value" class="segmented-radio" :class="{ 'recipient-radio': recipient }">
+      <span v-if="option.symbol" aria-hidden="true">{{ option.symbol }}</span>{{ option.label }}
+    </label>
+  </fieldset>
+</template>
+
+<style scoped>
+.base-segmented{position:relative;isolation:isolate;display:flex;gap:7px;padding:5px;background:var(--occasion-soft,#f0e9ed);border:0;border-radius:999px;min-width:0;width:min(100%,320px);margin-inline:auto}
+.base-segmented--compact{width:100%}
+label{flex:1 1 0;min-width:0;min-height:44px;border-radius:999px;display:flex;align-items:center;justify-content:center;text-align:center;gap:8px;font-size:.95rem;font-weight:650;cursor:pointer;color:var(--muted,#68596a);transition:color .2s;position:relative;overflow-wrap:anywhere;user-select:none}
+.base-segmented--compact label{font-size:clamp(.72rem,2.8vw,.84rem);padding:4px 2px}
+label[data-selected=true]{color:var(--occasion-accent,var(--brand-primary))}
+.segmented-radio{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer;margin:0}
+label:has(.segmented-radio:focus-visible){outline:2px solid var(--brand-primary);outline-offset:2px}
+.segmented-capsule{position:absolute;z-index:-1;pointer-events:none;top:5px;bottom:5px;border-radius:999px;background:#fff;box-shadow:0 3px 10px #45223915;transition:left .32s cubic-bezier(.22,.75,.22,1)}
+.base-segmented[data-paused=true] .segmented-capsule,.base-segmented[data-paused=true] label{transition:none}
+@media(prefers-reduced-motion:reduce){label,.segmented-capsule{transition:none}}
+</style>

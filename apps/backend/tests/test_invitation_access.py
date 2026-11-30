@@ -2,18 +2,20 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
-from fastapi import Request
+from fastapi import HTTPException, Request
 from pydantic import ValidationError
 
 from app.invitations.access import (
     GRANT_SECONDS,
     configure,
+    configure_opening,
     grant_valid,
     signature,
+    start_timer,
     status,
     verify_pin,
 )
-from app.invitations.contracts import AccessSettings
+from app.invitations.contracts import AccessSettings, Opening
 from app.invitations.models import Invitation
 
 
@@ -53,4 +55,47 @@ async def test_access_grant_and_lockout() -> None:
     row.token = "b" * 43
     assert not grant_valid(row, grant, now)
     await configure(row, AccessSettings(pin=None, opens_at=None))
+    assert status(row, request).state == "ready"
+
+
+@pytest.mark.anyio
+async def test_relative_opening_timer_and_variable_pin() -> None:
+    row = Invitation(id=uuid4(), token="a" * 43, pin_failed_attempts=0)
+    request = Request({"type": "http", "headers": []})
+    timer = Opening(mode="scheduled", timing="on_open", delay_seconds=120)
+    row.content = {"scenario": {"opening": timer.model_dump()}}
+    await configure_opening(row, AccessSettings(opens_at=None), timer)
+    assert status(row, request).state == "scheduled"
+    assert row.opens_at is None
+    assert await verify_pin(row, "123") == 423
+    now = datetime.now(UTC)
+    start_timer(row, now)
+    assert row.opens_at == now + timedelta(seconds=120)
+    start_timer(row, now + timedelta(seconds=30))
+    assert row.opens_at == now + timedelta(seconds=120)
+    await configure_opening(row, AccessSettings(opens_at=None), timer, timer)
+    assert row.opens_at == now + timedelta(seconds=120)
+    row.opens_at = now - timedelta(seconds=1)
+    assert status(row, request).state == "ready"
+
+    code = Opening(mode="pin", pin_question="Question?", pin_digits=3)
+    row.content = {"scenario": {"opening": code.model_dump()}}
+    with pytest.raises(HTTPException) as exc:
+        await configure_opening(row, AccessSettings(opening_pin="1234"), code, timer)
+    assert exc.value.status_code == 422
+    await configure_opening(row, AccessSettings(opening_pin="007"), code, timer)
+    assert row.opens_at is None
+    assert row.pin_hash and "007" != row.pin_hash
+    assert status(row, request).pin_question == "Question?"
+    assert status(row, request).pin_digits == 3
+    assert await verify_pin(row, "007") == 204
+    previous_hash = row.pin_hash
+    await configure_opening(row, AccessSettings(), code, code)
+    assert row.pin_hash == previous_hash
+    with pytest.raises(HTTPException):
+        await configure_opening(row, AccessSettings(), Opening(mode="pin", pin_digits=4), code)
+    none = Opening(mode="none")
+    row.content = {"scenario": {"opening": none.model_dump()}}
+    await configure_opening(row, AccessSettings(), none, code)
+    assert row.pin_hash is None
     assert status(row, request).state == "ready"

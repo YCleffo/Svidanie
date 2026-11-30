@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 from typing import Annotated
 from uuid import UUID, uuid4
 
-from anyio import CapacityLimiter, to_thread
+from anyio import CapacityLimiter, fail_after, to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from PIL import Image
@@ -65,16 +65,30 @@ async def upload(kind: Kind, request: Request, owner: Owner) -> AssetView:
         branding = await db.get(Branding, 1)
         if branding is None or not branding.media_enabled:
             raise HTTPException(403, "Media disabled")
+        # Cheap quota rejection before allocating a decoder slot.
+        count, total = (
+            await db.execute(
+                select(func.count(), func.coalesce(func.sum(MediaAsset.size), 0)).where(
+                    MediaAsset.creator_id == owner.id
+                )
+            )
+        ).one()
+        if count >= 20 or total >= QUOTA:
+            raise HTTPException(409, "Media quota exceeded")
     if request.headers.get("content-type", "").split(";")[0] != "application/octet-stream":
         raise HTTPException(415, "Expected binary body")
     if limiter.borrowed_tokens >= limiter.total_tokens:
         raise HTTPException(429, "Media processor busy")
     async with limiter:
         raw = bytearray()
-        async for chunk in request.stream():
-            if len(raw) + len(chunk) > LIMITS[kind]:
-                raise HTTPException(413, "File too large")
-            raw.extend(chunk)
+        try:
+            with fail_after(30):
+                async for chunk in request.stream():
+                    if len(raw) + len(chunk) > LIMITS[kind]:
+                        raise HTTPException(413, "File too large")
+                    raw.extend(chunk)
+        except TimeoutError as exc:
+            raise HTTPException(408, "Upload timed out") from exc
         try:
             data = await to_thread.run_sync(process, bytes(raw), kind)
         except (

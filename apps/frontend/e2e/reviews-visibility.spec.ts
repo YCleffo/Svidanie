@@ -1,0 +1,20 @@
+import { expect, test } from '@playwright/test'
+
+test('empty and unavailable reviews leave no section; real responses can render', async ({ page }) => {
+  await page.route('**/api/reviews', route => route.fulfill({ json: [] }))
+  await page.goto('/')
+  await expect(page.locator('.reviews-section')).toHaveCount(0)
+  await expect(page.locator('.footer-brand img')).toBeVisible()
+  await expect(page.locator('.footer-brand')).toHaveText('')
+  await expect(page.locator('.landing-title')).toHaveCSS('font-family', /Fredoka Variable.*Nunito Variable/)
+  expect(await page.evaluate(async () => (await document.fonts.load('800 40px "Nunito Variable"', 'Привет')).length)).toBeGreaterThan(0)
+  await page.unroute('**/api/reviews')
+  await page.route('**/api/reviews', route => route.fulfill({ status: 503, json: { detail: 'Fixture unavailable' } }))
+  await page.reload()
+  await expect(page.locator('.reviews-section')).toHaveCount(0)
+  await page.unroute('**/api/reviews')
+  await page.route('**/api/reviews', route => route.fulfill({ json: [{ id: 'browser-fixture', alias: 'UI test', body: 'Synthetic browser-only review', rating: 4 }] }))
+  await page.reload()
+  await expect(page.locator('.reviews-section')).toBeVisible()
+  await expect(page.locator('.review-body')).toHaveText('Synthetic browser-only review')
+})

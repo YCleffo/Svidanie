@@ -6,7 +6,7 @@ test('admin dashboard manages accounts, revokes sessions and records changes', a
   const password = process.env.E2E_ADMIN_PASSWORD
   test.skip(!login || !password, 'Requires isolated test account')
   if (!login || !password || !baseURL) throw new Error('Missing isolated test settings')
-  const newLogin = 'secondary-admin'
+  const newLogin = `secondary-admin-${crypto.randomUUID().slice(0, 8)}`
   const newPassword = password + '-secondary'
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/admin/login')
@@ -42,8 +42,8 @@ test('admin dashboard manages accounts, revokes sessions and records changes', a
   await expect(record.getByText('Активен')).toBeVisible()
   expect((await request.get('/api/auth/me')).status()).toBe(401)
   await page.getByRole('link', { name: 'Журнал изменений' }).click()
-  await expect(page.getByText('Доступ отключён')).toBeVisible()
-  await expect(page.getByText('Доступ включён')).toBeVisible()
+  await expect(page.getByRole('article').filter({ hasText: newLogin }).getByText('Доступ отключён')).toBeVisible()
+  await expect(page.getByRole('article').filter({ hasText: newLogin }).getByText('Доступ включён')).toBeVisible()
   const audit = await (await page.request.get('/api/admin/audit')).json() as AdminPage<AuditEvent>
   expect(audit.items.filter(event => event.target === target.id).map(event => event.action)).toEqual(expect.arrayContaining(['account.created', 'account.disabled', 'account.enabled']))
   expect(JSON.stringify(audit)).not.toContain(newPassword)

@@ -8,7 +8,7 @@ from fastapi import HTTPException, Request, Response
 from app.auth.router import password_limiter
 from app.auth.security import hash_password, verify_password
 from app.config import settings
-from app.invitations.contracts import AccessSettings, AccessStatus
+from app.invitations.contracts import AccessSettings, AccessStatus, Opening, ScenarioCustomization
 from app.invitations.models import Invitation
 
 COOKIE = "invitation_access"
@@ -40,12 +40,47 @@ def grant_valid(row: Invitation, grant: str | None, now: datetime) -> bool:
         return False
 
 
+def opening_of(row: Invitation) -> Opening | None:
+    raw = (row.content or {}).get("scenario", {})
+    return ScenarioCustomization.model_validate(raw or {}).opening
+
+
+def relative_timer(row: Invitation) -> Opening | None:
+    opening = opening_of(row)
+    return (
+        opening if opening and opening.mode == "scheduled" and opening.timing == "on_open" else None
+    )
+
+
+def start_timer(row: Invitation, now: datetime) -> None:
+    opening = relative_timer(row)
+    if opening and row.opens_at is None:
+        row.opens_at = now + timedelta(seconds=opening.delay_seconds)
+
+
+def waiting(row: Invitation, now: datetime) -> bool:
+    return (row.opens_at is not None and row.opens_at > now) or (
+        row.opens_at is None and relative_timer(row) is not None
+    )
+
+
 def status(row: Invitation, request: Request) -> AccessStatus:
     now = datetime.now(UTC)
-    if row.opens_at and row.opens_at > now:
-        return AccessStatus(opens_at=row.opens_at, state="scheduled")
+    if waiting(row, now):
+        opening = opening_of(row)
+        return AccessStatus(
+            opens_at=row.opens_at,
+            state="scheduled",
+            hint=opening.hint if opening else "",
+        )
     if not grant_valid(row, request.cookies.get(COOKIE), now):
-        return AccessStatus(opens_at=row.opens_at, state="pin_required")
+        opening = opening_of(row)
+        return AccessStatus(
+            opens_at=row.opens_at,
+            state="pin_required",
+            pin_question=opening.pin_question if opening and opening.mode == "pin" else "",
+            pin_digits=opening.pin_digits if opening and opening.mode == "pin" else 6,
+        )
     return AccessStatus(opens_at=row.opens_at, state="ready")
 
 
@@ -64,19 +99,71 @@ async def configure(row: Invitation, payload: AccessSettings) -> None:
         ):
             raise HTTPException(422, "Opening must be within 30 days")
         row.opens_at = payload.opens_at
-    if "pin" in payload.model_fields_set:
+    if "opening_pin" in payload.model_fields_set or "pin" in payload.model_fields_set:
+        new_pin = payload.opening_pin if "opening_pin" in payload.model_fields_set else payload.pin
         row.pin_hash = (
-            await to_thread.run_sync(hash_password, payload.pin, limiter=password_limiter)
-            if payload.pin is not None
+            await to_thread.run_sync(hash_password, new_pin, limiter=password_limiter)
+            if new_pin is not None
             else None
         )
         row.pin_failed_attempts = 0
         row.pin_locked_until = None
 
 
+async def configure_opening(
+    row: Invitation,
+    payload: AccessSettings,
+    opening: Opening | None,
+    previous: Opening | None = None,
+) -> None:
+    if opening is None:
+        if "opening_pin" in payload.model_fields_set:
+            raise HTTPException(422, "Opening PIN requires PIN mode")
+        await configure(row, payload)
+        return
+    prior_deadline = row.opens_at
+    prior_pin = row.pin_hash
+    new_pin = payload.opening_pin if "opening_pin" in payload.model_fields_set else payload.pin
+    if opening.mode == "pin":
+        if new_pin is not None:
+            if len(new_pin) != opening.pin_digits:
+                raise HTTPException(422, "Incorrect PIN length")
+        elif (
+            not prior_pin
+            or "opening_pin" in payload.model_fields_set
+            or "pin" in payload.model_fields_set
+            or opening.pin_digits
+            != (previous.pin_digits if previous and previous.mode == "pin" else 6)
+        ):
+            raise HTTPException(422, "PIN required")
+        await configure(row, payload)
+        row.opens_at = None
+        return
+    if new_pin is not None:
+        raise HTTPException(422, "PIN requires PIN mode")
+    await configure(row, payload)
+    row.pin_hash = None
+    row.pin_failed_attempts = 0
+    row.pin_locked_until = None
+    if opening.mode == "scheduled":
+        if opening.timing == "on_open":
+            row.opens_at = (
+                prior_deadline
+                if previous
+                and previous.mode == "scheduled"
+                and previous.timing == "on_open"
+                and previous.delay_seconds == opening.delay_seconds
+                else None
+            )
+        elif row.opens_at is None:
+            raise HTTPException(422, "Opening time required")
+    else:
+        row.opens_at = None
+
+
 async def verify_pin(row: Invitation, pin: str) -> int:
     now = datetime.now(UTC)
-    if row.opens_at and row.opens_at > now:
+    if waiting(row, now):
         return 423
     if not row.pin_hash:
         return 404

@@ -1,8 +1,14 @@
-from pydantic_settings import BaseSettings
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
 
 class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        secrets_dir="/run/secrets" if Path("/run/secrets").is_dir() else None
+    )
+    deployment_mode: str = "local"
     postgres_host: str = "localhost"
     postgres_port: int = 5432
     postgres_db: str = "svidanie"
@@ -14,6 +20,7 @@ class Settings(BaseSettings):
     telegram_bot_username: str = ""
     payment_mode: str = "disabled"
     payment_test_guard: str = ""
+    payment_test_refunds_enabled: bool = False
     payment_return_origin: str = ""
     yookassa_shop_id: str = ""
     yookassa_secret_key: str = ""

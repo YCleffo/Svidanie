@@ -1,6 +1,7 @@
 export type MediaKind = 'image' | 'audio' | 'video'
 
 export interface LocalMedia {
+  readonly id?: string
   readonly url: string
   readonly name: string
   readonly kind: MediaKind

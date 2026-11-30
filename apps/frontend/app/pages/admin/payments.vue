@@ -1,13 +1,15 @@
 <script setup lang="ts">
+import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AdminPage } from '#shared/types/admin'
-import { paymentLabels, rubles, type AdminOrder, type PaymentConfig, type Tariff } from '#shared/types/payments'
+import { paymentLabels, rubles, type AdminOrder, type PaymentConfig, type Tariff, type AddonTariff } from '#shared/types/payments'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Платежи' })
 const config = ref<PaymentConfig | null>(null)
 const tariff = ref<Tariff | null>(null)
+const addons = ref<AddonTariff[]>([])
 const rows = ref<AdminOrder[]>([])
 const total = ref(0)
 const offset = ref(0)
@@ -16,10 +18,50 @@ const modeFilter = ref('')
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
+interface FinanceEvent { id: string, order_id: string, kind: 'capture' | 'refund', mode: string, amount_minor: number, cumulative_minor: number, source: string, created_at: string }
+const journal = ref<AdminPage<FinanceEvent>>({ items: [], total: 0 })
+const journalOffset = ref(0)
+const target = ref<AdminOrder | null>(null)
+const confirmRefund = ref(false)
+const refunds = ref<Record<string, number>>({})
+const providerRefund = ref<AdminOrder | null>(null)
+const confirmProviderRefund = ref(false)
+const providerRefunds = ref<Record<string, { status: string, refunded_minor: number }>>({})
+const refundLabels: Record<string, string> = { creating: 'Создаётся', pending: 'Ожидает подтверждения', succeeded: 'Подтверждён', canceled: 'Отменён', review: 'Требуется ручная сверка' }
+async function testProviderRefund(row: AdminOrder) {
+  if (busy.value || !config.value?.test_refunds_available || row.mode !== 'yookassa_test') return
+  busy.value = true; error.value = ''; success.value = ''
+  try {
+    const result = await $fetch<{ status: string, refunded_minor: number }>('/api/admin/finance/orders/' + row.id + '/test-refund', { method: 'POST', body: { confirm: true } })
+    providerRefunds.value[row.id] = result
+    refunds.value[row.id] = result.refunded_minor
+    confirmProviderRefund.value = false
+    await loadJournal()
+    success.value = 'Статус тестового возврата: ' + (refundLabels[result.status] ?? result.status)
+  } catch { error.value = 'Возврат не подтверждён. Повторите проверку той же операции; новый возврат создан не будет.' }
+  finally { busy.value = false }
+}
+async function loadJournal() {
+  journal.value = await $fetch('/api/admin/finance/events', { query: { limit: 30, offset: journalOffset.value } })
+}
+async function reconcile(row: AdminOrder, refund = false) {
+  if (busy.value) return
+  busy.value = true; error.value = ''; success.value = ''
+  try {
+    const result = await $fetch<{ refunded_minor: number }>('/api/admin/finance/orders/' + row.id + (refund ? '/refund' : '/reconcile'), { method: 'POST', ...(refund ? { body: { confirm: true } } : {}) })
+    refunds.value[row.id] = result.refunded_minor
+    confirmRefund.value = false
+    await loadJournal()
+    success.value = refund ? 'Тестовый возврат зарегистрирован.' : 'Сверка завершена.'
+  } catch { error.value = 'Операция не выполнена. Проверьте режим платежей и статус заказа.' }
+  finally { busy.value = false }
+}
 async function load() {
   config.value = await $fetch('/api/payments/config')
   tariff.value = { ...config.value!.tariff }
+  addons.value = config.value!.addons.map(row => ({ ...row }))
   await loadOrders()
+  await loadJournal()
 }
 async function loadOrders() {
   try { const result = await $fetch<AdminPage<AdminOrder>>('/api/admin/payments', { query: { limit: 30, offset: offset.value, status: filter.value || undefined, payment_mode: modeFilter.value || undefined } }); rows.value = result.items; total.value = result.total } catch { error.value = 'Не удалось загрузить заказы.' }
@@ -30,6 +72,16 @@ async function save() {
   busy.value = true; error.value = ''; success.value = ''
   try { await $fetch('/api/admin/payments/tariff', { method: 'PUT', body: tariff.value }); await load(); success.value = 'Тариф сохранён.' }
   catch { error.value = 'Не удалось сохранить тариф. Проверьте сумму и версию.' }
+  finally { busy.value = false }
+}
+async function saveAddon(row: AddonTariff) {
+  if (busy.value) return
+  busy.value = true; error.value = ''; success.value = ''
+  try {
+    const { label, amount_minor, enabled, revision } = row
+    await $fetch('/api/admin/payments/addons/' + row.product, { method: 'PUT', body: { label, amount_minor, enabled, revision } })
+    await load(); success.value = 'Дополнительный тариф сохранён.'
+  } catch { error.value = 'Не удалось сохранить тариф. Проверьте сумму и версию.' }
   finally { busy.value = false }
 }
 async function refresh(id: string) {
@@ -54,9 +106,29 @@ async function refresh(id: string) {
         <BaseButton type="submit" :disabled="busy">Сохранить тариф</BaseButton>
       </form>
     </section>
+    <section class="editor-panel editor-content">
+      <h2>Дополнительные тарифы</h2>
+      <form v-for="row in addons" :key="row.product" class="editor-content" @submit.prevent="saveAddon(row)">
+        <p>{{ row.extension_days }} дней · {{ row.edit_credits }} правок</p>
+        <label class="field">Название услуги<input v-model="row.label" class="ui-input" required maxlength="100"></label>
+        <label class="field">Стоимость услуги в копейках<input v-model.number="row.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input"></label>
+        <p>{{ rubles(row.amount_minor) }}</p>
+        <label class="scenario-option"><input v-model="row.enabled" type="checkbox"> Разрешить новые покупки</label>
+        <BaseButton type="submit" :disabled="busy">Сохранить дополнительный тариф</BaseButton>
+      </form>
+    </section>
     <section class="editor-panel editor-content"><h2>Заказы</h2><div class="analytics-toolbar"><label>Статус<select v-model="filter" class="ui-input" @change="offset = 0; loadOrders()"><option value="">Все</option><option v-for="(label, value) in paymentLabels" :key="value" :value="value">{{ label }}</option></select></label><label>Режим<select v-model="modeFilter" class="ui-input" @change="offset = 0; loadOrders()"><option value="">Все</option><option value="yookassa_live">Реальные</option><option value="yookassa_test">ЮKassa тест</option><option value="mock">Имитация</option></select></label></div><p>Всего: {{ total }}</p><p v-if="!rows.length">Заказов пока нет.</p>
-      <article v-for="row in rows" :key="row.id" class="admin-record"><div><strong>{{ rubles(row.amount_minor) }} · {{ paymentLabels[row.status] }}</strong><small>{{ row.mode }} · {{ row.id }}</small><small v-if="row.provider_id">ЮKassa ID: {{ row.provider_id }}</small></div><BaseButton v-if="['creating','pending'].includes(row.status)" variant="secondary" :disabled="busy" @click="refresh(row.id)">Проверить статус</BaseButton></article>
+      <article v-for="row in rows" :key="row.id" class="admin-record"><div><strong>{{ row.label }} · {{ rubles(row.amount_minor) }} · {{ paymentLabels[row.status] }}</strong><small>{{ row.mode }} · {{ row.id }}</small><small v-if="row.provider_id">ЮKassa ID: {{ row.provider_id }}</small></div><BaseButton v-if="['creating','pending'].includes(row.status)" variant="secondary" :disabled="busy" @click="refresh(row.id)">Проверить статус</BaseButton><div v-if="['succeeded','review'].includes(row.status)" class="flex flex-wrap gap-2"><small v-if="refunds[row.id] !== undefined">Возвращено: {{ rubles(refunds[row.id]!) }}</small><BaseButton variant="secondary" :disabled="busy" @click="reconcile(row)">Сверить</BaseButton><BaseButton v-if="config?.mode === 'mock' && row.mode === 'mock' && row.status === 'succeeded' && refunds[row.id] !== row.amount_minor" variant="secondary" :disabled="busy" @click="target = row; confirmRefund = true">Тестовый возврат</BaseButton><small v-if="providerRefunds[row.id]">{{ refundLabels[providerRefunds[row.id]!.status] ?? providerRefunds[row.id]!.status }}</small><BaseButton v-if="config?.test_refunds_available && row.mode === 'yookassa_test' && row.status === 'succeeded'" variant="secondary" :disabled="busy" @click="providerRefund = row; confirmProviderRefund = true">{{ providerRefunds[row.id] ? 'Проверить тестовый возврат ЮKassa' : 'Тестовый возврат ЮKassa' }}</BaseButton></div></article>
       <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="offset === 0 || busy" @click="offset -= 30; loadOrders()">Назад</BaseButton><BaseButton variant="secondary" :disabled="offset + 30 >= total || busy" @click="offset += 30; loadOrders()">Далее</BaseButton></div>
     </section>
+    <section class="editor-panel editor-content">
+      <h2>Финансовый журнал</h2>
+      <p>Подтверждённые поступления и возвраты. Реальные возвраты из интерфейса отключены.</p>
+      <p>Всего: {{ journal.total }}</p>
+      <article v-for="event in journal.items" :key="event.id" class="admin-record"><div><strong>{{ event.kind === 'capture' ? 'Поступление' : 'Возврат' }} · {{ rubles(event.amount_minor) }}</strong><small>{{ event.mode }} · {{ event.source }} · {{ new Date(event.created_at).toLocaleString('ru-RU') }}</small><small>{{ event.order_id }}</small></div></article>
+      <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="busy || journalOffset === 0" @click="journalOffset -= 30; loadJournal()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || journalOffset + 30 >= journal.total" @click="journalOffset += 30; loadJournal()">Далее</BaseButton></div>
+    </section>
+    <BaseDialog v-model="confirmProviderRefund" title="Тестовый возврат ЮKassa"><p v-if="providerRefund">Запросить или проверить полный возврат {{ rubles(providerRefund.amount_minor) }} в тестовом магазине? Операция не затрагивает реальные деньги.</p><BaseButton :disabled="busy || !providerRefund" @click="providerRefund && testProviderRefund(providerRefund)">Подтвердить тестовый возврат ЮKassa</BaseButton><BaseButton variant="secondary" @click="confirmProviderRefund = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="confirmRefund" title="Тестовый возврат"><p v-if="target">Вернуть {{ rubles(target.amount_minor) }} в тестовом журнале и отменить оплаченные права по этому заказу? Реальные деньги не списываются.</p><BaseButton :disabled="busy || !target" @click="target && reconcile(target, true)">Подтвердить тестовый возврат</BaseButton><BaseButton variant="secondary" @click="confirmRefund = false">Отмена</BaseButton></BaseDialog>
   </main>
 </template>

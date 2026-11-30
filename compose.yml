@@ -30,6 +30,7 @@ services:
       TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       PAYMENT_MODE: ${PAYMENT_MODE:-disabled}
       PAYMENT_TEST_GUARD: ${PAYMENT_TEST_GUARD:-}
+      PAYMENT_TEST_REFUNDS_ENABLED: ${PAYMENT_TEST_REFUNDS_ENABLED:-false}
       PAYMENT_RETURN_ORIGIN: ${PAYMENT_RETURN_ORIGIN:-}
       YOOKASSA_SHOP_ID: ${YOOKASSA_SHOP_ID:-}
       YOOKASSA_SECRET_KEY: ${YOOKASSA_SECRET_KEY:-}
@@ -62,6 +63,7 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-svidanie}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
       TELEGRAM_WEBAPP_URL: ${TELEGRAM_WEBAPP_URL:-}
+      TELEGRAM_BOT_USERNAME: ${TELEGRAM_BOT_USERNAME:-}
       TELEGRAM_AUTH_ENABLED: ${TELEGRAM_AUTH_ENABLED:-false}
       BOT_ENABLED: ${BOT_ENABLED:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
@@ -72,6 +74,8 @@ services:
     environment:
       HOST: 0.0.0.0
       PORT: "3000"
+      NUXT_PUBLIC_SITE_ORIGIN: ${SITE_ORIGIN:-}
+      NUXT_PUBLIC_INDEX_PUBLIC: ${SITE_INDEX_PUBLIC:-false}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s

@@ -1,0 +1,7 @@
+# PLATFORM_19_R3 — magnetic interactions and typography
+
+LOCAL_DEPLOY_PASS, 2026-11-30. Updated primary frontend on localhost:8077; backend, bot, PostgreSQL and nginx container IDs unchanged during deployment (nginx config reloaded). Database readiness OK. Prior frontend rollback image svidanie-frontend:pre-magnetic retained.
+
+Empty/unavailable public reviews render no section; a populated API response renders the review carousel. Footer uses the configured logo icon. Fredoka retained for Latin branding, Nunito added locally for Cyrillic/body and heading fallback; Fredoka package has no Cyrillic glyph subset. Removed CTA gradient/shine, hover scaling and rotation, photo zoom and decorative card gradients. Shared CTA wrapper translates the button and mascot together. Delegated pointer events and on-demand requestAnimationFrame interpolation, bounded translation, gradual return, fine mouse only, reduced-motion and ambient pause respected; no GSAP dependency. Background particle animations retained. Mobile CTA gap increased after visual screenshot review.
+
+Evidence: frontend lint/typecheck and 19 unit tests passed; 22/22 public Playwright tests after fixing mobile test cookie context inheritance; final mobile spacing-only rebuild and deployment followed by 10/10 focused public Playwright tests on 8077. No full authenticated regression or remote CI in this phase. No database migration, commit or push. Commercial release gates from 19_R2 remain open.

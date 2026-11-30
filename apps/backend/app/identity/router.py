@@ -28,6 +28,7 @@ class CreatorView(BaseModel):
 
 
 class InitData(BaseModel):
+    model_config = {"extra": "forbid"}
     init_data: str = Field(min_length=1, max_length=8192)
 
 
@@ -72,7 +73,7 @@ def read_cookie(request: Request, name: str) -> str | None:
 
 async def issue(db: AsyncSession, creator_id: UUID, request: Request) -> str:
     now = datetime.now(UTC)
-    await db.execute(delete(CreatorSession).where(CreatorSession.expires_at <= now))
+    # Avoid global expiry locks while issuing a session; retention handles cleanup.
     previous = read_cookie(request, COOKIE)
     if previous:
         await db.execute(
@@ -105,7 +106,7 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
     except (ValueError, KeyError) as exc:
         raise HTTPException(401, "Invalid Telegram data") from exc
     async with sessions() as db, db.begin():
-        await db.execute(delete(InitReplay).where(InitReplay.expires_at <= now))
+        # The signed payload expires before its replay record; retention prunes it.
         result = await db.scalar(
             insert(InitReplay)
             .values(digest=digest, expires_at=now + timedelta(minutes=6))
@@ -125,7 +126,7 @@ async def challenge(request: Request, response: Response) -> ChallengeView:
     now = datetime.now(UTC)
     code, browser = new_token(), new_token()
     async with sessions() as db, db.begin():
-        await db.execute(delete(LoginChallenge).where(LoginChallenge.expires_at <= now))
+        # Retention handles expired challenges independently of this transaction.
         old = read_cookie(request, CHALLENGE)
         if old:
             await db.execute(
@@ -149,16 +150,23 @@ async def poll(request: Request, response: Response) -> PollView:
     if not browser:
         return PollView(status="expired")
     async with sessions() as db, db.begin():
-        row = await db.scalar(
-            select(LoginChallenge)
-            .where(LoginChallenge.browser_hash == token_digest(browser))
-            .with_for_update()
-        )
-        if row is None or row.expires_at <= datetime.now(UTC):
+        query = select(LoginChallenge).where(LoginChallenge.browser_hash == token_digest(browser))
+        initial = await db.scalar(query)
+        if initial is None or initial.expires_at <= datetime.now(UTC):
             return PollView(status="expired")
-        if row.creator_id is None:
+        if initial.creator_id is None:
             return PollView(status="pending")
-        token = await issue(db, row.creator_id, request)
+        # Account deletion takes the creator lock before cascading to challenges.
+        # Match that order before issuing a session to prevent a lock cycle.
+        creator = await db.scalar(
+            select(Creator).where(Creator.id == initial.creator_id).with_for_update()
+        )
+        if creator is None:
+            return PollView(status="expired")
+        row = await db.scalar(query.with_for_update().execution_options(populate_existing=True))
+        if row is None or row.expires_at <= datetime.now(UTC) or row.creator_id != creator.id:
+            return PollView(status="expired")
+        token = await issue(db, creator.id, request)
         await db.delete(row)
     cookie(response, COOKIE, token, 7 * 86400)
     response.delete_cookie(CHALLENGE, path="/")

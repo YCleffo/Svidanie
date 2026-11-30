@@ -28,7 +28,48 @@ class Snapshot(Contract):
     template: TemplateContent
 
 
+Stage = Literal["opening", "message", "decision", "preferences", "accepted", "declined", "finished"]
+Button = Literal["open", "continue", "accept", "decline", "finish"]
+OptionField = Literal["place", "food", "activity"]
+
+
+class Opening(Contract):
+    mode: Literal["none", "envelope", "scheduled", "scratch", "pin"]
+    timing: Literal["absolute", "on_open"] = "absolute"
+    delay_seconds: int = Field(default=60, ge=60, le=86400)
+    hint: str = Field(default="", max_length=240)
+    scratch_color: str = Field(default="#D9A7B8", pattern=r"^#[0-9a-fA-F]{6}$")
+    pin_question: str = Field(default="", max_length=240)
+    pin_digits: int = Field(default=6, ge=1, le=8)
+
+
+class ScenarioCustomization(Contract):
+    opening: Opening | None = None
+    titles: dict[Stage, Annotated[str, Field(max_length=120)]] = Field(
+        default_factory=dict[Stage, str], max_length=7
+    )
+    buttons: dict[Button, Annotated[str, Field(max_length=60)]] = Field(
+        default_factory=dict[Button, str], max_length=5
+    )
+    options: dict[
+        OptionField,
+        Annotated[
+            list[Annotated[str, Field(min_length=1, max_length=120)]],
+            Field(min_length=1, max_length=6),
+        ],
+    ] = Field(default_factory=dict[OptionField, list[str]], max_length=3)
+    photos: dict[Stage, UUID] = Field(default_factory=dict[Stage, UUID], max_length=7)
+
+    @model_validator(mode="after")
+    def validate_options(self) -> "ScenarioCustomization":
+        for options in self.options.values():
+            if len({item.casefold() for item in options}) != len(options):
+                raise ValueError("Duplicate answer options")
+        return self
+
+
 class InvitationPersonalization(Contract):
+    scenario: ScenarioCustomization = Field(default_factory=ScenarioCustomization)
     recipient: str = Field(max_length=40)
     message: str = Field(max_length=240)
     theme: Theme
@@ -52,12 +93,24 @@ class InvitationContent(InvitationPersonalization):
         )
 
     def accepts(self, reply: "RecipientReply") -> bool:
-        return (self.mode == "greeting") == (reply.decision == "finished")
+        if (self.mode == "greeting") != (reply.decision == "finished"):
+            return False
+        for field, choices in self.scenario.options.items():
+            if field in reply.answers and reply.answers[field] not in choices:
+                return False
+        return True
 
 
 class AccessSettings(Contract):
     opens_at: AwareDatetime | None = None
     pin: str | None = Field(default=None, pattern=r"^[0-9]{6}$")
+    opening_pin: str | None = Field(default=None, pattern=r"^[0-9]{1,8}$")
+
+    @model_validator(mode="after")
+    def validate_pin_fields(self) -> "AccessSettings":
+        if "pin" in self.model_fields_set and "opening_pin" in self.model_fields_set:
+            raise ValueError("Specify only one PIN field")
+        return self
 
 
 class AttachmentSettings(AccessSettings):
@@ -107,6 +160,8 @@ class MediaView(Contract):
 
 
 class InvitationView(Contract):
+    edit_credits: int = 0
+    pending_payment: bool = False
     id: UUID
     template_id: str
     template_version: int
@@ -128,10 +183,13 @@ class InvitationView(Contract):
 class AccessStatus(Contract):
     opens_at: datetime | None
     state: Literal["ready", "scheduled", "pin_required"]
+    pin_question: str = ""
+    pin_digits: int = 6
+    hint: str = ""
 
 
 class UnlockRequest(Contract):
-    pin: str = Field(pattern=r"^[0-9]{6}$")
+    pin: str = Field(pattern=r"^[0-9]{1,8}$")
 
 
 class PublicInvitation(Contract):

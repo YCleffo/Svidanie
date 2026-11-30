@@ -9,8 +9,9 @@ describe('ambient particles', () => {
       const config = { ...defaultBackground(), effect, density: 3 }
       const result = particles(config)
       expect(result).toEqual(particles(config))
-      expect(result).toHaveLength(effect === 'none' ? 0 : 30)
-      expect(particles(config, true)).toHaveLength(effect === 'none' ? 0 : 18)
+      const large = ['hearts', 'flowers', 'petals', 'autumn', 'balloons'].includes(effect)
+      expect(result).toHaveLength(effect === 'none' ? 0 : large ? 9 : 30)
+      expect(particles(config, true)).toHaveLength(effect === 'none' ? 0 : large ? 6 : 18)
       for (const item of result) expect(Number.parseFloat(item.style['--alpha'])).toBeLessThanOrEqual(.8)
     }
   })
@@ -20,4 +21,30 @@ describe('ambient particles', () => {
     expect(particles({ ...config, palette: 'gold' })[0]?.style['--particle-color']).not.toBe(particles(config)[0]?.style['--particle-color'])
     expect(particles({ ...config, density: 1 })).toHaveLength(10)
   })
+})
+
+describe('reference-inspired motion', () => {
+  it('separates snow depth and gives flowers large visible shapes', () => {
+    const snow = particles({ ...defaultBackground(), effect: 'snow' })
+    expect(new Set(snow.map(item => item.depth))).toEqual(new Set([0, 1, 2]))
+    const flowers = particles({ ...defaultBackground(), effect: 'flowers' }, true, 400)
+    expect(flowers).toHaveLength(4)
+    expect(flowers.every(item => parseFloat(item.style['--size']) >= 36)).toBe(true)
+    expect(flowers.every(item => parseFloat(item.style['--delay']) < 0)).toBe(true)
+    expect(particles({ ...defaultBackground(), effect: 'flowers' }, true, 800)[0]?.style['--duration']).not.toBe(flowers[0]?.style['--duration'])
+  })
+})
+
+it('independently shuffles phase bins and separates layer seeds for all effects', () => {
+  for (const effect of effects.filter(item => item !== 'none')) {
+    const config = { ...defaultBackground(), effect, density: 3 }
+    const result = particles(config, false, 844, 53)
+    const phases = result.map(item => -parseFloat(item.style['--delay']) / parseFloat(item.style['--duration']))
+    const bins = phases.map(phase => Math.floor(phase * result.length))
+    expect(new Set(bins).size).toBe(result.length)
+    expect(bins).not.toEqual([...bins].sort((a, b) => a - b))
+    expect(bins).not.toEqual([...bins].sort((a, b) => b - a))
+    expect(result).toEqual(particles(config, false, 844, 53))
+    expect(result).not.toEqual(particles(config, false, 844, 17))
+  }
 })

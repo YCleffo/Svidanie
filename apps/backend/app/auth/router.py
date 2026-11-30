@@ -83,7 +83,7 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
         account = await check_login(db, payload)
         if account is not None:
             now = datetime.now(UTC)
-            await db.execute(delete(Session).where(Session.expires_at <= now))
+            # Expired rows are handled by the periodic retention worker.
             old = request.cookies.get(COOKIE)
             if old and len(old) <= 128:
                 await db.execute(delete(Session).where(Session.token_hash == token_digest(old)))

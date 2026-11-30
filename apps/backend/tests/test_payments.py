@@ -13,6 +13,7 @@ def order() -> PaymentOrder:
         id=uuid4(),
         invitation_id=uuid4(),
         creator_id=uuid4(),
+        product="publication",
         invitation_revision=1,
         amount_minor=29901,
         label="Publication",
@@ -111,7 +112,7 @@ def test_live_gate(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.anyio
-async def test_payment_publication_safety() -> None:
+async def test_payment_publication_safety(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastapi import HTTPException
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -128,6 +129,10 @@ async def test_payment_publication_safety() -> None:
             token=None,
         )
 
+    async def no_refund_db(*args: object) -> int:
+        return 0
+
+    monkeypatch.setattr("app.payments.router.record_refund", no_refund_db)
     async with AsyncSession() as db:
         row = order()
         invitation = draft(row)

@@ -1,9 +1,9 @@
 import tailwindcss from '@tailwindcss/vite'
 
 export default defineNuxtConfig({
-  runtimeConfig: { backendOrigin: "http://backend:8000" },
+  runtimeConfig: { backendOrigin: "http://backend:8000", public: { siteOrigin: "", indexPublic: "false" } },
   modules: ['@nuxt/eslint'],
-  css: ['~/assets/css/main.css'],
+  css: ['@fontsource-variable/fredoka', '@fontsource-variable/nunito', '~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
   devtools: { enabled: false },
   typescript: { strict: true },

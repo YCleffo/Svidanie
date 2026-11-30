@@ -16,6 +16,7 @@ class PublicBranding(BaseModel):
     )
     seoTitle: str | None = Field(default=None, max_length=120)
     contactEmail: str | None = Field(default=None, max_length=254)
+    supportTelegram: str | None = Field(default=None, max_length=33)
     mediaEnabled: bool = True
 
     @field_validator("name", "seoTitle", "contactEmail", "logoUrl", "faviconUrl", mode="before")
@@ -30,10 +31,22 @@ class PublicBranding(BaseModel):
             return None
         if any(char.isspace() or ord(char) < 32 for char in value) or "\\" in value:
             raise ValueError("Invalid asset URL")
+        if value == "/brand/loventra.svg":
+            return value
         parsed = urlsplit(value)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            raise ValueError("Use an HTTPS asset URL")
+            raise ValueError("Use an HTTPS asset URL or the bundled Loventra logo")
         return value
+
+    @field_validator("supportTelegram")
+    @classmethod
+    def validate_telegram(cls, value: str | None) -> str | None:
+        if value is None or not value.strip():
+            return None
+        username = value.removeprefix("@")
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", username):
+            raise ValueError("Expected a Telegram username, not a URL")
+        return username
 
     @field_validator("primaryColor")
     @classmethod

@@ -9,7 +9,7 @@ from app.admin.router import Actor
 from app.auth.router import sessions
 from app.identity.models import Creator
 from app.invitations.models import Invitation
-from app.payments.models import PaymentOrder
+from app.payments.models import FinanceEvent, PaymentOrder
 
 router = APIRouter(prefix="/api/admin", tags=["administration"])
 
@@ -29,6 +29,8 @@ class Daily(BaseModel):
     test_minor: int = 0
     live_paid: int = 0
     test_paid: int = 0
+    live_refunded_minor: int = 0
+    test_refunded_minor: int = 0
 
 
 class Analytics(BaseModel):
@@ -39,6 +41,8 @@ class Analytics(BaseModel):
     test_minor: int
     live_paid: int
     test_paid: int
+    live_refunded_minor: int
+    test_refunded_minor: int
     pending: int
     review: int
     funnel: Funnel
@@ -81,24 +85,32 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
             declined=counts[4],
             finished=counts[5],
         )
-        day = func.date(func.timezone("UTC", PaymentOrder.updated_at))
+        day = func.date(func.timezone("UTC", FinanceEvent.created_at))
         paid = await db.execute(
-            select(day, PaymentOrder.mode, func.count(), func.sum(PaymentOrder.amount_minor))
-            .where(
-                PaymentOrder.status == "succeeded",
-                PaymentOrder.updated_at >= start,
-                PaymentOrder.updated_at < end,
+            select(
+                day,
+                FinanceEvent.mode,
+                FinanceEvent.kind,
+                func.count(),
+                func.sum(FinanceEvent.amount_minor),
             )
-            .group_by(day, PaymentOrder.mode)
+            .where(FinanceEvent.created_at >= start, FinanceEvent.created_at < end)
+            .group_by(day, FinanceEvent.mode, FinanceEvent.kind)
         )
-        for day_value, mode, count, amount in paid:
+        for day_value, mode, kind, count, amount in paid:
             item = series[day_value]
             if mode == "yookassa_live":
-                item.live_paid += count
-                item.live_minor += amount
+                if kind == "capture":
+                    item.live_paid += count
+                    item.live_minor += amount
+                else:
+                    item.live_refunded_minor += amount
             elif mode in ("mock", "yookassa_test"):
-                item.test_paid += count
-                item.test_minor += amount
+                if kind == "capture":
+                    item.test_paid += count
+                    item.test_minor += amount
+                else:
+                    item.test_refunded_minor += amount
         pending = (
             await db.scalar(
                 select(func.count())
@@ -124,6 +136,8 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
         test_minor=sum(item.test_minor for item in daily),
         live_paid=sum(item.live_paid for item in daily),
         test_paid=sum(item.test_paid for item in daily),
+        live_refunded_minor=sum(item.live_refunded_minor for item in daily),
+        test_refunded_minor=sum(item.test_refunded_minor for item in daily),
         pending=pending,
         review=review,
         funnel=funnel,
