@@ -31,10 +31,12 @@ async def notification_loop(bot: Bot) -> None:
                 )
                 if row is not None:
                     creator = await db.get(Creator, row.creator_id)
-                    row.notify_attempts += 1
-                    retry_at = datetime.now(UTC) + timedelta(minutes=2**row.notify_attempts)
-                    row.notify_after = retry_at
-                    if creator and creator.telegram_notifications:
+                    if not creator or not creator.telegram_notifications:
+                        row.notify_attempts = 5
+                    else:
+                        row.notify_attempts += 1
+                        retry_at = datetime.now(UTC) + timedelta(minutes=2**row.notify_attempts)
+                        row.notify_after = retry_at
                         try:
                             await asyncio.wait_for(
                                 bot.send_message(

@@ -1,9 +1,7 @@
-import asyncio
-
 import httpx
+import pytest
 
 from app.auth.security import DUMMY_HASH, hash_password, new_token, token_digest, verify_password
-from app.main import app
 
 
 def test_password_hash() -> None:
@@ -23,17 +21,12 @@ def test_session_token() -> None:
     assert first != token_digest(first)
 
 
-def test_anonymous_and_cross_origin() -> None:
-    async def check() -> None:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            assert (await client.get("/api/auth/me")).status_code == 401
-            assert (
-                await client.post("/api/auth/login", json={"login": "test", "password": "test"})
-            ).status_code == 403
-            assert (
-                await client.post("/api/auth/logout", headers={"Origin": "https://other.example"})
-            ).status_code == 403
-
-    asyncio.run(check())
+@pytest.mark.anyio
+async def test_anonymous_and_cross_origin(asgi_client: httpx.AsyncClient) -> None:
+    assert (await asgi_client.get("/api/auth/me")).status_code == 401
+    assert (
+        await asgi_client.post("/api/auth/login", json={"login": "test", "password": "test"})
+    ).status_code == 403
+    assert (
+        await asgi_client.post("/api/auth/logout", headers={"Origin": "https://other.example"})
+    ).status_code == 403

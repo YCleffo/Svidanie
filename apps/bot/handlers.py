@@ -13,6 +13,7 @@ from aiogram.types import (
 
 from app.auth.router import sessions
 from app.branding.models import Branding
+from app.config import settings
 from app.identity.security import TelegramIdentity
 from app.identity.service import approve, cancel
 from bot.menu import WELCOME, app_button, app_url, menu_keyboard
@@ -21,10 +22,7 @@ router = Router()
 
 
 def available(message: Message) -> bool:
-    return (
-        message.chat.type == "private"
-        and os.getenv("TELEGRAM_AUTH_ENABLED", "false").lower() == "true"
-    )
+    return message.chat.type == "private" and settings.telegram_auth_enabled
 
 
 def base_url() -> str:

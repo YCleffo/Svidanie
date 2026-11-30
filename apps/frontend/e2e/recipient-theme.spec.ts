@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 import { defaultBackground } from '../shared/types/background'
+import { futureIsoTimestamp } from './helpers/dates'
 
 const accents = {
   rose: 'rgb(128, 54, 74)', sage: 'rgb(56, 87, 64)',
@@ -46,7 +47,7 @@ for (const [theme, color] of Object.entries(accents)) {
     await page.route('**' + path, route => route.fulfill({ json: {
       title: 'Test', default_message: 'Hello', icon: 'heart', animation: 'fade',
       content: { recipient: '', message: '', theme, background: defaultBackground(), mode: 'invitation' },
-      attachments: [], responded: false, expires_at: '2030-12-01T00:00:00Z',
+      attachments: [], responded: false, expires_at: futureIsoTimestamp(30),
     } }))
     await page.goto('/invite/' + token)
     await checkAccent(page.locator('.recipient-experience'), color)

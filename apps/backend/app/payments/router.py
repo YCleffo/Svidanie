@@ -110,8 +110,14 @@ async def apply(
             return
         order.status, order.confirmation_url = "succeeded", None
         if order.mode == "yookassa_live":
-            kind = "published" if order.product == "publication" else ("extended" if order.extension_days else "edit")
-            await enqueue(db, order.creator_id, f"payment:{order.id}", kind, invitation_id=invitation.id)
+            kind = (
+                "published"
+                if order.product == "publication"
+                else ("extended" if order.extension_days else "edit")
+            )
+            await enqueue(
+                db, order.creator_id, f"payment:{order.id}", kind, invitation_id=invitation.id
+            )
             if invitation.expires_at and (order.product == "publication" or order.extension_days):
                 await schedule_expiry(db, order.creator_id, invitation.id, invitation.expires_at)
     elif data.status == "pending":

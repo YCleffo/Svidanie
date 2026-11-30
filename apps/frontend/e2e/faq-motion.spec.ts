@@ -45,21 +45,34 @@ test('FAQ magnetic origin is unchanged by opening the answer and moving between 
   const y = box.y + box.height * .8
   await page.mouse.move(x, y)
   await expect.poll(async () => (await motion.boundingBox())!.x - box.x).toBeGreaterThan(3.8)
-  await page.waitForTimeout(500)
-  const closedY = (await motion.boundingBox())!.y - (await host.boundingBox())!.y
+  const waitStableY = async () => {
+    let prev = Number.NaN
+    await expect.poll(async () => {
+      const cur = (await motion.boundingBox())!.y - (await host.boundingBox())!.y
+      const settled = !Number.isNaN(prev) && Math.abs(cur - prev) < 0.02
+      prev = cur
+      return settled
+    }).toBe(true)
+    return (await motion.boundingBox())!.y - (await host.boundingBox())!.y
+  }
+  const closedY = await waitStableY()
   await button.evaluate(el => (el as HTMLButtonElement).click())
   await expect(button).toHaveAttribute('aria-expanded', 'true')
-  await page.waitForTimeout(300)
+  let prevHeight = Number.NaN
+  await expect.poll(async () => {
+    const h = (await host.locator('.faq-answer').boundingBox())!.height
+    const settled = !Number.isNaN(prevHeight) && h > 0 && Math.abs(h - prevHeight) < 0.1
+    prevHeight = h
+    return settled
+  }).toBe(true)
   await page.mouse.move(x - 1, y)
   await page.mouse.move(x, y)
-  await page.waitForTimeout(500)
-  const openY = (await motion.boundingBox())!.y - (await host.boundingBox())!.y
+  const openY = await waitStableY()
   expect(Math.abs(openY - closedY)).toBeLessThan(.15)
   const answer = (await host.locator('.faq-answer').boundingBox())!
   await page.mouse.move(x, answer.y + 10, { steps: 10 })
   await expect.poll(async () => (await motion.boundingBox())!.x - box.x).toBeGreaterThan(3.8)
-  await page.waitForTimeout(400)
-  const answerY = (await motion.boundingBox())!.y - (await host.boundingBox())!.y
+  const answerY = await waitStableY()
   expect(answerY).toBeGreaterThan(0)
   expect(answerY).toBeLessThanOrEqual(2)
   await page.mouse.move(x, y, { steps: 10 })

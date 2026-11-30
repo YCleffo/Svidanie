@@ -12,9 +12,9 @@ from app.db import Base, engine
 from app.engagement import Partner, Referral, Review
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
 from app.identity.telegram_notifications import TelegramNotification
-from app.invitations.models import Invitation
+from app.invitations.models import Invitation, InvitationAttachment
 from app.media.models import MediaAsset
-from app.payments.models import PaymentOrder, Tariff
+from app.payments.models import FinanceEvent, PaymentOrder, RefundOperation, Tariff
 
 assert (
     Partner.__table__ is not None
@@ -31,7 +31,10 @@ assert (
     and LoginChallenge.__table__ is not None
     and MediaAsset.__table__ is not None
     and Invitation.__table__ is not None
+    and InvitationAttachment.__table__ is not None
     and PaymentOrder.__table__ is not None
+    and FinanceEvent.__table__ is not None
+    and RefundOperation.__table__ is not None
     and Tariff.__table__ is not None
     and Category.__table__ is not None
     and Template.__table__ is not None

@@ -30,8 +30,6 @@ async def delete_account(
 ) -> None:
     # Lock creator -> invitations -> media, matching draft creation and upload.
     # Checkout and reconciliation lock invitations before orders.
-    if payload.confirm != "DELETE":
-        raise HTTPException(422, "Confirmation required")
     token = read_cookie(request, COOKIE)
     if token is None:
         raise HTTPException(401, "Authentication required")

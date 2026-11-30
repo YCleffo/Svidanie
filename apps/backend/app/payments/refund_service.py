@@ -142,8 +142,6 @@ async def advance(order_id: UUID, actor: Actor) -> OperationView:
 @router.post("/orders/{order_id}/test-refund", dependencies=[Depends(same_origin)])
 async def test_refund(order_id: UUID, payload: Confirm, actor: Actor) -> OperationView:
     require_test()
-    if not payload.confirm:
-        raise HTTPException(422, "Confirmation required")
     await prepare(order_id, actor)
     try:
         return await advance(order_id, actor)

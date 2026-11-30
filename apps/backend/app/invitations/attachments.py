@@ -33,12 +33,18 @@ async def ids(db: AsyncSession, row: Invitation) -> list[UUID]:
 
 
 async def views(db: AsyncSession, row: Invitation) -> list[MediaView]:
-    result: list[MediaView] = []
-    for asset_id in await ids(db, row):
-        asset = await db.get(MediaAsset, asset_id)
-        if asset is not None:
-            result.append(MediaView.model_validate(asset, from_attributes=True))
-    return result
+    asset_ids = await ids(db, row)
+    if not asset_ids:
+        return []
+    assets = {
+        asset.id: asset
+        for asset in await db.scalars(select(MediaAsset).where(MediaAsset.id.in_(asset_ids)))
+    }
+    return [
+        MediaView.model_validate(assets[asset_id], from_attributes=True)
+        for asset_id in asset_ids
+        if asset_id in assets
+    ]
 
 
 async def configure_attachments(

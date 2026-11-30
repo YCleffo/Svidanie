@@ -13,6 +13,7 @@ from pydantic import BaseModel
 from sqlalchemy import func, or_, select
 
 from app.admin.audit import record
+from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
 from app.branding.models import Branding
@@ -204,6 +205,7 @@ async def admin_list(_: Admin) -> list[AssetView]:
 @router.delete("/admin/media/{asset_id}", status_code=204, dependencies=[Depends(same_origin)])
 async def admin_remove(asset_id: UUID, actor: Admin) -> None:
     async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
         row = await db.scalar(select(MediaAsset).where(MediaAsset.id == asset_id).with_for_update())
         if row is None:
             raise HTTPException(404, "Media not found")

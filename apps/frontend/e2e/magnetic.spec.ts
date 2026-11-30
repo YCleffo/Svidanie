@@ -93,7 +93,13 @@ test('magnetic hover eases into motion and out without a first-frame jump', asyn
   expect(entering.at(-1)!).toBeGreaterThan(entering[0]!)
   await expect.poll(async () => Number.parseFloat(await motion.evaluate(el => getComputedStyle(el).translate))).toBeGreaterThan(5)
   // Let velocity settle so the exit measurement starts from a stationary hover.
-  await page.waitForTimeout(650)
+  let prevTranslate = Number.NaN
+  await expect.poll(async () => {
+    const cur = Number.parseFloat(await motion.evaluate(el => getComputedStyle(el).translate))
+    const settled = !Number.isNaN(prevTranslate) && Math.abs(cur - prevTranslate) < 0.01
+    prevTranslate = cur
+    return settled
+  }).toBe(true)
   const leaving = await sample(false)
   expect(leaving[1]).toBeCloseTo(leaving[0]!, 2)
   expect(leaving.at(-1)!).toBeLessThan(leaving[0]!)

@@ -1,8 +1,9 @@
-import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { AdminAnalytics, AdminPage, CreatorSummary } from '../shared/types/admin'
 import type { Invitation, AdminInvitation } from '../shared/types/invitations'
 import type { AdminOrder, PaymentConfig, PaymentOrder } from '../shared/types/payments'
+import { loginAdmin, loginMiniApp } from './helpers/auth'
+import { futureIsoDate } from './helpers/dates'
 
 test('analytics separates mock revenue, filters records and revokes creator sessions', async ({ page, browser, request, baseURL }) => {
   const token = process.env.TELEGRAM_BOT_TOKEN
@@ -14,14 +15,10 @@ test('analytics separates mock revenue, filters records and revokes creator sess
   try {
     expect((await request.get('/api/admin/analytics')).status()).toBe(401)
     expect((await request.get('/api/admin/creators')).status()).toBe(401)
-    expect((await page.request.post('/api/auth/login', { headers, data: { login, password } })).status()).toBe(200)
+    await loginAdmin(page.request, headers, login, password)
     const analytics = async () => { const result = await page.request.get('/api/admin/analytics?days=7'); expect(result.status()).toBe(200); return await result.json() as AdminAnalytics }
     const before = await analytics()
-    const params = new URLSearchParams({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id: Date.now(), first_name: 'Analytics test' }) })
-    params.sort()
-    const msg = [...params.entries()].map(([key, value]) => key + '=' + value).join('\n')
-    params.set('hash', createHmac('sha256', createHmac('sha256', 'WebAppData').update(token).digest()).update(msg).digest('hex'))
-    expect((await creator.request.post('/api/identity/miniapp', { headers, data: { init_data: params.toString() } })).status()).toBe(204)
+    await loginMiniApp(creator.request, headers, token, { id: Date.now(), first_name: 'Analytics test' })
     const id = (await (await creator.request.get('/api/identity/me')).json()).id as string
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
     const created = await creator.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content: { recipient: 'Analytics', message: 'Test', theme: 'rose' }, media_ids: [] } })
@@ -33,7 +30,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect((await creator.request.post('/api/payments/orders/' + order.id + '/mock', { headers, data: { outcome: 'succeeded' } })).status()).toBe(200)
     const published = ((await (await creator.request.get('/api/invitations')).json()) as Invitation[]).find(row => row.id === draft.id)!
     const path = '/api/public/invitations/' + published.token
-    expect((await request.post(path + '/reply', { headers, data: { decision: 'accepted', answers: { date: '2030-12-01', time: '18:30', place: 'Park' } } })).status()).toBe(204)
+    expect((await request.post(path + '/reply', { headers, data: { decision: 'accepted', answers: { date: futureIsoDate(30), time: '18:30', place: 'Park' } } })).status()).toBe(204)
     const after = await analytics()
     expect(after.live_minor).toBe(before.live_minor)
     expect(after.test_minor - before.test_minor).toBe(order.amount_minor)

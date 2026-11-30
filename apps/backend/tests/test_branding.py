@@ -1,11 +1,8 @@
-import asyncio
-
 import httpx
 import pytest
 from pydantic import ValidationError
 
 from app.branding.contracts import PublicBranding
-from app.main import app
 
 
 def test_branding_validation() -> None:
@@ -32,21 +29,16 @@ def test_unsafe_assets(url: str) -> None:
         PublicBranding(logoUrl=url)
 
 
-def test_anonymous_admin_settings() -> None:
-    async def check() -> None:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            assert (await client.get("/api/admin/branding")).status_code == 401
-            assert (
-                await client.put(
-                    "/api/admin/branding",
-                    json={"revision": 1},
-                    headers={"Origin": "https://other.invalid"},
-                )
-            ).status_code == 403
-
-    asyncio.run(check())
+@pytest.mark.anyio
+async def test_anonymous_admin_settings(asgi_client: httpx.AsyncClient) -> None:
+    assert (await asgi_client.get("/api/admin/branding")).status_code == 401
+    assert (
+        await asgi_client.put(
+            "/api/admin/branding",
+            json={"revision": 1},
+            headers={"Origin": "https://other.invalid"},
+        )
+    ).status_code == 403
 
 
 def test_telegram_support_username() -> None:

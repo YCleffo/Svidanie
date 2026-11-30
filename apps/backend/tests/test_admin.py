@@ -1,11 +1,8 @@
-import asyncio
-
 import httpx
 import pytest
 from pydantic import ValidationError
 
 from app.admin.contracts import AdminCreate
-from app.main import app
 
 
 def test_login_normalization() -> None:
@@ -16,19 +13,14 @@ def test_login_normalization() -> None:
         AdminCreate(login="test", password="short")
 
 
-def test_admin_api_anonymous() -> None:
-    async def check() -> None:
-        async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://test"
-        ) as client:
-            for path in ("/api/admin/accounts", "/api/admin/audit", "/api/admin/overview"):
-                assert (await client.get(path)).status_code == 401
-            assert (
-                await client.post(
-                    "/api/admin/accounts",
-                    json={"login": "test", "password": "a-long-password"},
-                    headers={"Origin": "http://localhost:8077"},
-                )
-            ).status_code == 401
-
-    asyncio.run(check())
+@pytest.mark.anyio
+async def test_admin_api_anonymous(asgi_client: httpx.AsyncClient) -> None:
+    for path in ("/api/admin/accounts", "/api/admin/audit", "/api/admin/overview"):
+        assert (await asgi_client.get(path)).status_code == 401
+    assert (
+        await asgi_client.post(
+            "/api/admin/accounts",
+            json={"login": "test", "password": "a-long-password"},
+            headers={"Origin": "http://localhost:8077"},
+        )
+    ).status_code == 401

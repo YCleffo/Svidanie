@@ -281,5 +281,9 @@ async def logout(request: Request, response: Response) -> None:
             await db.execute(
                 delete(LoginChallenge).where(LoginChallenge.browser_hash == token_digest(browser))
             )
-    response.delete_cookie(COOKIE, path="/")
-    response.delete_cookie(CHALLENGE, path="/")
+    response.delete_cookie(
+        COOKIE, path="/", httponly=True, secure=settings.auth_cookie_secure, samesite="strict"
+    )
+    response.delete_cookie(
+        CHALLENGE, path="/", httponly=True, secure=settings.auth_cookie_secure, samesite="strict"
+    )

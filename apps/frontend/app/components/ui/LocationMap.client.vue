@@ -11,6 +11,7 @@ const failed = ref(false)
 const locating = ref(false)
 const locationError = ref('')
 let locationRequest = 0
+let observer: ResizeObserver | undefined
 function cancelLocate() {
   locationRequest++
   locating.value = false
@@ -84,10 +85,16 @@ onMounted(() => {
   layer = L.tileLayer(url, { maxZoom: 19, referrerPolicy: 'origin', attribution: (props.apiKey ? '<a href="https://www.geoapify.com/" target="_blank" rel="noopener noreferrer">Geoapify</a> | ' : '') + osm }).addTo(map)
   layer.on('tileerror', () => { failed.value = true })
   map.on('click', event => selected(event.latlng.lat, event.latlng.lng))
+  if (typeof ResizeObserver !== 'undefined') {
+    observer = new ResizeObserver(() => {
+      if (container.value && container.value.offsetWidth > 0 && container.value.offsetHeight > 0) map?.invalidateSize()
+    })
+    observer.observe(container.value)
+  }
   sync()
 })
 watch(() => props.location, () => { if (locating.value) cancelLocate(); sync() }, { deep: true })
-onBeforeUnmount(() => { cancelLocate(); map?.remove(); map = undefined; marker = undefined; layer = undefined })
+onBeforeUnmount(() => { observer?.disconnect(); observer = undefined; cancelLocate(); map?.remove(); map = undefined; marker = undefined; layer = undefined })
 </script>
 <template>
   <div class="meeting-map">

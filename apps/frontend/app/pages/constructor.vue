@@ -254,6 +254,6 @@ function previous() { if (step.value > 0) step.value-- }
 .preview-disclaimer{margin:0;text-align:center}
 .mobile-preview-link,.mobile-preview-return{align-self:center;justify-self:center}
 #constructor-editor,.step-list{scroll-margin-top:16px}
-@media(min-width:900px){.mobile-preview-link{display:none}.mobile-preview-return{display:none}.live-preview-panel{position:sticky;top:18px}}
-@media(max-width:899px){.mobile-preview-link{display:flex;justify-content:center;margin-top:16px}}
+@media(min-width:760px){.mobile-preview-link{display:none}.mobile-preview-return{display:none}.live-preview-panel{position:sticky;top:18px}}
+@media(max-width:759px){.mobile-preview-link{display:flex;justify-content:center;margin-top:16px}}
 </style>

@@ -1,5 +1,3 @@
-import asyncio
-
 import httpx
 import pytest
 from sqlalchemy.exc import SQLAlchemyError
@@ -8,26 +6,23 @@ import app.main as main
 from app.config import Settings
 
 
-async def request(path: str) -> httpx.Response:
-    async with httpx.AsyncClient(
-        transport=httpx.ASGITransport(app=main.app), base_url="http://test"
-    ) as client:
-        return await client.get(path)
-
-
-def test_health() -> None:
-    response = asyncio.run(request("/api/health"))
+@pytest.mark.anyio
+async def test_health(asgi_client: httpx.AsyncClient) -> None:
+    response = await asgi_client.get("/api/health")
     assert response.status_code == 200
     assert response.json() == {"status": "ok", "service": "backend"}
 
 
-def test_readiness_unavailable(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.anyio
+async def test_readiness_unavailable(
+    asgi_client: httpx.AsyncClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
     class UnavailableEngine:
         def connect(self) -> None:
             raise SQLAlchemyError("test database unavailable")
 
     monkeypatch.setattr(main, "engine", UnavailableEngine())
-    response = asyncio.run(request("/api/ready"))
+    response = await asgi_client.get("/api/ready")
     assert response.status_code == 503
     assert response.json() == {"detail": "Database unavailable"}
 
@@ -46,8 +41,9 @@ def test_database_url_preserves_special_characters() -> None:
     assert url.database == "test_db"
 
 
-def test_openapi_routes() -> None:
-    response = asyncio.run(request("/api/openapi.json"))
+@pytest.mark.anyio
+async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
+    response = await asgi_client.get("/api/openapi.json")
     assert response.status_code == 200
     assert set(response.json()["paths"]) == {
         "/api/health",
@@ -123,8 +119,9 @@ def test_openapi_routes() -> None:
     }
 
 
-def test_request_ids_are_unique() -> None:
-    first = asyncio.run(request("/api/health"))
-    second = asyncio.run(request("/api/health"))
+@pytest.mark.anyio
+async def test_request_ids_are_unique(asgi_client: httpx.AsyncClient) -> None:
+    first = await asgi_client.get("/api/health")
+    second = await asgi_client.get("/api/health")
     assert len(first.headers["X-Request-ID"]) == 32
     assert first.headers["X-Request-ID"] != second.headers["X-Request-ID"]
