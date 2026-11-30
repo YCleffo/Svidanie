@@ -14,7 +14,12 @@ from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
 from app.identity.router import CreatorView
-from app.invitations.contracts import InvitationCreate, InvitationUpdate, RecipientReply
+from app.invitations.contracts import (
+    InvitationCreate,
+    InvitationUpdate,
+    MeetingLocation,
+    RecipientReply,
+)
 from app.invitations.models import Invitation
 from app.invitations.router import create, listing, public_media, recipient, reply, update
 from app.media.router import upload
@@ -63,7 +68,7 @@ async def main():
     custom = {
         "titles": {"opening": "Welcome", "message": "Personal headline", "decision": "Meet?"},
         "buttons": {"open": "Start", "decline": "Not today"},
-        "options": {"food": ["Pizza", "Sushi"]},
+        "options": {"food": ["Pizza", "Sushi"], "place": ["Park"]},
         "photos": {"opening": str(photo.id)},
     }
     content = {
@@ -129,13 +134,35 @@ async def main():
     assert await outcome(public_media(token, request, other_photo.id)) == 404
     assert (
         await outcome(
-            reply(token, RecipientReply(decision="accepted", answers={"food": "Tampered"}), request)
+            reply(
+                token,
+                RecipientReply(
+                    decision="accepted",
+                    answers={
+                        "date": "2030-12-01",
+                        "time": "18:30",
+                        "place": "Park",
+                        "food": "Tampered",
+                    },
+                ),
+                request,
+            )
         )
         == 422
     )
-    await reply(token, RecipientReply(decision="accepted", answers={"food": "Sushi"}), request)
+    position = MeetingLocation(
+        latitude=55.75, longitude=37.61, address="Example address", source="geoapify"
+    )
+    answer = RecipientReply(
+        decision="accepted",
+        answers={"date": "2030-12-01", "time": "18:30", "food": "Sushi", "place": "Our place"},
+        location=position,
+    )
+    await reply(token, answer, request)
+    await reply(token, answer, request)
+    assert await outcome(reply(token, answer.model_copy(update={"location": None}), request)) == 409
     row = await read()
-    assert row.response and row.response.answers["food"] == "Sushi"
+    assert row.response == answer
     tariff = next(item for item in prices.addons if item.product == "edit")
     purchase = await checkout(
         Checkout(
@@ -163,7 +190,7 @@ async def main():
     )
     saved = await update(row.id, revised, owner)
     assert saved.edit_credits == 0 and saved.token == token
-    assert saved.response and saved.response.answers["food"] == "Sushi"
+    assert saved.response == answer
     assert saved.content.scenario.photos == {"decision": photo.id}
     async with sessions() as db, db.begin():
         invitation = await db.scalar(

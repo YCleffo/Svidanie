@@ -14,11 +14,15 @@ const busy = ref(false)
 const message = ref('')
 const error = ref('')
 const origin = ref('')
+const botUsername = ref('')
+const telegramReferral = computed(() => botUsername.value && state.value?.partner?.code ? 'https://t.me/' + botUsername.value + '?startapp=ref_' + state.value.partner.code : '')
 async function load() { state.value = await $fetch('/api/community/me') }
 onMounted(async () => {
   origin.value = location.origin
   try {
     await load()
+    const info = await $fetch<{ telegram_bot_username?: string | null }>('/api/identity/status').catch(() => null)
+    botUsername.value = info?.telegram_bot_username ?? ''
     if (state.value?.review) {
       alias.value = state.value.review.alias; body.value = state.value.review.body; rating.value = state.value.review.rating
     }
@@ -57,7 +61,7 @@ const referralUrl = computed(() => state.value?.partner?.code ? origin.value + '
       <h3>Партнёрская программа</h3><p class="demo-note">Данные заявки и привязка приглашения описаны в <NuxtLink to="/privacy" class="back-link">политике конфиденциальности</NuxtLink>.</p>
       <template v-if="state.partner">
         <p>Статус заявки: {{ communityStatus[state.partner.status] }}</p>
-        <template v-if="referralUrl"><label class="field">Партнёрская ссылка<input class="ui-input" :value="referralUrl" readonly></label><p>Привлечено аккаунтов: {{ state.referred }} · С подтверждённой покупкой: {{ state.conversions }}</p></template>
+        <template v-if="referralUrl"><label class="field">Партнёрская ссылка<input class="ui-input" :value="referralUrl" readonly></label><label v-if="telegramReferral" class="field">Ссылка Telegram<input class="ui-input" :value="telegramReferral" readonly></label><p>Привлечено аккаунтов: {{ state.referred }} · С подтверждённой покупкой: {{ state.conversions }}</p></template>
       </template>
       <form v-else class="editor-content" @submit.prevent="perform(() => $fetch('/api/community/partner', { method: 'POST', body: { description } }), 'Заявка отправлена.')">
         <label class="field">Расскажите, как хотите рекомендовать сервис<textarea v-model.trim="description" class="ui-input" required minlength="10" maxlength="400" /></label>

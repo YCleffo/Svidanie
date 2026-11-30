@@ -11,7 +11,11 @@ test('recipient can accept, choose preferences, restart and decline', async ({ p
   await preview.getByRole('button', { name: 'Открыть' }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
-  await preview.getByLabel('Дата', { exact: true }).fill('2026-12-01')
+  const futureDate = await page.evaluate(() => {
+    const d = new Date(); d.setDate(d.getDate() + 2)
+    return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, '0'), String(d.getDate()).padStart(2, '0')].join('-')
+  })
+  await preview.getByLabel('Дата', { exact: true }).fill(futureDate)
   await preview.getByLabel('Время', { exact: true }).fill('18:30')
   await preview.getByLabel('Место').fill('Парк')
   await preview.getByLabel('Еда и напитки').fill('Пицца')

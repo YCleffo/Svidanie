@@ -1,28 +1,72 @@
+# ruff: noqa: RUF001 -- Russian product copy.
 import os
 import re
 
 from aiogram import Router
-from aiogram.filters import CommandObject, CommandStart
+from aiogram.filters import Command, CommandObject, CommandStart
 from aiogram.types import (
     CallbackQuery,
     InlineKeyboardButton,
     InlineKeyboardMarkup,
     Message,
-    WebAppInfo,
 )
 
+from app.auth.router import sessions
+from app.branding.models import Branding
 from app.identity.security import TelegramIdentity
 from app.identity.service import approve, cancel
+from bot.menu import WELCOME, app_button, app_url, menu_keyboard
 
 router = Router()
 
 
+def available(message: Message) -> bool:
+    return (
+        message.chat.type == "private"
+        and os.getenv("TELEGRAM_AUTH_ENABLED", "false").lower() == "true"
+    )
+
+
+def base_url() -> str:
+    return os.getenv("TELEGRAM_WEBAPP_URL", "")
+
+
+async def show_menu(message: Message) -> None:
+    keyboard = menu_keyboard(base_url())
+    await message.answer(
+        WELCOME if keyboard else "Приложение пока не настроено.",
+        reply_markup=keyboard,
+    )
+
+
+async def show_support(message: Message) -> None:
+    async with sessions() as db:
+        branding = await db.get(Branding, 1)
+        contact = branding.support_telegram if branding else None
+        email = branding.contact_email if branding else None
+    if contact and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", contact):
+        await message.answer(
+            "Напишите в поддержку. Для вопросов об оплате укажите номер заказа, "
+            "но не отправляйте пароли или платёжные данные.",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [
+                        InlineKeyboardButton(
+                            text="Связаться с поддержкой", url=f"https://t.me/{contact}"
+                        )
+                    ]
+                ]
+            ),
+        )
+    elif email:
+        await message.answer(f"Поддержка: {email}. Для вопросов об оплате укажите номер заказа.")
+    else:
+        await message.answer("Контакты поддержки пока не настроены.")
+
+
 @router.message(CommandStart())
 async def start(message: Message, command: CommandObject) -> None:
-    if (
-        message.chat.type != "private"
-        or os.getenv("TELEGRAM_AUTH_ENABLED", "false").lower() != "true"
-    ):
+    if not available(message):
         return
     code = command.args or ""
     if re.fullmatch(r"login_[A-Za-z0-9_-]{43}", code):
@@ -36,34 +80,67 @@ async def start(message: Message, command: CommandObject) -> None:
             ),
         )
         return
-    url = os.getenv("TELEGRAM_WEBAPP_URL", "")
-    if url.startswith("https://"):
+    if re.fullmatch(r"ref_[a-f0-9]{24}", code):
+        url = app_url(base_url(), "/account", "ref=" + code[4:])
+        if url:
+            await message.answer(
+                "Откройте приглашение партнёра.",
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[[app_button("Принять приглашение", url)]],
+                ),
+            )
+            return
+    await show_menu(message)
+
+
+@router.message(Command("menu", "help"))
+async def menu(message: Message) -> None:
+    if available(message):
+        await show_menu(message)
+
+
+@router.message(Command("create", "cards", "referral"))
+async def section(message: Message, command: CommandObject) -> None:
+    if not available(message):
+        return
+    path, title = {
+        "create": ("/constructor", "Создать открытку"),
+        "cards": ("/account", "Мои открытки"),
+        "referral": ("/partners", "Партнёрская программа"),
+    }[command.command.lower()]
+    url = app_url(base_url(), path)
+    if url:
         await message.answer(
-            "Откройте личный кабинет.",
+            title,
             reply_markup=InlineKeyboardMarkup(
-                inline_keyboard=[
-                    [InlineKeyboardButton(text="Открыть приложение", web_app=WebAppInfo(url=url))]
-                ]
+                inline_keyboard=[[app_button(title, url)]],
             ),
         )
     else:
-        await message.answer("Приложение пока не настроено.")
+        await show_menu(message)
+
+
+@router.message(Command("support", "paysupport"))
+async def support(message: Message) -> None:
+    if available(message):
+        await show_support(message)
 
 
 @router.callback_query()
 async def confirm(query: CallbackQuery) -> None:
     code = query.data or ""
-    if not re.fullmatch(r"(login|cancel)_[A-Za-z0-9_-]{43}", code):
-        await query.answer()
-        return
     if (
-        query.message is None
-        or query.message.chat.type != "private"
+        not isinstance(query.message, Message)
+        or not available(query.message)
         or query.message.chat.id != query.from_user.id
     ):
         await query.answer("Недоступно.", show_alert=True)
         return
-    if os.getenv("TELEGRAM_AUTH_ENABLED", "false").lower() != "true":
+    if code == "menu_support":
+        await query.answer()
+        await show_support(query.message)
+        return
+    if not re.fullmatch(r"(login|cancel)_[A-Za-z0-9_-]{43}", code):
         await query.answer()
         return
     if code.startswith("cancel_"):

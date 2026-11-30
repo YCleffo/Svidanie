@@ -46,6 +46,10 @@ watch(audience, applyAudience)
 watch(() => draft.category, applyAudience)
 const hydrated = ref(false)
 onMounted(() => { hydrated.value = true })
+const constructorGrid = useTemplateRef<HTMLElement>('constructorGrid')
+const editorPanel = useTemplateRef<HTMLElement>('editorPanel')
+const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
+useStableStickyPreview(constructorGrid, editorPanel, previewPanel)
 const previewMode = ref<'scenario' | 'card'>('scenario')
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
@@ -62,6 +66,7 @@ const custom = ref(emptyCustomization())
 const previewMedia = computed(() => media.value ? { ...media.value, id: 'local-preview' } : null)
 const customDraft = computed(() => ({ ...draft, title: custom.value.titles.message?.trim() || draft.title }))
 const customSettings = computed(() => ({ ...scenario.value, scenario: custom.value }))
+const telegram = useTelegram()
 const authenticated = ref(false)
 const assets = ref<InvitationMedia[]>([])
 const assetIds = ref<string[]>([])
@@ -96,6 +101,7 @@ watch(opening, value => { custom.value.opening = { ...value } }, { deep: true, i
 
 onMounted(async () => {
   try {
+    if (telegram.active.value && telegram.status.value !== 'authenticated') return
     await $fetch('/api/identity/me')
     authenticated.value = true
     assets.value = await $fetch<InvitationMedia[]>('/api/media')
@@ -153,8 +159,8 @@ function previous() { if (step.value > 0) step.value-- }
         <span><Check v-if="step > index" :size="14" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>{{ label }}
       </li>
     </ol>
-    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid">
-      <section id="constructor-editor" class="editor-panel" aria-label="Настройки открытки">
+    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else ref="constructorGrid" class="constructor-grid">
+      <section id="constructor-editor" ref="editorPanel" class="editor-panel" aria-label="Настройки открытки">
         <div v-if="step === 0" class="editor-content">
           <RecipientSwitch v-model="audience" />
           <h2>Выберите повод</h2>
@@ -199,7 +205,7 @@ function previous() { if (step.value > 0) step.value-- }
           <BaseButton :disabled="!!openingIssue" @click="showRecipient">Посмотреть глазами получателя</BaseButton>
           <p class="demo-note publication-price" aria-live="polite">
             Создание и предпросмотр бесплатны.
-            <template v-if="payment"> Публикация — {{ rubles(payment.tariff.amount_minor) }}, ссылка на {{ payment.validity_days }} дней.</template>
+            <template v-if="telegram.active.value && payment?.mode !== 'mock'"> Оплата Telegram Stars пока недоступна.</template><template v-else-if="payment"> Публикация — {{ rubles(payment.tariff.amount_minor) }}, ссылка на {{ payment.validity_days }} дней.</template>
             <template v-else-if="paymentStatus === 'pending'"> Уточняем стоимость публикации…</template>
             <template v-else> Актуальная стоимость будет показана перед оплатой.</template>
           </p>
@@ -218,11 +224,11 @@ function previous() { if (step.value > 0) step.value-- }
           <BaseButton v-else @click="step = 0">К оформлению</BaseButton>
         </div>
       </section>
-      <aside id="recipient-preview" class="preview-panel live-preview-panel" aria-label="Предпросмотр">
+      <aside id="recipient-preview" ref="previewPanel" class="preview-panel live-preview-panel" :data-theme="draft.theme" aria-label="Предпросмотр">
         <div class="live-preview-heading"><p class="eyebrow">Живой предпросмотр</p><MotionToggle /></div>
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
-        <RecipientExperience v-if="previewMode === 'scenario'" ref="experience" :draft="customDraft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? previewMedia : null" :attachments="branding.mediaEnabled ? previews : []" embedded />
-        <template v-else>
+        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="customDraft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? previewMedia : null" :attachments="branding.mediaEnabled ? previews : []" embedded />
+        <template v-if="previewMode === 'card'">
           <InvitationCard :draft="customDraft" />
           <LocalMediaPreview v-if="branding.mediaEnabled && media" :media="media" />
           <LocalMediaPreview v-for="item in branding.mediaEnabled ? previews : []" :key="item.url" :media="item" />

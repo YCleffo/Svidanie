@@ -1,3 +1,4 @@
+import { fillMeetingTime } from './meeting-time'
 import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -75,6 +76,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
     await expect(receiver.getByText('Обновлённое послание')).toBeVisible()
     await receiver.getByRole('button', { name: 'Продолжить' }).click()
     await receiver.getByRole('button', { name: 'Да, с удовольствием' }).click()
+    await fillMeetingTime(receiver.locator('.recipient-experience'))
     await receiver.getByLabel('Место').fill('Парк')
     await receiver.getByRole('button', { name: 'Готово' }).click()
     await expect(receiver.getByText('Ответ сохранён.')).toBeVisible()

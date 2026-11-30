@@ -12,7 +12,9 @@ class TelegramIdentity(BaseModel):
     username: str | None = Field(default=None, max_length=64)
 
 
-def validate_init_data(raw: str, token: str, now: int) -> tuple[TelegramIdentity, str]:
+def validate_init_data(
+    raw: str, token: str, now: int, *, max_age: int = 300
+) -> tuple[TelegramIdentity, str]:
     pairs = parse_qsl(raw, keep_blank_values=True, strict_parsing=True, max_num_fields=32)
     values = dict(pairs)
     if len(values) != len(pairs):
@@ -24,6 +26,6 @@ def validate_init_data(raw: str, token: str, now: int) -> tuple[TelegramIdentity
     if not hmac.compare_digest(supplied.encode(), expected.encode()):
         raise ValueError("Invalid signature")
     issued = int(values["auth_date"])
-    if issued < now - 300 or issued > now + 30:
+    if issued < now - max_age or issued > now + 30:
         raise ValueError("Expired data")
     return TelegramIdentity.model_validate_json(values["user"]), expected

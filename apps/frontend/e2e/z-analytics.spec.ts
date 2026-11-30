@@ -33,7 +33,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect((await creator.request.post('/api/payments/orders/' + order.id + '/mock', { headers, data: { outcome: 'succeeded' } })).status()).toBe(200)
     const published = ((await (await creator.request.get('/api/invitations')).json()) as Invitation[]).find(row => row.id === draft.id)!
     const path = '/api/public/invitations/' + published.token
-    expect((await request.post(path + '/reply', { headers, data: { decision: 'accepted', answers: { place: 'Park' } } })).status()).toBe(204)
+    expect((await request.post(path + '/reply', { headers, data: { decision: 'accepted', answers: { date: '2030-12-01', time: '18:30', place: 'Park' } } })).status()).toBe(204)
     const after = await analytics()
     expect(after.live_minor).toBe(before.live_minor)
     expect(after.test_minor - before.test_minor).toBe(order.amount_minor)

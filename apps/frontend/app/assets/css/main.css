@@ -298,8 +298,8 @@ textarea.ui-input { resize: vertical; }
 [data-theme="peach"] { --card-bg: #fbe4d8; --card-ink: #813f30; --paper: #fff7ef; }
 .invitation-card[data-theme="midnight"] { background: var(--card-bg); }
 [data-theme="midnight"] .envelope-paper, [data-theme="midnight"] .preview-pill { color: #49416a; }
-.recipient-experience[data-theme="midnight"] { background: var(--surface); --recipient-progress-ink: #49416a; }
-.recipient-progress-track > span[data-complete="true"] { background: var(--recipient-progress-ink, var(--card-ink, var(--brand-primary))); }
+
+.recipient-progress-track > span[data-complete="true"] { background: var(--brand-primary); }
 .card-ornaments { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
 .card-ornaments > span { position: absolute; width: 12px; height: 12px; border: 1px solid currentColor; border-radius: 2px; opacity: .16; transform: rotate(35deg); }
 .card-ornaments > span:nth-child(1) { top: 12%; left: 12%; }
@@ -482,4 +482,51 @@ select.ui-input { appearance:none; padding-inline-end:40px; background-image:url
   :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option) {
     transition: border-color .26s ease, box-shadow .26s ease, background-color .26s ease, color .26s ease;
   }
+}
+/* Telegram WebView content area; ordinary browser layout is unchanged. */
+html[data-telegram="true"] body {
+  padding: var(--loventra-tg-top, 0px) var(--loventra-tg-right, 0px) var(--loventra-tg-bottom, 0px) var(--loventra-tg-left, 0px);
+  min-height: var(--loventra-tg-height, 100dvh);
+}
+html[data-telegram="true"] #__nuxt > .min-h-dvh {
+  min-height: max(0px, calc(var(--loventra-tg-height, 100dvh) - var(--loventra-tg-top, 0px) - var(--loventra-tg-bottom, 0px)));
+}
+@supports (appearance: base-select) and (position-area: block-end span-inline-end) {
+  select.ui-input::picker(select) {
+    position-area: block-end span-inline-end;
+    position-try-fallbacks: none;
+  }
+}
+/* The constructor owns the scroll. Inline controls expand in normal flow. */
+html:has(.constructor-grid) { overflow-anchor: none; }
+@media (min-width: 760px) {
+  .constructor-grid { min-height: var(--sticky-preview-min-height, 0px); }
+}
+/* A card's theme owns its interactive palette, independently of the editor's
+   occasion/audience palette. Midnight uses a dark violet accent on white UI. */
+:is(.live-preview-panel, .recipient-experience)[data-theme] {
+  --theme-ui-accent: var(--card-ink);
+  --theme-ui-soft: var(--card-bg);
+  --brand-primary: var(--theme-ui-accent);
+  --brand-ink: var(--theme-ui-accent);
+  --brand-foreground: #fff;
+  --occasion-accent: var(--theme-ui-accent);
+  --occasion-hover: color-mix(in srgb, var(--theme-ui-accent), black 10%);
+  --occasion-soft: var(--theme-ui-soft);
+  --occasion-ink: var(--theme-ui-accent);
+  --line: var(--theme-ui-soft);
+  --muted: var(--theme-ui-accent);
+  --page: color-mix(in srgb, var(--theme-ui-soft) 25%, white);
+}
+:is(.live-preview-panel, .recipient-experience)[data-theme="midnight"] {
+  --theme-ui-accent: #49416a;
+  --theme-ui-soft: #e6e4ef;
+}
+.recipient-experience .ui-input { background-color: var(--page); }
+.recipient-experience .ui-button--secondary {
+  color: var(--brand-primary);
+  border-color: var(--line);
+}
+.recipient-experience .ui-button--secondary:hover:not(:disabled) {
+  background-color: var(--occasion-soft);
 }

@@ -9,7 +9,9 @@ from aiogram import Bot, Dispatcher
 
 from app.config import Settings, settings
 from bot.handlers import router
+from bot.menu import configure_menu
 from bot.notifications import notification_loop
+from bot.outbox import outbox_loop
 
 logger = logging.getLogger(__name__)
 
@@ -64,15 +66,18 @@ async def main() -> None:
         except Exception:
             raise RuntimeError("Telegram bot identity check unavailable") from None
         verify_bot_username(settings.telegram_bot_username, identity.username)
+        await configure_menu(bot, os.getenv("TELEGRAM_WEBAPP_URL", ""))
         dispatcher = Dispatcher()
         dispatcher.include_router(router)
-        task = asyncio.create_task(notification_loop(bot))
+        tasks = [asyncio.create_task(notification_loop(bot)), asyncio.create_task(outbox_loop(bot))]
         try:
             await run_polling(dispatcher, bot)
         finally:
-            task.cancel()
-            with suppress(asyncio.CancelledError):
-                await task
+            for task in tasks:
+                task.cancel()
+            for task in tasks:
+                with suppress(asyncio.CancelledError):
+                    await task
 
 
 if __name__ == "__main__":

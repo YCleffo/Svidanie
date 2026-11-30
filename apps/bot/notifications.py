@@ -34,7 +34,7 @@ async def notification_loop(bot: Bot) -> None:
                     row.notify_attempts += 1
                     retry_at = datetime.now(UTC) + timedelta(minutes=2**row.notify_attempts)
                     row.notify_after = retry_at
-                    if creator:
+                    if creator and creator.telegram_notifications:
                         try:
                             await asyncio.wait_for(
                                 bot.send_message(

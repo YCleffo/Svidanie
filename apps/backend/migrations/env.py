@@ -11,6 +11,7 @@ from app.config import settings
 from app.db import Base, engine
 from app.engagement import Partner, Referral, Review
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
+from app.identity.telegram_notifications import TelegramNotification
 from app.invitations.models import Invitation
 from app.media.models import MediaAsset
 from app.payments.models import PaymentOrder, Tariff
@@ -25,6 +26,7 @@ assert (
     and Branding.__table__ is not None
     and Creator.__table__ is not None
     and CreatorSession.__table__ is not None
+    and TelegramNotification.__table__ is not None
     and InitReplay.__table__ is not None
     and LoginChallenge.__table__ is not None
     and MediaAsset.__table__ is not None

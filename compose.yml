@@ -76,6 +76,8 @@ services:
       PORT: "3000"
       NUXT_PUBLIC_SITE_ORIGIN: ${SITE_ORIGIN:-}
       NUXT_PUBLIC_INDEX_PUBLIC: ${SITE_INDEX_PUBLIC:-false}
+      NUXT_PUBLIC_GEOAPIFY_KEY: ${GEOAPIFY_PUBLIC_KEY:-}
+      NUXT_PHOTON_REVERSE_URL: ${PHOTON_REVERSE_URL:-}
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/healthz').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 10s

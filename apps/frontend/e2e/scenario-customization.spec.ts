@@ -1,3 +1,4 @@
+import { fillMeetingTime } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 test('custom scenario preview uses titles, buttons and optional food choices', async ({ page }) => {
@@ -30,6 +31,8 @@ test('custom scenario preview uses titles, buttons and optional food choices', a
   await expect(experience.getByRole('heading', { name: 'Встретимся вечером?' })).toBeVisible()
   await expect(experience.getByRole('button', { name: 'В другой раз' })).toBeVisible()
   await experience.getByRole('button', { name: 'Согласна' }).click()
+  await fillMeetingTime(experience)
+  await experience.getByLabel('Место', { exact: true }).fill('Парк')
   await experience.getByLabel('Еда и напитки').selectOption('Суши')
   await experience.getByRole('button', { name: 'Готово' }).click()
   await expect(experience.getByText('Суши', { exact: true })).toBeVisible()

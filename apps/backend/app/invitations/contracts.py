@@ -95,8 +95,13 @@ class InvitationContent(InvitationPersonalization):
     def accepts(self, reply: "RecipientReply") -> bool:
         if (self.mode == "greeting") != (reply.decision == "finished"):
             return False
+        if reply.decision == "accepted" and (
+            not {"date", "time"}.issubset(reply.answers)
+            or (not reply.answers.get("place", "").strip() and reply.location is None)
+        ):
+            return False
         for field, choices in self.scenario.options.items():
-            if field in reply.answers and reply.answers[field] not in choices:
+            if field != "place" and field in reply.answers and reply.answers[field] not in choices:
                 return False
         return True
 
@@ -134,7 +139,15 @@ class InvitationUpdate(AttachmentSettings):
     content: InvitationPersonalization
 
 
+class MeetingLocation(Contract):
+    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    address: Annotated[str, Field(max_length=300)] = ""
+    source: Literal["manual", "geoapify"] = "manual"
+
+
 class RecipientReply(Contract):
+    location: MeetingLocation | None = None
     decision: Decision
     answers: dict[Choice, Annotated[str, Field(min_length=1, max_length=120)]] = Field(
         default_factory=lambda: dict[Choice, str](), max_length=5
@@ -142,7 +155,7 @@ class RecipientReply(Contract):
 
     @model_validator(mode="after")
     def valid_answers(self) -> "RecipientReply":
-        if self.decision != "accepted" and self.answers:
+        if self.decision != "accepted" and (self.answers or self.location is not None):
             raise ValueError("Unexpected answers")
         if "date" in self.answers:
             date.fromisoformat(self.answers["date"])

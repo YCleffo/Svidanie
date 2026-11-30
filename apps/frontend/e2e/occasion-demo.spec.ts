@@ -1,0 +1,30 @@
+import { expect, test } from '@playwright/test'
+
+for (const width of [390, 1280]) {
+  test('silent demo plays only in view and can be paused at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.goto('/')
+    const frame = page.locator('.demo-frame')
+    const video = frame.locator('video')
+    await expect(video).toHaveJSProperty('controls', false)
+    await expect(video).toHaveJSProperty('muted', true)
+    await expect(video).toHaveJSProperty('loop', true)
+    await expect(video).toHaveJSProperty('paused', true)
+    await frame.scrollIntoViewIfNeeded()
+    await expect(video).toHaveJSProperty('paused', false)
+    await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+    await frame.click()
+    await expect(video).toHaveJSProperty('paused', true)
+    await frame.click()
+    await expect(video).toHaveJSProperty('paused', false)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(video).toHaveJSProperty('paused', true)
+    await frame.scrollIntoViewIfNeeded()
+    await expect(video).toHaveJSProperty('paused', false)
+    await page.emulateMedia({ reducedMotion: 'reduce' })
+    await expect(video).toHaveJSProperty('paused', true)
+    await frame.click()
+    await expect(video).toHaveJSProperty('paused', false)
+  })
+}

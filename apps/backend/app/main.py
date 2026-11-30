@@ -23,6 +23,7 @@ from app.identity.privacy import router as privacy_router
 from app.identity.retention import retention_loop
 from app.identity.router import router as identity_router
 from app.invitations.router import router as invitation_router
+from app.invitations.telegram_share import router as telegram_share_router
 from app.media.cleanup import cleanup_loop
 from app.media.router import router as media_router
 from app.payments.finance_router import router as finance_router
@@ -67,6 +68,7 @@ app.include_router(privacy_router)
 app.include_router(media_router)
 app.include_router(catalog_router)
 app.include_router(invitation_router)
+app.include_router(telegram_share_router)
 app.include_router(payments_router)
 app.include_router(finance_router)
 app.include_router(refund_router)

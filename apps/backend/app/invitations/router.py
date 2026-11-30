@@ -18,6 +18,7 @@ from app.catalog.models import Category, Template, TemplateVersion
 from app.config import settings
 from app.identity.models import Creator
 from app.identity.router import CreatorView, me
+from app.identity.telegram_notifications import enqueue
 from app.invitations.access import (
     configure_opening,
     opening_of,
@@ -305,6 +306,7 @@ async def opened(token: Token, request: Request) -> None:
         row = await public(db, token, request, True)
         if row.opened_at is None:
             row.opened_at = datetime.now(UTC)
+            await enqueue(db, row.creator_id, f"opened:{row.id}", "opened", invitation_id=row.id)
 
 
 @router.post(
@@ -314,15 +316,21 @@ async def reply(token: Token, payload: RecipientReply, request: Request) -> None
     async with sessions() as db, db.begin():
         row = await public(db, token, request, True)
         if row.responded_at is not None:
-            if row.response == payload.model_dump(mode="json"):
+            if row.response and RecipientReply.model_validate(row.response) == payload:
                 return
             raise HTTPException(409, "Already answered")
         content = InvitationContent.model_validate(row.content)
         if not content.accepts(payload):
             raise HTTPException(422, "Invalid response")
         now = datetime.now(UTC)
-        row.opened_at = row.opened_at or now
-        row.response, row.responded_at, row.notify_after = payload.model_dump(mode="json"), now, now
+        if row.opened_at is None:
+            row.opened_at = now
+            await enqueue(db, row.creator_id, f"opened:{row.id}", "opened", invitation_id=row.id)
+        row.response, row.responded_at, row.notify_after = (
+            payload.model_dump(mode="json", exclude_none=True),
+            now,
+            now,
+        )
 
 
 @router.get("/public/invitations/{token}/media/{asset_id}")

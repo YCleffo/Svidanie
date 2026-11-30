@@ -1,6 +1,6 @@
 import re
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
@@ -25,6 +25,7 @@ class CreatorView(BaseModel):
     id: UUID
     display_name: str
     username: str | None
+    miniapp: bool = Field(default=False, exclude=True)
 
 
 class InitData(BaseModel):
@@ -71,7 +72,9 @@ def read_cookie(request: Request, name: str) -> str | None:
     return value if value and len(value) <= 128 else None
 
 
-async def issue(db: AsyncSession, creator_id: UUID, request: Request) -> str:
+async def issue(
+    db: AsyncSession, creator_id: UUID, request: Request, *, miniapp: bool = False
+) -> str:
     now = datetime.now(UTC)
     # Avoid global expiry locks while issuing a session; retention handles cleanup.
     previous = read_cookie(request, COOKIE)
@@ -84,6 +87,7 @@ async def issue(db: AsyncSession, creator_id: UUID, request: Request) -> str:
         CreatorSession(
             token_hash=token_digest(token),
             creator_id=creator_id,
+            miniapp=miniapp,
             expires_at=now + timedelta(days=7),
         )
     )
@@ -91,21 +95,53 @@ async def issue(db: AsyncSession, creator_id: UUID, request: Request) -> str:
 
 
 @router.get("/status")
-async def status() -> dict[str, bool]:
-    return {"telegram_enabled": enabled()}
+async def status() -> dict[str, bool | str | None]:
+    return {
+        "telegram_enabled": enabled(),
+        "telegram_bot_username": settings.telegram_bot_username if enabled() else None,
+    }
 
 
 @router.post("/miniapp", status_code=204, dependencies=[Depends(same_origin)])
 async def miniapp(payload: InitData, request: Request, response: Response) -> None:
     require_enabled()
     now = datetime.now(UTC)
+    fresh = True
     try:
         identity, digest = validate_init_data(
             payload.init_data, settings.telegram_bot_token, int(now.timestamp())
         )
-    except (ValueError, KeyError) as exc:
-        raise HTTPException(401, "Invalid Telegram data") from exc
+    except (ValueError, KeyError):
+        # Old signed launch data may only confirm an already valid session.
+        # It cannot issue, replace or extend a session.
+        fresh = False
+        try:
+            identity, digest = validate_init_data(
+                payload.init_data,
+                settings.telegram_bot_token,
+                int(now.timestamp()),
+                max_age=7 * 86400,
+            )
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(401, "Invalid Telegram data") from exc
     async with sessions() as db, db.begin():
+        current = read_cookie(request, COOKIE)
+        matching = None
+        if current:
+            matching = await db.scalar(
+                select(Creator.id)
+                .join(CreatorSession)
+                .where(
+                    Creator.telegram_id == identity.id,
+                    CreatorSession.token_hash == token_digest(current),
+                    CreatorSession.expires_at > now,
+                    CreatorSession.miniapp.is_(True),
+                )
+            )
+        if not fresh:
+            if matching is not None:
+                return
+            raise HTTPException(401, "Expired Telegram data")
         # The signed payload expires before its replay record; retention prunes it.
         result = await db.scalar(
             insert(InitReplay)
@@ -114,9 +150,11 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
             .returning(InitReplay.digest)
         )
         if result is None:
+            if matching is not None:
+                return
             raise HTTPException(409, "Telegram data already used")
         creator_id = await upsert_creator(db, identity)
-        token = await issue(db, creator_id, request)
+        token = await issue(db, creator_id, request, miniapp=True)
     cookie(response, COOKIE, token, 7 * 86400)
 
 
@@ -179,19 +217,55 @@ async def me(request: Request) -> CreatorView:
     if not token:
         raise HTTPException(401, "Authentication required")
     async with sessions() as db:
-        creator = await db.scalar(
-            select(Creator)
-            .join(CreatorSession)
-            .where(
-                CreatorSession.token_hash == token_digest(token),
-                CreatorSession.expires_at > datetime.now(UTC),
+        result = (
+            await db.execute(
+                select(Creator, CreatorSession.miniapp)
+                .join(CreatorSession)
+                .where(
+                    CreatorSession.token_hash == token_digest(token),
+                    CreatorSession.expires_at > datetime.now(UTC),
+                )
             )
-        )
-        if creator is None:
+        ).one_or_none()
+        if result is None:
             raise HTTPException(401, "Authentication required")
+        creator, miniapp = result
         return CreatorView(
-            id=creator.id, display_name=creator.display_name, username=creator.username
+            id=creator.id,
+            display_name=creator.display_name,
+            username=creator.username,
+            miniapp=miniapp,
         )
+
+
+class NotificationPreference(BaseModel):
+    model_config = {"extra": "forbid"}
+    enabled: bool
+
+
+@router.get("/notifications")
+async def notification_preference(
+    owner: Annotated[CreatorView, Depends(me)],
+) -> NotificationPreference:
+    async with sessions() as db:
+        value = await db.scalar(
+            select(Creator.telegram_notifications).where(Creator.id == owner.id)
+        )
+        if value is None:
+            raise HTTPException(401, "Authentication required")
+        return NotificationPreference(enabled=value)
+
+
+@router.put("/notifications", dependencies=[Depends(same_origin)])
+async def update_notification_preference(
+    payload: NotificationPreference, owner: Annotated[CreatorView, Depends(me)]
+) -> NotificationPreference:
+    async with sessions() as db, db.begin():
+        row = await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
+        if row is None:
+            raise HTTPException(401, "Authentication required")
+        row.telegram_notifications = payload.enabled
+    return payload
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(same_origin)])

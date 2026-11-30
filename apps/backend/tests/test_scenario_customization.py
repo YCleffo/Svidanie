@@ -10,7 +10,12 @@ def test_legacy_defaults_and_custom_choices() -> None:
     body = {"recipient": "", "message": "", "theme": "rose", "mode": "invitation"}
     legacy = InvitationContent.model_validate(body)
     assert legacy.scenario == ScenarioCustomization()
-    assert legacy.accepts(RecipientReply(decision="accepted", answers={"food": "Anything"}))
+    assert legacy.accepts(
+        RecipientReply(
+            decision="accepted",
+            answers={"date": "2030-12-01", "time": "18:30", "place": "Park", "food": "Anything"},
+        )
+    )
     custom = InvitationContent.model_validate(
         {
             **body,
@@ -21,12 +26,24 @@ def test_legacy_defaults_and_custom_choices() -> None:
             },
         }
     )
-    assert custom.accepts(RecipientReply(decision="accepted", answers={"food": "Pizza"}))
-    assert not custom.accepts(RecipientReply(decision="accepted", answers={"food": "Other"}))
-    assert custom.accepts(RecipientReply(decision="accepted"))
+    assert custom.accepts(
+        RecipientReply(
+            decision="accepted",
+            answers={"date": "2030-12-01", "time": "18:30", "place": "Park", "food": "Pizza"},
+        )
+    )
+    assert not custom.accepts(
+        RecipientReply(
+            decision="accepted",
+            answers={"date": "2030-12-01", "time": "18:30", "place": "Park", "food": "Other"},
+        )
+    )
+    assert not custom.accepts(RecipientReply(decision="accepted"))
     assert custom.accepts(RecipientReply(decision="declined"))
     assert custom.accepts(
-        RecipientReply(decision="accepted", answers={"date": "2027-01-01", "place": "Park"})
+        RecipientReply(
+            decision="accepted", answers={"date": "2027-01-01", "time": "18:30", "place": "Park"}
+        )
     )
 
 

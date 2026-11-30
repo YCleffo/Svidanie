@@ -8,7 +8,7 @@ defineProps<{ existingPin?: boolean }>()
 <template>
   <fieldset class="editor-content">
     <legend>Доступ к открытке</legend>
-    <BaseTemporalPicker v-model="opensAt" mode="datetime-local" label="Открыть не раньше (ваше местное время)" />
+    <BaseTemporalPicker v-model="opensAt" mode="datetime-local" preserve-existing label="Открыть не раньше (ваше местное время)" />
     <button v-if="opensAt" type="button" class="back-link" @click="opensAt = ''">Открывать сразу</button>
     <label v-if="existingPin" class="field"><span><input v-model="removePin" type="checkbox"> Удалить текущий PIN-код</span></label>
     <label v-if="!removePin" class="field">{{ existingPin ? 'Новый PIN-код (оставьте пустым, чтобы сохранить текущий)' : 'PIN-код (необязательно)' }}

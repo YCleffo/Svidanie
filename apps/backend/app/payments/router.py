@@ -13,6 +13,7 @@ from app.auth.router import current_account, same_origin, sessions
 from app.auth.security import new_token
 from app.config import settings
 from app.identity.router import CreatorView, me
+from app.identity.telegram_notifications import enqueue, schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
 from app.invitations.models import Invitation
 from app.payments.addons import PRODUCTS, addon_view, apply_addon, pending
@@ -108,6 +109,11 @@ async def apply(
             order.status, order.confirmation_url = "review", None
             return
         order.status, order.confirmation_url = "succeeded", None
+        if order.mode == "yookassa_live":
+            kind = "published" if order.product == "publication" else ("extended" if order.extension_days else "edit")
+            await enqueue(db, order.creator_id, f"payment:{order.id}", kind, invitation_id=invitation.id)
+            if invitation.expires_at and (order.product == "publication" or order.extension_days):
+                await schedule_expiry(db, order.creator_id, invitation.id, invitation.expires_at)
     elif data.status == "pending":
         order.status = "pending"
         if data.confirmation and data.confirmation.confirmation_url:
@@ -186,6 +192,8 @@ async def config() -> PaymentConfig:
 @router.post("/payments/checkout", dependencies=[Depends(same_origin)])
 async def checkout(payload: Checkout, owner: Owner) -> OrderView:
     selected = mode()
+    if owner.miniapp and selected != "mock":
+        raise HTTPException(403, "Telegram Stars checkout is not yet enabled")
     if selected == "disabled":
         raise HTTPException(503, "Payments unavailable")
     async with sessions() as db, db.begin():

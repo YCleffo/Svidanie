@@ -52,6 +52,7 @@ for (const width of [320, 1280]) {
     await expect(preview.getByLabel('Время', { exact: true })).toHaveAttribute('aria-invalid', 'true')
     await preview.getByLabel('Время', { exact: true }).fill('19:47')
     await expect(preview.getByLabel('Время', { exact: true })).toHaveAttribute('aria-invalid', 'false')
+    await preview.getByLabel('Место', { exact: true }).fill('Парк')
     await preview.getByRole('button', { name: 'Готово', exact: true }).click()
     await expect(preview.getByText(nextDay, { exact: true })).toBeVisible()
     await expect(preview.getByText('19:47', { exact: true })).toBeVisible()

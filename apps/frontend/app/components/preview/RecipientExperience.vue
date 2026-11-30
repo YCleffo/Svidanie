@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
+import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
+import LocationLinks from '~/components/ui/LocationLinks.vue'
 import { Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
 import DecorativeBackground from './DecorativeBackground.vue'
 import OccasionMascot from './OccasionMascot.vue'
@@ -7,7 +9,7 @@ import CelebrationBurst from './CelebrationBurst.vue'
 import MotionToggle from './MotionToggle.vue'
 import ScratchReveal from './ScratchReveal.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
-import type { RecipientReply } from '#shared/types/invitations'
+import type { MeetingLocation, RecipientReply } from '#shared/types/invitations'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
 import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
@@ -85,6 +87,7 @@ watch(step, async () => {
   }
 })
 const answers = ref<RecipientAnswer>({})
+const location = ref<MeetingLocation | null>(null)
 const customization = computed(() => props.settings.scenario)
 function title(fallback: string) { return customization.value?.titles[step.value]?.trim() || fallback }
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
@@ -101,6 +104,7 @@ async function go(event: FlowEvent) {
   if (busy.value) return
   const next = props.live && props.answered && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
   if (next === step.value) return
+  if (next === 'accepted' && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   if (!props.live) {
     focusNext = !!root.value?.contains(document.activeElement)
     stopOpeningTimers()
@@ -111,7 +115,7 @@ async function go(event: FlowEvent) {
   try {
     if (event === 'open') await props.openRequest?.()
     if (next === 'accepted' || next === 'declined' || next === 'finished') {
-      if (!props.answered) await props.replyRequest?.({ decision: next, answers: next === 'accepted' ? summary.value : {} })
+      if (!props.answered) await props.replyRequest?.({ decision: next, answers: next === 'accepted' ? summary.value : {}, ...(next === 'accepted' && location.value ? { location: location.value } : {}) })
     }
     step.value = next
   } catch { error.value = 'Не удалось сохранить действие. Повторите попытку.' }
@@ -122,6 +126,7 @@ function reset() {
   previewRun.value++
   step.value = 'opening'
   answers.value = {}
+  location.value = null
   previewAnswer.value = ''
   previewPinError.value = false
   startOpening()
@@ -158,7 +163,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
           <BaseButton type="submit" :disabled="!previewPin || previewAnswer.length !== opening.pin_digits">{{ button('open') }}</BaseButton>
         </form>
         <template v-else-if="opening?.mode === 'envelope'">
-          <div class="opening-envelope" :data-opening="envelopeMoving" aria-hidden="true"><div class="opening-envelope-paper"><Heart :size="30" /></div><div class="opening-envelope-front"/></div>
+          <div class="opening-envelope" :data-opening="envelopeMoving" aria-hidden="true"><div class="opening-envelope-paper"><Heart :size="30" /></div><svg class="opening-envelope-front" viewBox="0 0 140 78" aria-hidden="true"><path class="opening-envelope-face" d="M0 0 70 34 140 0V64A14 14 0 0 1 126 78H14A14 14 0 0 1 0 64Z"/><path class="opening-envelope-seam" d="M.7 1.1 70 34.8 139.3 1.1V64A13.3 13.3 0 0 1 126 77.3H14A13.3 13.3 0 0 1 .7 64Z"/></svg></div>
           <h2>{{ title('Для тебя кое-что есть') }}</h2><p>{{ opening.hint || 'Небольшое личное послание.' }}</p>
           <BaseButton :disabled="busy || envelopeMoving" @click="openEnvelope">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
         </template>
@@ -180,9 +185,10 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <BaseButton :disabled="busy" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
       </template>
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
-        <h2>{{ title('Как тебе будет удобно?') }}</h2><p>Все поля необязательны.</p>
+        <h2>{{ title('Как тебе будет удобно?') }}</h2>
         <template v-for="field in fields" :key="field.id">
-            <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" />
+            <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" required :related-date="field.type === 'time' ? answers.date : undefined" />
+            <BaseLocationPicker v-else-if="field.id === 'place'" v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :suggestions="options(field.id)" required />
             <label v-else class="field">
               <span class="field-label">{{ field.label }}</span>
               <select v-if="options(field.id).length" v-model="answers[field.id]" class="ui-input"><option value="">Не выбирать</option><option v-for="option in options(field.id)" :key="option" :value="option">{{ option }}</option></select>
@@ -197,6 +203,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <dl v-if="Object.keys(summary).length" class="recipient-summary">
           <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ summary[field.id] }}</dd></template></template>
         </dl>
+        <LocationLinks v-if="location || summary.place" :location="location" :place="summary.place" />
       </template>
       <template v-else-if="step === 'declined'"><h2>{{ title('Спасибо за ответ') }}</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
@@ -206,14 +213,18 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.recipient-experience:is([data-occasion=gift],[data-occasion=flower],[data-mood=winter]) .recipient-stage:is([data-step=opening],[data-step=finished]){margin-block-start:12px}
 .recipient-occasion-art{width:112px;height:118px;margin:4px auto 10px;pointer-events:none}
 .recipient-experience[data-occasion=gift] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=gift] .recipient-stage[data-step=finished]{background:#fff7ed;border-radius:30px;padding:28px 16px;color:#49364c}
 .recipient-experience[data-occasion=flower] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=flower] .recipient-stage[data-step=finished]{background:#eef5e9;border-radius:44px 44px 24px 24px;padding:28px 16px;color:#345842}
-.recipient-experience{--occasion-accent:var(--card-ink,#a7466d);--occasion-soft:var(--card-bg,#f3dfe8)}
-.recipient-experience[data-mood=winter] .recipient-stage[data-step=opening],.recipient-experience[data-mood=winter] .recipient-stage[data-step=finished]{background:#eaf3fc;color:#34597d;--occasion-accent:#3b719c;--occasion-soft:#dcecf9}
-.opening-envelope{position:relative;width:140px;height:112px;margin:12px auto 0;border-radius:14px;background:var(--card-bg,#f3dfe8)}
-.opening-envelope-paper{position:absolute;left:19px;right:19px;top:9px;height:82px;display:grid;place-items:center;border-radius:9px;background:white;color:var(--card-ink,#a7466d);transition:translate .36s ease}
-.opening-envelope-front{position:absolute;inset:34px 0 0;background:color-mix(in srgb,var(--card-ink,#a7466d) 28%,white);clip-path:polygon(0 0,50% 44%,100% 0,100% 100%,0 100%);border-radius:0 0 14px 14px}
+
+.recipient-experience[data-mood=winter] .recipient-stage[data-step=opening],.recipient-experience[data-mood=winter] .recipient-stage[data-step=finished]{background:#eaf3fc;color:#34597d}
+.opening-envelope{position:relative;isolation:isolate;width:140px;height:112px;margin:12px auto 0}
+.opening-envelope::before{content:"";position:absolute;inset:0 0 26px;z-index:0;border-radius:14px 14px 0 0;background:var(--card-bg,#f3dfe8)}
+.opening-envelope-paper{position:absolute;z-index:1;left:19px;right:19px;top:9px;height:82px;display:grid;place-items:center;border-radius:9px;background:white;color:var(--card-ink,#a7466d);transition:translate .36s ease}
+.opening-envelope-front{position:absolute;inset:34px 0 0;z-index:2;display:block;width:100%;height:78px;pointer-events:none}
+.opening-envelope-face{fill:color-mix(in srgb,var(--card-ink,#a7466d) 28%,white)}
+.opening-envelope-seam{fill:none;stroke:color-mix(in srgb,var(--brand-primary) 32%,transparent);stroke-width:1.2;stroke-linejoin:round}
 .opening-envelope[data-opening=true] .opening-envelope-paper{translate:0 -52px}
 .opening-countdown{font-size:2rem;font-variant-numeric:tabular-nums;font-weight:750}
 @media(prefers-reduced-motion:reduce){.opening-envelope-paper{transition:none}}

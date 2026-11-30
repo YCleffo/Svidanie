@@ -4,6 +4,24 @@ defineProps<{ label: string }>()
 const model = defineModel<string>({ required: true })
 const id = useId()
 const expanded = ref(false)
+const root = useTemplateRef<HTMLElement>('root')
+const trigger = useTemplateRef<HTMLButtonElement>('trigger')
+function close(restore = false) {
+  if (!expanded.value) return
+  expanded.value = false
+  if (restore) trigger.value?.focus({ preventScroll: true })
+}
+function outside(event: Event) {
+  if (expanded.value && root.value && !event.composedPath().includes(root.value)) close()
+}
+onMounted(() => {
+  document.addEventListener('pointerdown', outside)
+  document.addEventListener('focusin', outside)
+})
+onBeforeUnmount(() => {
+  document.removeEventListener('pointerdown', outside)
+  document.removeEventListener('focusin', outside)
+})
 const hex = ref(model.value.toUpperCase())
 const hue = ref(0)
 const saturation = ref(0)
@@ -66,12 +84,12 @@ function arrows(event: KeyboardEvent) {
 }
 </script>
 <template>
-  <div class="color-picker" role="group" :aria-label="label">
+  <div ref="root" class="color-picker" role="group" :aria-label="label" @keydown.esc.stop.prevent="close(true)">
     <p class="color-picker-label">{{ label }}</p>
     <div class="color-swatches">
       <button v-for="item in presets" :key="item.color" type="button" class="color-swatch" :aria-label="item.name" :aria-pressed="model.toUpperCase() === item.color" :style="{ '--swatch': item.color }" @click="choose(item.color)"><Check v-if="model.toUpperCase() === item.color" :size="17" :stroke-width="2.5" aria-hidden="true" /></button>
     </div>
-    <button type="button" class="color-custom" :aria-expanded="expanded" :aria-controls="id" @click="expanded = !expanded">
+    <button ref="trigger" type="button" class="color-custom" :aria-expanded="expanded" :aria-controls="id" @click="expanded = !expanded">
       <span class="color-current" :style="{ background: model }" aria-hidden="true"/><span>Свой цвет</span><span class="color-value">{{ model.toUpperCase() }}</span><ChevronDown :size="18" :class="{ 'color-open': expanded }" aria-hidden="true"/>
     </button>
     <div v-if="expanded" :id="id" class="color-panel">

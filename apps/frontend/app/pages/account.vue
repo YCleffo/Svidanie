@@ -8,8 +8,27 @@ import MediaLibrary from '~/components/preview/MediaLibrary.vue'
 import InvitationLibrary from '~/components/preview/InvitationLibrary.vue'
 
 interface Creator { id: string, display_name: string, username: string | null }
-interface TelegramWebApp { initData: string, ready: () => void }
+const telegram = useTelegram()
 const creator = ref<Creator | null>(null)
+const notifications = ref<boolean | null>(null)
+const notificationBusy = ref(false)
+async function loadNotifications() {
+  notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications').catch(() => null))?.enabled ?? null
+}
+async function toggleNotifications() {
+  if (notifications.value === null || notificationBusy.value) return
+  const target = !notifications.value
+  notificationBusy.value = true
+  try {
+    const sdk = (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
+    if (target && telegram.active.value && sdk?.isVersionAtLeast?.('6.9') && sdk.requestWriteAccess) {
+      const grant = await new Promise<boolean>(resolve => sdk.requestWriteAccess!(resolve))
+      if (!grant) return
+    }
+    notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications', { method: 'PUT', body: { enabled: target } })).enabled
+  } catch { error.value = 'Не удалось изменить настройки уведомлений.' }
+  finally { notificationBusy.value = false }
+}
 const { branding } = useBranding()
 const enabled = ref(false)
 const link = ref('')
@@ -35,7 +54,7 @@ let polling = false
 let disposed = false
 function stop() { if (timer) clearInterval(timer); timer = undefined }
 async function load() {
-  try { creator.value = await $fetch<Creator>('/api/identity/me') }
+  try { creator.value = await $fetch<Creator>('/api/identity/me'); await loadNotifications() }
   catch { creator.value = null }
 }
 async function poll() {
@@ -67,18 +86,11 @@ async function logout() {
 onMounted(async () => {
   try {
     enabled.value = (await $fetch<{ telegram_enabled: boolean }>('/api/identity/status')).telegram_enabled
-    await load()
-    if (enabled.value && !creator.value && window.location.hash.includes('tgWebAppData=')) {
-      const script = document.createElement('script')
-      script.src = 'https://telegram.org/js/telegram-web-app.js'
-      await new Promise<void>((resolve, reject) => { script.onload = () => resolve(); script.onerror = () => reject(new Error('Telegram SDK unavailable')); document.head.append(script) })
-      const webapp = (window as Window & { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
-      if (webapp?.initData) {
-        webapp.ready()
-        await $fetch('/api/identity/miniapp', { method: 'POST', body: { init_data: webapp.initData } })
-        await load()
-      }
+    if (telegram.active.value && telegram.status.value !== 'authenticated') {
+      error.value = 'Не удалось выполнить автоматический вход. Откройте приложение заново из Telegram.'
+      return
     }
+    await load()
   } catch { error.value = 'Не удалось выполнить автоматический вход.' }
   finally { busy.value = false }
 })
@@ -112,6 +124,11 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
     <InvitationLibrary v-if="creator" />
     <MediaLibrary v-if="creator && branding.mediaEnabled" />
     <CommunityAccount v-if="creator" />
+    <section v-if="creator" class="editor-panel editor-content">
+            <h2>Уведомления Telegram</h2>
+      <p>Сообщения об оплате, открытии открытки, ответе получателя и сроке действия.</p>
+      <BaseButton v-if="notifications !== null" variant="secondary" :disabled="notificationBusy" @click="toggleNotifications">{{ notifications ? 'Отключить уведомления' : 'Включить уведомления' }}</BaseButton>
+    </section>
     <section v-if="creator" class="editor-panel editor-content">
       <h2>Конфиденциальность</h2>
       <p>Удаление аккаунта закрывает все ссылки и удаляет личные послания, ответы, профиль и медиа. Финансовые записи без Telegram-профиля сохраняются для сверки.</p>

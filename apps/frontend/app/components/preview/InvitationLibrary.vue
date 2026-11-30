@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BaseButton from '~/components/ui/BaseButton.vue'
+import LocationLinks from '~/components/ui/LocationLinks.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import ShareQr from './ShareQr.vue'
@@ -17,8 +18,28 @@ import { paymentLabels, rubles, type PaymentConfig, type PaymentOrder, type Addo
 import ScenarioEditor from './ScenarioEditor.vue'
 import { choiceFields, emptyCustomization, normalizeCustomization, openingError } from '#shared/utils/recipient-flow'
 
+const telegram = useTelegram()
+const sharing = ref(false)
+async function shareTelegram(row: Invitation) {
+  if (!row.token || row.status !== 'published' || expired(row) || sharing.value) return
+  const webapp = (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
+  const fallback = 'https://t.me/share/url?' + new URLSearchParams({ url: origin.value + '/invite/' + row.token, text: 'Для тебя открытка!' })
+  sharing.value = true
+  try {
+    if (telegram.active.value && webapp?.isVersionAtLeast?.('8.0') && webapp.shareMessage) {
+      const prepared = await $fetch<{ id: string }>('/api/invitations/' + row.id + '/telegram-share', { method: 'POST' })
+      webapp.shareMessage(prepared.id)
+      return
+    }
+    if (telegram.active.value && webapp?.openTelegramLink) webapp.openTelegramLink(fallback)
+    else window.location.assign(fallback)
+  } catch {
+    error.value = 'Не удалось подготовить отправку. Скопируйте ссылку и отправьте её вручную.'
+  } finally { sharing.value = false }
+}
 const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
+const telegramPaymentBlocked = computed(() => telegram.active.value && paymentConfig.value?.mode !== 'mock')
 const orders = ref<PaymentOrder[]>([])
 const checkoutDialog = ref(false)
 const checkoutRow = ref<Invitation | null>(null)
@@ -83,15 +104,17 @@ async function save() {
   }, row.status === 'published' ? 'Правка сохранена.' : 'Черновик сохранён.')
 }
 function publish(row: Invitation) {
+  if (telegramPaymentBlocked.value) return
   checkoutAddon.value = null; checkoutRow.value = row; checkoutDialog.value = true
 }
 function buyAddon(row: Invitation, addon: AddonTariff) {
+  if (telegramPaymentBlocked.value) return
   checkoutRow.value = row; checkoutAddon.value = addon; checkoutDialog.value = true
 }
 async function startPayment() {
   const row = checkoutRow.value, config = paymentConfig.value
   const addon = checkoutAddon.value
-  if (!row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
+  if (telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
   await perform(async () => {
     await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, product: addon?.product ?? "publication" } })
     checkoutDialog.value = false
@@ -132,17 +155,17 @@ async function copy(row: Invitation) {
       <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString() }}</p>
       <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString() }}</p>
       <p v-if="row.opened_at">Получатель открыл открытку.</p>
-      <template v-if="row.response"><p>Ответ: {{ replyLabels[row.response.decision] }}</p><dl v-if="Object.keys(row.response.answers).length" class="recipient-summary"><template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template></dl></template>
+      <template v-if="row.response"><p>Ответ: {{ replyLabels[row.response.decision] }}</p><dl v-if="Object.keys(row.response.answers).length" class="recipient-summary"><template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template></dl><LocationLinks v-if="row.response.location || row.response.answers.place" :location="row.response.location" :place="row.response.answers.place" /></template>
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig"> · {{ rubles(paymentConfig.tariff.amount_minor) }}</span></BaseButton>
-          <p v-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
+          <BaseButton :disabled="telegramPaymentBlocked || busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ rubles(paymentConfig.tariff.amount_minor) }}</span></BaseButton>
+          <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
         </template>
         <template v-else>
           <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
             <p>{{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
-            <a v-if="order.confirmation_url" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+            <a v-if="order.confirmation_url && !telegramPaymentBlocked" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
             <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
             <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
               <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -155,13 +178,13 @@ async function copy(row: Invitation) {
       <template v-if="row.status === 'published'">
         <p>Доступно правок: {{ row.edit_credits }}</p>
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
-        <p v-if="paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
+        <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="flex flex-wrap gap-2">
           <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="busy || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ rubles(addon.amount_minor) }}</BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
-          <a v-if="order.confirmation_url" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+          <a v-if="order.confirmation_url && !telegramPaymentBlocked" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
           <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
           <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
             <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -170,7 +193,7 @@ async function copy(row: Invitation) {
           </template>
         </template>
       </template>
-      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><ShareQr v-if="origin" :url="origin + '/invite/' + row.token" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="shareTelegram(row)">Отправить в Telegram</BaseButton><ShareQr v-if="origin" :url="origin + '/invite/' + row.token" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>

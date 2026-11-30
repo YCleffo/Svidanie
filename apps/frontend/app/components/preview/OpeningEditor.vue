@@ -26,7 +26,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
     </div>
     <template v-if="opening.mode === 'scheduled'">
       <BaseSegmented v-model="opening.timing" :options="timings" label="Как считать время открытия" compact />
-      <BaseTemporalPicker v-if="opening.timing === 'absolute'" v-model="opensAt" mode="datetime-local" label="Дата и время открытия (местное время)" required />
+      <BaseTemporalPicker v-if="opening.timing === 'absolute'" v-model="opensAt" mode="datetime-local" preserve-existing label="Дата и время открытия (местное время)" required />
       <label v-else class="field">Таймер в минутах (1–1440)<input v-model.number="minutes" type="number" min="1" max="1440" step="1" class="ui-input"></label>
       <label class="field">Текст ожидания<textarea v-model="opening.hint" class="ui-input" maxlength="240" rows="2" placeholder="Ещё не время!"/></label>
     </template>

@@ -125,9 +125,11 @@ watch(mood, () => { openQuestion.value = null })
       <section class="landing-section faq-section" aria-labelledby="faq-title">
         <div class="landing-section-heading"><h2 id="faq-title">Частые <em>вопросы</em></h2><p>Всё, что хочется узнать перед отправкой.</p></div>
         <div class="faq-list">
-          <article v-for="(item,index) in questions" :key="item.q" class="faq-item" :data-open="openQuestion === index">
-            <h3><button type="button" :aria-expanded="openQuestion === index" :aria-controls="'faq-answer-' + index" @click="openQuestion = openQuestion === index ? null : index">{{ item.q }}<ChevronDown :size="20" aria-hidden="true" /></button></h3>
+          <article v-for="(item,index) in questions" :key="item.q" class="faq-item" :data-open="openQuestion === index" data-magnetic data-magnetic-group>
+            <div class="faq-motion" data-magnetic-motion>
+            <h3><button type="button" data-magnetic-anchor :aria-expanded="openQuestion === index" :aria-controls="'faq-answer-' + index" @click="openQuestion = openQuestion === index ? null : index">{{ item.q }}<ChevronDown :size="20" aria-hidden="true" /></button></h3>
             <div :id="'faq-answer-' + index" class="faq-answer" :inert="openQuestion !== index"><div><p>{{ item.a }}</p></div></div>
+            </div>
           </article>
         </div>
       </section>
@@ -168,7 +170,7 @@ watch(mood, () => { openQuestion.value = null })
 .step-art svg{position:absolute;top:15px;left:16px}.step-art small{position:absolute;bottom:12px;right:16px}.landing-step h3{font-size:1.13rem;font-weight:750;margin-top:16px}.landing-step p{color:#776673;font-size:.9rem;margin-top:8px;line-height:1.6}
 .landing-category {display:grid;justify-items:center;gap:7px;background:#f7f0f3;padding:22px 12px;border-radius:26px;transition:background .2s;color:#725563;}.landing-category[aria-pressed=true]{background:var(--occasion-soft);color:var(--occasion-accent)}.landing-category strong{font-weight:750;font-size:1.08rem}.landing-category>span:last-child{font-size:.8rem}.landing-category-icon{display:grid;place-items:center;width:50px;height:50px;color:var(--occasion-accent)}
 .landing-publication{text-align:center;margin-top:26px;display:grid;gap:14px;color:#776673;font-size:.86rem}.landing-secondary-link{display:inline-flex;align-items:center;justify-content:center;gap:6px;font-weight:700;color:var(--occasion-accent)}
-.faq-list{max-width:740px;margin:auto;display:grid;gap:10px}.faq-item{background:#fff;border-radius:19px;box-shadow:0 3px 20px #45223908;overflow:hidden}.faq-item button{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;padding:18px 20px;text-align:left;font-weight:700}.faq-item svg{flex-shrink:0;color:var(--occasion-accent);transition:transform .25s}.faq-item[data-open=true] svg{transform:rotate(180deg)}.faq-answer{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s}.faq-answer>div{overflow:hidden}.faq-item[data-open=true] .faq-answer{grid-template-rows:1fr}.faq-answer p{padding:0 20px 18px;line-height:1.65;color:#776673;font-size:.94rem}
+.faq-list{max-width:740px;margin:auto;display:grid;gap:10px}.faq-motion{background:#fff;border-radius:19px;box-shadow:0 3px 20px #45223908;overflow:hidden}.faq-item button{display:flex;align-items:center;justify-content:space-between;gap:18px;width:100%;padding:18px 20px;text-align:left;font-weight:700}.faq-item svg{flex-shrink:0;color:var(--occasion-accent);transition:transform .25s}.faq-item[data-open=true] svg{transform:rotate(180deg)}.faq-answer{display:grid;grid-template-rows:0fr;transition:grid-template-rows .25s}.faq-answer>div{overflow:hidden}.faq-item[data-open=true] .faq-answer{grid-template-rows:1fr}.faq-answer p{padding:0 20px 18px;line-height:1.65;color:#776673;font-size:.94rem}
 .landing-page[data-occasion=gift] .step-art{background:#f3e7f9}
 .landing-page[data-occasion=gift] .landing-step:nth-child(2n) .step-art{background:#faebdb}
 .landing-page[data-occasion=flower] .step-art{background:#e6f0e2}
@@ -207,5 +209,8 @@ watch(mood, () => { openQuestion.value = null })
 @media(max-width:800px){
   .landing-card-wrap{--preview-inset:8px;--preview-radius:36px}
   .landing-card-wrap :deep(.invitation-card){min-height:420px}
+}
+@media (hover:hover) and (pointer:fine) and (prefers-reduced-motion:no-preference){
+  .faq-motion{will-change:translate}
 }
 </style>

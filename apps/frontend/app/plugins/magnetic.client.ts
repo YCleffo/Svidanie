@@ -11,6 +11,7 @@ const selector = '[data-magnetic], .ui-button, .landing-category, .template-styl
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
 const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .ambient-editor .ambient-toggle, .constructor-shell .ui-button, .cookie-actions button'
 function limits(host: HTMLElement) {
+  if (host.matches('.faq-item')) return { strength: .035, x: 4, y: 2 }
   if (host.matches('.base-segmented')) return { strength: .04, x: 2, y: 2 }
   if (host.matches(compactSelector)) return { strength: .025, x: 1.5, y: 1.5 }
   if (host.matches('.landing-card-wrap, .local-media-preview')) return { strength: .055, x: 5, y: 5 }
@@ -90,9 +91,18 @@ export default defineNuxtPlugin((nuxtApp) => {
     // Grouped decorations and their button share one translation and a stable hit area.
     const group = element?.closest<HTMLElement>('[data-magnetic-group]')
     let host = group ?? element?.closest<HTMLElement>(selector)
+    // FAQ hit testing uses stationary layout boxes, never the translated faces.
+    const faq = element?.closest<HTMLElement>('.faq-list')
+    if (faq) {
+      host = Array.from(faq.querySelectorAll<HTMLElement>('.faq-item')).find(item => {
+        const rect = item.getBoundingClientRect()
+        return event.clientX >= rect.left && event.clientX <= rect.right
+          && event.clientY >= rect.top && event.clientY <= rect.bottom
+      })
+    }
     // A translated control must not lose hover simply because it moved under the cursor.
     // Keep the original layout rectangle as a hit area until the pointer actually leaves it.
-    if (!host && active?.host.isConnected) {
+    if (!host && !faq && active?.host.isConnected) {
       const bounds = active.host.getBoundingClientRect()
       const own = active.motion === active.host ? active.position : { x: 0, y: 0 }
       const x = event.clientX - bounds.left + own.x
@@ -108,18 +118,34 @@ export default defineNuxtPlugin((nuxtApp) => {
       active = states.get(host) ?? { host, motion, position: { x: 0, y: 0 }, target: { x: 0, y: 0 }, velocity: { x: 0, y: 0 } }
       states.set(host, active)
     }
-    const anchor = host.matches('.base-segmented') ? host.querySelector<HTMLElement>('label[data-selected="true"]') ?? host : host
+    // An accordion's answer changes its height, but not its magnetic origin.
+    const fixedAnchor = host.querySelector<HTMLElement>('[data-magnetic-anchor]')
+    const anchor = fixedAnchor ?? (host.matches('.base-segmented') ? host.querySelector<HTMLElement>('label[data-selected="true"]') ?? host : host)
     const bounds = anchor.getBoundingClientRect()
     if (!bounds.width || !bounds.height) { release(); return }
-    const own = active.motion === host ? active.position : { x: 0, y: 0 }
+    const own = active.motion.contains(anchor) ? active.position : { x: 0, y: 0 }
     const x = bounds.left - own.x
     const y = bounds.top - own.y
     const cap = limits(host)
+    if (host.matches('.faq-item')) {
+      const region = host.getBoundingClientRect()
+      // Fade to zero at the fixed card edges so crossing gaps cannot switch
+      // directly between opposing displacements. Smooth saturation avoids plateaus.
+      const distance = Math.min(event.clientY - region.top, region.bottom - event.clientY)
+      const t = Math.max(0, Math.min(1, distance / 10))
+      const weight = t * t * (3 - 2 * t)
+      active.target = {
+        x: Math.max(-Math.max(0, region.left), Math.min(Math.max(0, document.documentElement.clientWidth - region.right), cap.x * Math.tanh((event.clientX - x - bounds.width / 2) / (bounds.width * .13)) * weight)),
+        y: cap.y * Math.tanh((event.clientY - y - bounds.height / 2) / (bounds.height * .5)) * weight,
+      }
+      schedule()
+      return
+    }
     // Compact controls must stay within their own grid gaps even during retargeting.
     const strength = cap.strength
     active.target = {
       x: Math.max(-Math.max(0, x), Math.min(Math.max(0, document.documentElement.clientWidth - x - bounds.width), clamp((event.clientX - x - bounds.width / 2) * strength, cap.x))),
-      y: clamp((event.clientY - y - bounds.height / 2) * strength, cap.y),
+      y: clamp(((fixedAnchor ? Math.max(0, Math.min(bounds.height, event.clientY - y)) : event.clientY - y) - bounds.height / 2) * strength, cap.y),
     }
     schedule()
   }

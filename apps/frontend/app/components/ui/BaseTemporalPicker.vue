@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { CalendarDays, Clock, ChevronLeft, ChevronRight, X, Check } from '@lucide/vue'
+import BaseTimeWheel from './BaseTimeWheel.vue'
 
-const props = defineProps<{ mode: 'date' | 'time' | 'datetime-local', label: string, modelValue?: string, required?: boolean }>()
+const props = defineProps<{ mode: 'date' | 'time' | 'datetime-local', label: string, modelValue?: string, required?: boolean, relatedDate?: string, preserveExisting?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const id = useId()
 const root = useTemplateRef<HTMLElement>('root')
@@ -12,7 +13,29 @@ const months = ['Январь', 'Февраль', 'Март', 'Апрель', '�
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const pad = (n: number) => String(n).padStart(2, '0')
 const dateKey = (d: Date) => d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate())
-function todayKey() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) }
+const now = ref(0)
+let ticker: ReturnType<typeof setInterval> | undefined
+function refreshNow() { now.value = Math.floor(Date.now() / 60000) * 60000 }
+function todayKey() { const d = new Date(now.value || Date.now()); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) }
+function dateAllowed(value: string) { return validDate(value) && value >= todayKey() }
+function timeAllowed(date: string, time: string) {
+  if (!validTime(time)) return false
+  if (!date) return true
+  if (!dateAllowed(date)) return false
+  const combined = date + 'T' + time
+  const d = new Date(combined)
+  const actual = d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes())
+  return actual === combined && d.valueOf() > (now.value || Date.now())
+}
+const original = props.modelValue ?? ''
+function allowed(value: string, existing = false) {
+  if (!value) return true
+  if (existing && props.preserveExisting && value === original) return true
+  if (props.mode === 'date') return dateAllowed(value)
+  if (props.mode === 'time') return timeAllowed(props.relatedDate ?? '', value)
+  const [date, time] = value.split('T')
+  return !!date && !!time && timeAllowed(date, time)
+}
 function validDate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1900) return false
   const d = new Date(value + 'T00:00:00Z')
@@ -64,22 +87,25 @@ function publish(value: string) {
 function edit(event: Event) {
   raw.value = (event.target as HTMLInputElement).value
   const value = parse(raw.value)
-  invalid.value = value === null
+  refreshNow()
+  invalid.value = value === null || !allowed(value)
   input.value?.setCustomValidity(invalid.value ? 'Введите корректную дату или время.' : '')
   syncParts(value ?? '')
-  publish(value ?? '')
+  publish(invalid.value ? '' : value ?? '')
 }
 function commit() {
   const value = props.mode === 'time' ? chosenTime.value : props.mode === 'date' ? chosenDate.value : chosenDate.value && chosenTime.value ? chosenDate.value + 'T' + chosenTime.value : ''
   raw.value = value ? format(value) : chosenDate.value ? format(chosenDate.value) : chosenTime.value
-  invalid.value = !!raw.value && !value
+  refreshNow()
+  invalid.value = !!raw.value && (!value || !allowed(value))
   input.value?.setCustomValidity(invalid.value ? 'Выберите дату и время.' : '')
-  publish(value)
+  publish(invalid.value ? '' : value)
 }
-function close(restore = false) { expanded.value = false; if (restore) trigger.value?.focus() }
+function close(restore = false) { expanded.value = false; if (restore) trigger.value?.focus({ preventScroll: true }) }
 function toggle() {
   if (expanded.value) { close(); return }
-  const date = validDate(chosenDate.value) ? chosenDate.value : todayKey()
+  refreshNow()
+  const date = dateAllowed(chosenDate.value) ? chosenDate.value : todayKey()
   month.value = date.slice(0, 7) + '-01'
   focusedDay.value = date
   expanded.value = true
@@ -92,31 +118,71 @@ const days = computed(() => {
   return Array.from({ length: 42 }, (_, i) => {
     const d = new Date(start); d.setUTCDate(d.getUTCDate() + i)
     const key = dateKey(d)
-    return { key, day: d.getUTCDate(), outside: d.getUTCMonth() !== monthDate.value.getUTCMonth(), today: key === todayKey() }
+    return { key, day: d.getUTCDate(), outside: d.getUTCMonth() !== monthDate.value.getUTCMonth(), today: key === todayKey(), disabled: !dateAllowed(key) }
   })
 })
 function shiftMonth(delta: number) {
   const d = new Date(monthDate.value); d.setUTCMonth(d.getUTCMonth() + delta)
   if (d.getUTCFullYear() < 1900 || d.getUTCFullYear() > 9999) return
+  if (dateKey(d).slice(0, 7) < todayKey().slice(0, 7)) return
   month.value = dateKey(d)
-  focusedDay.value = month.value
+  focusedDay.value = month.value < todayKey() ? todayKey() : month.value
 }
 function selectDate(value: string) {
-  if (!validDate(value)) return
+  refreshNow()
+  if (!dateAllowed(value)) return
   chosenDate.value = value
+  if (props.mode === 'datetime-local' && chosenTime.value && (invalid.value || !timeAllowed(value, chosenTime.value))) chosenTime.value = ''
   focusedDay.value = value
   month.value = value.slice(0, 7) + '-01'
   commit()
   if (props.mode === 'date') close(true)
 }
+const timeDate = computed(() => props.mode === 'datetime-local' ? chosenDate.value : props.relatedDate ?? '')
+const available = computed(() => Array.from({ length: 24 }, (_, hour) => Array.from({ length: 60 }, (_, minute) => minute).filter(minute => timeAllowed(timeDate.value, pad(hour) + ':' + pad(minute)))))
+const hours = computed(() => available.value.flatMap((minutes, hour) => minutes.length ? [hour] : []))
+const wheelHour = computed(() => hours.value.includes(Number(chosenTime.value.slice(0, 2))) && chosenTime.value ? Number(chosenTime.value.slice(0, 2)) : hours.value[0] ?? -1)
+const minutes = computed(() => available.value[wheelHour.value] ?? [])
+const wheelMinute = computed(() => chosenTime.value && minutes.value.includes(Number(chosenTime.value.slice(3))) ? Number(chosenTime.value.slice(3)) : minutes.value[0] ?? -1)
 function selectHour(hour: number) {
-  chosenTime.value = pad(hour) + ':' + (chosenTime.value.slice(3) || '00')
+  refreshNow()
+  const options = available.value[hour] ?? []
+  if (!options.length) return
+  const old = Number(chosenTime.value.slice(3))
+  chosenTime.value = pad(hour) + ':' + pad(options.includes(old) ? old : options[0]!)
   commit()
 }
 function selectMinute(minute: number) {
-  chosenTime.value = (chosenTime.value.slice(0, 2) || '00') + ':' + pad(minute)
+  refreshNow()
+  if (!minutes.value.includes(minute)) return
+  chosenTime.value = pad(wheelHour.value) + ':' + pad(minute)
   commit()
 }
+function finishTime() {
+  if (wheelHour.value < 0 || wheelMinute.value < 0) return
+  selectMinute(wheelMinute.value)
+  if (!invalid.value) close(true)
+}
+function revalidate() {
+  const value = parse(raw.value)
+  if (!value || invalid.value && !lastPublished) return
+  if (!allowed(value, true)) {
+    invalid.value = true
+    input.value?.setCustomValidity('Выберите дату и время в будущем.')
+    publish('')
+  }
+}
+watch(now, revalidate)
+watch(() => props.relatedDate, () => {
+  refreshNow()
+  if (chosenTime.value && !timeAllowed(props.relatedDate ?? '', chosenTime.value)) {
+    chosenTime.value = ''
+    raw.value = ''
+    invalid.value = false
+    input.value?.setCustomValidity('')
+    publish('')
+  } else revalidate()
+})
 function clear() { chosenDate.value = ''; chosenTime.value = ''; commit(); close(true) }
 function dayKeys(event: KeyboardEvent, key: string) {
   const offsets: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }
@@ -124,14 +190,14 @@ function dayKeys(event: KeyboardEvent, key: string) {
   event.preventDefault()
   const d = new Date(key + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + offsets[event.key]!)
   const next = dateKey(d)
-  if (!validDate(next)) return
+  if (!dateAllowed(next)) return
   month.value = next.slice(0, 7) + '-01'
   focusedDay.value = next
   nextTick(() => root.value?.querySelector<HTMLElement>('[data-day="' + next + '"]')?.focus())
 }
 function outside(event: Event) { if (expanded.value && event.target instanceof Node && !root.value?.contains(event.target)) close() }
-onMounted(() => { document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside) })
-onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside) })
+onMounted(() => { refreshNow(); ticker = setInterval(refreshNow, 1000); revalidate(); document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside) })
+onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside) })
 </script>
 
 <template>
@@ -141,32 +207,31 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
       <input :id="id" ref="input" class="ui-input temporal-input" type="text" :value="raw" :required="required" :aria-invalid="invalid" :placeholder="mode === 'date' ? 'дд.мм.гггг' : mode === 'time' ? 'чч:мм' : 'дд.мм.гггг чч:мм'" autocomplete="off" :maxlength="mode === 'datetime-local' ? 16 : mode === 'date' ? 10 : 5" @input="edit" @blur="!invalid && (raw = format(modelValue ?? ''))" @keydown.alt.down.prevent="toggle">
       <button v-if="raw" type="button" class="temporal-icon temporal-clear" :aria-label="'Очистить: ' + label" @click="clear"><X :size="17" aria-hidden="true"/></button>
       <button ref="trigger" type="button" class="temporal-icon temporal-trigger" :aria-label="'Выбрать: ' + label" :aria-expanded="expanded" :aria-controls="id + '-panel'" @click="toggle"><Clock v-if="mode === 'time'" :size="20" :stroke-width="1.8" aria-hidden="true"/><CalendarDays v-else :size="20" :stroke-width="1.8" aria-hidden="true"/></button>
+
     </div>
+    <p v-if="invalid" class="temporal-note" role="alert">Введите корректную дату и время в будущем.</p>
+
     <div v-if="expanded" :id="id + '-panel'" class="temporal-panel" role="group" :aria-label="'Выбор: ' + label">
       <template v-if="mode !== 'time'">
         <div class="temporal-month">
-          <button type="button" aria-label="Предыдущий месяц" @click="shiftMonth(-1)"><ChevronLeft :size="20" aria-hidden="true"/></button>
+          <button type="button" aria-label="Предыдущий месяц" :disabled="month.slice(0, 7) <= todayKey().slice(0, 7)" @click="shiftMonth(-1)"><ChevronLeft :size="20" aria-hidden="true"/></button>
           <strong aria-live="polite">{{ monthLabel }}</strong>
           <button type="button" aria-label="Следующий месяц" @click="shiftMonth(1)"><ChevronRight :size="20" aria-hidden="true"/></button>
         </div>
         <div class="temporal-calendar">
           <span v-for="day in weekdays" :key="day" class="temporal-weekday">{{ day }}</span>
-          <button v-for="day in days" :key="day.key" type="button" :data-day="day.key" :data-outside="day.outside" :data-today="day.today" :aria-label="format(day.key)" :aria-pressed="chosenDate === day.key" :tabindex="focusedDay === day.key ? 0 : -1" @click="selectDate(day.key)" @keydown="dayKeys($event, day.key)">{{ day.day }}</button>
+          <button v-for="day in days" :key="day.key" type="button" :data-day="day.key" :data-outside="day.outside" :data-today="day.today" :disabled="day.disabled" :aria-label="format(day.key)" :aria-pressed="chosenDate === day.key" :tabindex="focusedDay === day.key ? 0 : -1" @click="selectDate(day.key)" @keydown="dayKeys($event, day.key)">{{ day.day }}</button>
         </div>
         <button type="button" class="temporal-today" @click="selectDate(todayKey())">Сегодня</button>
       </template>
       <template v-if="mode !== 'date'">
-        <div class="temporal-time-heading"><span>Часы</span><strong>{{ chosenTime || '—:—' }}</strong><span>Минуты</span></div>
-        <div class="temporal-time-options">
-          <div class="temporal-hours" role="group" aria-label="Часы">
-            <button v-for="hour in 24" :key="hour" type="button" :aria-label="pad(hour - 1) + ' ч'" :aria-pressed="chosenTime.slice(0, 2) === pad(hour - 1)" @click="selectHour(hour - 1)">{{ pad(hour - 1) }}</button>
-          </div>
-          <div class="temporal-minutes" role="group" aria-label="Минуты">
-            <button v-for="minute in 12" :key="minute" type="button" :aria-label="pad((minute - 1) * 5) + ' мин'" :aria-pressed="chosenTime.slice(3) === pad((minute - 1) * 5)" @click="selectMinute((minute - 1) * 5)">{{ pad((minute - 1) * 5) }}</button>
-          </div>
+        <div class="temporal-time-heading"><span>Часы</span><strong>{{ wheelHour < 0 ? '—:—' : pad(wheelHour) + ':' + pad(wheelMinute) }}</strong><span>Минуты</span></div>
+        <div v-if="hours.length" class="temporal-time-options">
+          <BaseTimeWheel class="temporal-hours" label="Часы" suffix="ч" :values="hours" :value="wheelHour" @select="selectHour" />
+          <BaseTimeWheel class="temporal-minutes" label="Минуты" suffix="мин" :values="minutes" :value="wheelMinute" @select="selectMinute" />
         </div>
-        <p class="temporal-note">Любые минуты можно указать в поле вручную.</p>
-        <button type="button" class="temporal-done" :disabled="!chosenTime || (mode === 'datetime-local' && !chosenDate)" @click="close(true)"><Check :size="16" aria-hidden="true"/> Готово</button>
+        <p v-else class="temporal-note">На эту дату больше нет доступного времени. Выберите другой день.</p>
+        <button type="button" class="temporal-done" :disabled="!hours.length || (mode === 'datetime-local' && !chosenDate)" @click="finishTime"><Check :size="16" aria-hidden="true"/> Готово</button>
       </template>
     </div>
   </div>
@@ -195,7 +260,7 @@ onBeforeUnmount(() => { document.removeEventListener('pointerdown', outside); do
 .temporal-time-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.78rem;color:var(--muted)}
 .temporal-time-heading strong{font-size:1.15rem;color:var(--brand-primary);font-variant-numeric:tabular-nums}
 .temporal-time-options{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.temporal-hours,.temporal-minutes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;align-content:start}
+.temporal-calendar button:disabled,.temporal-month button:disabled{opacity:.28;cursor:not-allowed;pointer-events:none}
 .temporal-note{font-size:.72rem;color:var(--muted);margin:0}
 @media(max-width:400px){.temporal-panel{padding:8px}.temporal-calendar button,.temporal-time-options button{min-height:31px;font-size:.76rem}.temporal-calendar{gap:2px}}
 </style>
