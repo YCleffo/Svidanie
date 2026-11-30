@@ -96,8 +96,8 @@ function arrows(event: KeyboardEvent) {
       <div class="color-square" :style="{ backgroundColor: 'hsl(' + hue + ' 100% 50%)' }" tabindex="0" role="group" aria-label="Насыщенность и яркость. Используйте стрелки клавиатуры" @pointerdown="start" @pointermove="move" @keydown="arrows">
         <span class="color-cursor" :style="{ left: saturation * 100 + '%', top: (1 - brightness) * 100 + '%' }" aria-hidden="true"/>
       </div>
-      <label class="color-field">Оттенок<input :value="hue" class="color-hue" type="range" min="0" max="359" step="1" @input="setHue"></label>
-      <label class="color-field">HEX<input class="ui-input color-hex" :value="hex" maxlength="7" spellcheck="false" autocomplete="off" :aria-invalid="!/^#[0-9A-F]{6}$/.test(hex)" @input="editHex" @blur="hex = model.toUpperCase()"></label>
+      <label class="color-picker-field">Оттенок<input :value="hue" class="color-hue" type="range" min="0" max="359" step="1" @input="setHue"></label>
+      <label class="color-picker-field">HEX<input class="ui-input color-hex" :value="hex" maxlength="7" spellcheck="false" autocomplete="off" :aria-invalid="!/^#[0-9A-F]{6}$/.test(hex)" @input="editHex" @blur="hex = model.toUpperCase()"></label>
     </div>
   </div>
 </template>
@@ -115,11 +115,11 @@ function arrows(event: KeyboardEvent) {
 .color-panel{display:grid;gap:12px;padding:12px;border:1px solid var(--line);border-radius:16px;background:white}
 .color-square{height:142px;border-radius:12px;position:relative;background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent);touch-action:none;cursor:crosshair;overflow:hidden}
 .color-cursor{position:absolute;width:16px;height:16px;border:2px solid white;border-radius:50%;translate:-50% -50%;box-shadow:0 0 0 1px #0008;pointer-events:none}
-.color-field{display:grid;gap:6px;font-size:.82rem;color:var(--muted)}
+.color-picker-field{display:grid;grid-template-columns:minmax(0,1fr);min-width:0;gap:6px;font-size:.82rem;color:var(--muted)}
 .color-hue{appearance:none;width:100%;height:15px;border-radius:999px;background:linear-gradient(to right,#f00,#ff0,#0f0,#0ff,#00f,#f0f,#f00);cursor:pointer}
 .color-hue::-webkit-slider-thumb{appearance:none;width:20px;height:20px;border-radius:50%;border:3px solid white;background:var(--brand-primary);box-shadow:0 0 0 1px #0005}
 .color-hue::-moz-range-thumb{width:15px;height:15px;border-radius:50%;border:3px solid white;background:var(--brand-primary)}
-.color-hex{font-variant-numeric:tabular-nums;text-transform:uppercase}
+.color-hex{width:100%;min-width:0;box-sizing:border-box;font-variant-numeric:tabular-nums;text-transform:uppercase}
 @media(max-width:400px){.color-swatches{grid-template-columns:repeat(4,minmax(0,1fr))}}
 @media(prefers-reduced-motion:reduce){.color-custom svg{transition:none}}
 </style>

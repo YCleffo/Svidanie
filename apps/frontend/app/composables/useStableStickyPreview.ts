@@ -6,6 +6,8 @@ export function useStableStickyPreview(
   grid: Readonly<Ref<HTMLElement | null>>,
   editor: Readonly<Ref<HTMLElement | null>>,
   preview: Readonly<Ref<HTMLElement | null>>,
+  stage: Readonly<Ref<number>>,
+  stageAnchor: Readonly<Ref<HTMLElement | null>>,
 ) {
   if (!import.meta.client) return
 
@@ -75,6 +77,18 @@ export function useStableStickyPreview(
       previousScroll = window.scrollY
     }
 
+    // Wizard navigation is not an in-stage resize: discard the previous
+    // stage's sticky travel and scroll floor before measuring the new stage.
+    const stopStage = watch(stage, () => {
+      setReserve(0)
+      previousHeight = 0
+      previousGridHeight = 0
+      previousOutsideHeight = 0
+      const anchor = stageAnchor.value ?? container
+      anchor.scrollIntoView({ block: 'start', behavior: 'instant' })
+      remember()
+    }, { flush: 'post' })
+
     const observer = new ResizeObserver(resize)
     observer.observe(left)
     observer.observe(right)
@@ -83,6 +97,7 @@ export function useStableStickyPreview(
     window.addEventListener('scroll', scroll, { passive: true })
     resize()
     onCleanup(() => {
+      stopStage()
       observer.disconnect()
       wide.removeEventListener('change', resize)
       window.removeEventListener('resize', resize)

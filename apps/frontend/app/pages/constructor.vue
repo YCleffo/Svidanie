@@ -49,7 +49,7 @@ onMounted(() => { hydrated.value = true })
 const constructorGrid = useTemplateRef<HTMLElement>('constructorGrid')
 const editorPanel = useTemplateRef<HTMLElement>('editorPanel')
 const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
-useStableStickyPreview(constructorGrid, editorPanel, previewPanel)
+const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
 const previewMode = ref<'scenario' | 'card'>('scenario')
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
@@ -141,6 +141,7 @@ async function saveInvitation() {
 }
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
+useStableStickyPreview(constructorGrid, editorPanel, previewPanel, step, stageAnchor)
 const { data: payment, execute: loadPayment, status: paymentStatus } = useFetch<PaymentConfig>('/api/payments/config', { server: false, immediate: false })
 watch(step, value => { if (value === steps.length - 1) void loadPayment() })
 function next() { if (step.value < steps.length - 1) step.value++ }
@@ -154,7 +155,7 @@ function previous() { if (step.value > 0) step.value-- }
   <main class="site-shell constructor-shell">
     <NuxtLink to="/" class="back-link"><ArrowLeft :size="17" aria-hidden="true" /> На главную</NuxtLink>
     <div class="section-heading"><p class="eyebrow">Конструктор</p><h1>Создайте послание</h1><p>Настройте оформление и текст, затем сохраните открытку в личном кабинете.</p></div>
-    <ol class="step-list" aria-label="Этапы">
+    <ol ref="stageAnchor" class="step-list" aria-label="Этапы">
       <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined" :class="{ active: step === index, complete: step > index }">
         <span><Check v-if="step > index" :size="14" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>{{ label }}
       </li>
@@ -252,7 +253,7 @@ function previous() { if (step.value > 0) step.value-- }
 .live-preview-panel :deep(.recipient-experience){box-shadow:none;padding:12px}
 .preview-disclaimer{margin:0;text-align:center}
 .mobile-preview-link,.mobile-preview-return{align-self:center;justify-self:center}
-#constructor-editor{scroll-margin-top:16px}
+#constructor-editor,.step-list{scroll-margin-top:16px}
 @media(min-width:900px){.mobile-preview-link{display:none}.mobile-preview-return{display:none}.live-preview-panel{position:sticky;top:18px}}
 @media(max-width:899px){.mobile-preview-link{display:flex;justify-content:center;margin-top:16px}}
 </style>

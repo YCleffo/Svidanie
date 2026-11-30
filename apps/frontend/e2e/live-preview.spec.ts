@@ -48,6 +48,10 @@ for (const width of [320, 1280]) {
     await expect(scratch).toHaveCSS('--scratch-color', '#A8C9E1')
     await picker.getByRole('button', { name: /Свой цвет/ }).click()
     const hex = picker.getByLabel('HEX')
+    await expect(hex).toBeVisible()
+    const squareWidth = (await picker.locator('.color-square').boundingBox())!.width
+    expect((await hex.boundingBox())!.width).toBeCloseTo(squareWidth, 0)
+    expect((await picker.locator('.color-hue').boundingBox())!.width).toBeCloseTo(squareWidth, 0)
     await hex.fill('#123456')
     await expect(scratch).toHaveCSS('--scratch-color', '#123456')
     await hex.fill('#12')
