@@ -91,6 +91,7 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         await time.fill('00:01')
         await expect(time).toHaveAttribute('aria-invalid', 'false')
         await date.fill(tomorrow)
+        await preview.getByLabel('Место', { exact: true }).fill('Парк')
         await preview.getByRole('button', { name: 'Готово', exact: true }).click()
         await expect(preview.getByText('00:01', { exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)

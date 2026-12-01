@@ -16,11 +16,11 @@ for (const item of [
       await expect(page.locator('.landing-action')).toHaveCSS('background-image', 'none')
       const video = page.locator('.occasion-demo video')
       await expect(video).toHaveAttribute('poster', '/demos/' + item.id + '.webp')
-      await expect(video.locator('source')).toHaveAttribute('src', '/demos/' + item.id + '.mp4')
+      await expect(video).toHaveAttribute('src', '/demos/' + item.id + '.mp4')
       expect(await video.evaluate((node: HTMLVideoElement) => node.paused && !node.autoplay)).toBeTruthy()
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       if (width === 1440) {
-        await video.evaluate(async (node: HTMLVideoElement) => { await node.play() })
+        await video.scrollIntoViewIfNeeded()
         await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.currentTime)).toBeGreaterThan(0)
         await page.locator('.ambient-toggle').first().click()
         await expect.poll(() => video.evaluate((node: HTMLVideoElement) => node.paused)).toBeTruthy()

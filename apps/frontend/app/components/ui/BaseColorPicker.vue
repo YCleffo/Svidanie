@@ -15,12 +15,10 @@ function outside(event: Event) {
   if (expanded.value && root.value && !event.composedPath().includes(root.value)) close()
 }
 onMounted(() => {
-  document.addEventListener('pointerdown', outside)
-  document.addEventListener('focusin', outside)
+  document.addEventListener('click', outside)
 })
 onBeforeUnmount(() => {
-  document.removeEventListener('pointerdown', outside)
-  document.removeEventListener('focusin', outside)
+  document.removeEventListener('click', outside)
 })
 const hex = ref(model.value.toUpperCase())
 const hue = ref(0)
