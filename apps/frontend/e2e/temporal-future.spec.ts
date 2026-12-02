@@ -9,7 +9,8 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
     test.use({ timezoneId })
     for (const width of [320, 1280]) {
       test('future-only local date and minute wheels at ' + width, async ({ page }) => {
-        await page.clock.setFixedTime(new Date('2026-11-30T23:45:30Z'))
+        // Keep Vue's event timestamps moving while the test stays within the fixture minute.
+        await page.clock.install({ time: new Date('2026-11-30T23:45:01Z') })
         await page.setViewportSize({ width, height: 900 })
         await page.goto('/constructor?category=meeting')
         await page.getByRole('button', { name: 'Далее' }).click()
@@ -58,6 +59,8 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         await page.keyboard.press('ArrowDown')
         await expect(time).toHaveValue(h + ':47')
         await page.keyboard.press('Escape')
+        await expect(panel).toBeHidden()
+        if (width < 760) await expect(page.getByRole('dialog', { name: 'Живой предпросмотр' })).toBeVisible()
         await date.fill(tomorrow)
         await time.fill('00:01')
         await expect(time).toHaveAttribute('aria-invalid', 'false')

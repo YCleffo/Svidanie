@@ -25,7 +25,7 @@ test('paid addons: snapshots, concurrent credit consumption, extension, refund a
     const initial = await config()
     expect(initial.mode).toBe('mock')
     expect(initial.addons.map(a => [a.product, a.extension_days, a.edit_credits])).toEqual([['edit',0,1],['extend30',30,1],['extend90',90,2],['extend365',365,4]])
-    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHO8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
     const upload = await page.request.post('/api/media/image', { headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: png })
     expect(upload.status()).toBe(201)
     const { id: photoId } = await upload.json() as InvitationMedia
