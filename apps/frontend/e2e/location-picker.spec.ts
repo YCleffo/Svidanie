@@ -47,8 +47,8 @@ for (const width of [320, 1280]) {
 test('creator suggestions do not restrict free-text location', async ({ page }) => {
   await page.goto('/constructor?category=meeting')
   await page.getByRole('button', { name: 'Далее' }).click()
-  await page.getByText('Настроить экраны и ответы', { exact: true }).click()
-  const choices = page.locator('.scenario-stage').filter({ has: page.getByText('Место', { exact: true }) })
+  const choices = page.locator('.meeting-list').filter({ hasText: 'Место — свои варианты' })
+  await choices.getByText('Место — свои варианты', { exact: true }).click()
   await choices.getByRole('button', { name: 'Добавить вариант' }).click()
   await choices.getByLabel('Место — вариант 1').fill('Кафе')
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })

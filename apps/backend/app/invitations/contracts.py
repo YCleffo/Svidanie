@@ -19,6 +19,13 @@ Status = Literal["draft", "published", "revoked"]
 Decision = Literal["accepted", "declined", "finished"]
 ResponseMode = Literal["greeting", "invitation"]
 MEETING_FIELDS: tuple[Choice, ...] = ("date", "time", "place", "food", "drinks", "activity")
+ChoiceOwner = Literal["author", "recipient", "omitted"]
+GiftKind = Literal["birthday", "winter", "spring"]
+GIFT_CATEGORIES: dict[str, GiftKind] = {
+    "birthday": "birthday",
+    "new-year": "winter",
+    "spring": "spring",
+}
 
 
 class Snapshot(Contract):
@@ -28,8 +35,18 @@ class Snapshot(Contract):
     template: TemplateContent
 
 
-Stage = Literal["opening", "message", "decision", "preferences", "accepted", "declined", "finished"]
-Button = Literal["open", "continue", "accept", "decline", "finish"]
+Stage = Literal[
+    "opening",
+    "message",
+    "decision",
+    "preferences",
+    "accepted",
+    "declined",
+    "finished",
+    "gift",
+    "wish",
+]
+Button = Literal["open", "continue", "accept", "decline", "finish", "reveal"]
 OptionField = Literal["place", "food", "drinks", "activity"]
 
 
@@ -62,8 +79,8 @@ def validate_meeting_values(values: dict[Choice, str]) -> None:
 
 
 class MeetingPlan(Contract):
-    owners: dict[Choice, Literal["author", "recipient"]] = Field(
-        default_factory=dict[Choice, Literal["author", "recipient"]], max_length=6
+    owners: dict[Choice, ChoiceOwner] = Field(
+        default_factory=dict[Choice, ChoiceOwner], max_length=6
     )
     values: dict[Choice, Annotated[str, Field(min_length=1, max_length=120)]] = Field(
         default_factory=dict[Choice, str], max_length=6
@@ -88,14 +105,26 @@ class MeetingPlan(Contract):
         return self
 
 
+class GiftPlan(Contract):
+    kind: GiftKind
+    surprise: str = Field(default="", max_length=240)
+    handover: str = Field(default="", max_length=120)
+
+
+class GiftReply(Contract):
+    choice: str = Field(default="", max_length=120)
+    note: str = Field(default="", max_length=240)
+
+
 class ScenarioCustomization(Contract):
     meeting: MeetingPlan | None = None
+    gift: GiftPlan | None = None
     opening: Opening | None = None
     titles: dict[Stage, Annotated[str, Field(max_length=120)]] = Field(
-        default_factory=dict[Stage, str], max_length=7
+        default_factory=dict[Stage, str], max_length=9
     )
     buttons: dict[Button, Annotated[str, Field(max_length=60)]] = Field(
-        default_factory=dict[Button, str], max_length=5
+        default_factory=dict[Button, str], max_length=6
     )
     options: dict[
         OptionField,
@@ -104,7 +133,7 @@ class ScenarioCustomization(Contract):
             Field(min_length=1, max_length=6),
         ],
     ] = Field(default_factory=dict[OptionField, list[str]], max_length=4)
-    photos: dict[Stage, UUID] = Field(default_factory=dict[Stage, UUID], max_length=7)
+    photos: dict[Stage, UUID] = Field(default_factory=dict[Stage, UUID], max_length=9)
 
     @model_validator(mode="after")
     def validate_options(self) -> "ScenarioCustomization":
@@ -141,12 +170,18 @@ class InvitationContent(InvitationPersonalization):
     def accepts(self, reply: "RecipientReply") -> bool:
         if (self.mode == "greeting") != (reply.decision == "finished"):
             return False
+        if reply.gift is not None and self.scenario.gift is None:
+            return False
         if reply.decision == "accepted" and self.scenario.meeting is not None:
             plan = self.scenario.meeting
             for field, owner in plan.owners.items():
                 if owner == "author" and reply.answers.get(field) != plan.values.get(field):
                     return False
+                if owner == "omitted" and field in reply.answers:
+                    return False
             if plan.owners.get("place") == "author" and reply.location != plan.location:
+                return False
+            if plan.owners.get("place") == "omitted" and reply.location is not None:
                 return False
             return True
         if reply.decision == "accepted" and (
@@ -195,6 +230,7 @@ class InvitationUpdate(AttachmentSettings):
 
 class RecipientReply(Contract):
     location: MeetingLocation | None = None
+    gift: GiftReply | None = None
     decision: Decision
     answers: dict[Choice, Annotated[str, Field(min_length=1, max_length=120)]] = Field(
         default_factory=lambda: dict[Choice, str](), max_length=6
@@ -204,6 +240,8 @@ class RecipientReply(Contract):
     def valid_answers(self) -> "RecipientReply":
         if self.decision != "accepted" and (self.answers or self.location is not None):
             raise ValueError("Unexpected answers")
+        if self.gift is not None and self.decision != "finished":
+            raise ValueError("Unexpected gift reply")
         if "date" in self.answers:
             date.fromisoformat(self.answers["date"])
         if "time" in self.answers:
@@ -253,6 +291,7 @@ class UnlockRequest(Contract):
 
 
 class PublicInvitation(Contract):
+    category_id: Slug | None = None
     title: str
     default_message: str
     icon: Icon

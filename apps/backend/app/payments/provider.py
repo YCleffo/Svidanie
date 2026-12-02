@@ -6,6 +6,7 @@ import httpx
 from pydantic import ValidationError
 
 from app.config import settings
+from app.core.telegram_test import manual_test_payments
 from app.payments.contracts import Mode, ProviderPayment
 from app.payments.models import PaymentOrder
 
@@ -23,6 +24,8 @@ def mode() -> Mode:
         and settings.payment_test_guard == "isolated-ci-only"
         and settings.telegram_bot_token == "synthetic-test-token"
     ):
+        return "mock"
+    if manual_test_payments(settings):
         return "mock"
     try:
         origin = urlsplit(settings.payment_return_origin)

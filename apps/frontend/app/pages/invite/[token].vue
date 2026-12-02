@@ -88,7 +88,7 @@ async function unlock() {
     pin.value = ''
   } finally { unlocking.value = false }
 }
-const draft = computed<PreviewDraft | null>(() => data.value ? { category: '', templateId: '', version: 0, theme: data.value.content.theme, icon: data.value.icon, title: data.value.title, defaultMessage: data.value.default_message, animation: data.value.animation, background: data.value.content.background, recipient: data.value.content.recipient, message: data.value.content.message } : null)
+const draft = computed<PreviewDraft | null>(() => data.value ? { category: data.value.category_id ?? '', templateId: '', version: 0, theme: data.value.content.theme, icon: data.value.icon, title: data.value.title, defaultMessage: data.value.default_message, animation: data.value.animation, background: data.value.content.background, recipient: data.value.content.recipient, message: data.value.content.message } : null)
 const attachments = computed<LocalMedia[]>(() => (data.value?.attachments ?? []).map(item => ({ id: item.id, url: api + '/media/' + item.id, kind: item.kind, name: 'Медиа' })))
 async function opened() {
   await $fetch(api + '/open', { method: 'POST' })

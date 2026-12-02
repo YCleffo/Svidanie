@@ -3,7 +3,7 @@ import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
 import MeetingChoice from './MeetingChoice.vue'
 import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
-import { Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
+import { Gift, Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
 import DecorativeBackground from './DecorativeBackground.vue'
 import OccasionMascot from './OccasionMascot.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
@@ -17,7 +17,7 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import type { LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, meetingAnswers, transition, buttonLabels, type OptionField, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type OptionField, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>()
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
@@ -65,11 +65,12 @@ function checkPreviewPin() {
 onMounted(startOpening)
 onBeforeUnmount(stopOpeningTimers)
 const burst = ref(0)
-watch(step, value => { if (['message', 'accepted', 'finished'].includes(value) && !props.answered) burst.value++ })
+watch(step, value => { if (['message', 'wish', 'accepted', 'finished'].includes(value) && !props.answered) burst.value++ })
 const stageElement = useTemplateRef<HTMLElement>('stageElement')
 const root = useTemplateRef<HTMLElement>('root')
 let focusNext = false
 const progressSteps = computed<RecipientStep[]>(() => {
+  if (gift.value) return ['opening', 'message', 'gift', 'wish', 'finished']
   if (props.settings.mode === 'greeting' || props.answered) return ['opening', 'message', 'finished']
   return ['opening', 'message', 'decision', 'preferences', 'accepted']
 })
@@ -90,6 +91,15 @@ watch(step, async () => {
 const answers = ref<RecipientAnswer>({})
 const location = ref<MeetingLocation | null>(null)
 const customization = computed(() => props.settings.scenario)
+const gift = computed(() => props.settings.mode === 'greeting' ? customization.value?.gift : null)
+const giftProfile = computed(() => gift.value ? giftProfiles[gift.value.kind] : null)
+const giftChoice = ref('')
+const customGiftChoice = ref('')
+const giftNote = ref('')
+function chooseGift(choice: string) {
+  giftChoice.value = giftChoice.value === choice ? '' : choice
+  customGiftChoice.value = ''
+}
 function title(fallback: string) { return customization.value?.titles[step.value]?.trim() || fallback }
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
 function options(field: string) { return customization.value?.options[field as OptionField]?.map(item => item.trim()).filter(Boolean) ?? [] }
@@ -97,16 +107,19 @@ const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media
 const stagePhoto = computed(() => mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value]))
 const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
 const messageDraft = computed(() => ({ ...props.draft, title: customization.value?.titles.message?.trim() || props.draft.title }))
-const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields : [])
 const plan = computed(() => customization.value?.meeting)
+const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields.filter(field => plan.value?.owners[field.id] !== 'omitted') : [])
 const summary = computed(() => meetingAnswers(plan.value, answers.value))
-const finalLocation = computed(() => plan.value?.owners.place === 'author' ? plan.value.location ?? null : location.value)
+const finalLocation = computed(() => {
+  if (plan.value?.owners.place === 'omitted') return null
+  return plan.value?.owners.place === 'author' ? plan.value.location ?? null : location.value
+})
 function fixed(field: ChoiceKey) { return plan.value?.owners[field] === 'author' }
 const busy = ref(false)
 const error = ref('')
 async function go(event: FlowEvent) {
   if (busy.value) return
-  const next = props.live && props.answered && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
+  const next = props.live && props.answered && props.settings.mode === 'invitation' && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
   if (next === step.value) return
   if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   if (!props.live) {
@@ -118,8 +131,15 @@ async function go(event: FlowEvent) {
   busy.value = true; error.value = ''
   try {
     if (event === 'open') await props.openRequest?.()
-    if (next === 'accepted' || next === 'declined' || next === 'finished') {
-      if (!props.answered) await props.replyRequest?.({ decision: next, answers: next === 'accepted' ? summary.value : {}, ...(next === 'accepted' && finalLocation.value ? { location: finalLocation.value } : {}) })
+    if (!props.answered && (next === 'accepted' || next === 'declined' || next === 'finished')) {
+      const reply: RecipientReply = { decision: next, answers: next === 'accepted' ? summary.value : {} }
+      if (next === 'accepted' && finalLocation.value) reply.location = finalLocation.value
+      if (next === 'finished' && gift.value) {
+        const choice = customGiftChoice.value.trim() || giftChoice.value
+        const note = giftNote.value.trim()
+        if (choice || note) reply.gift = { choice, note }
+      }
+      await props.replyRequest?.(reply)
     }
     step.value = next
   } catch { error.value = 'Не удалось сохранить действие. Повторите попытку.' }
@@ -131,6 +151,9 @@ function reset() {
   step.value = 'opening'
   answers.value = {}
   location.value = null
+  giftChoice.value = ''
+  customGiftChoice.value = ''
+  giftNote.value = ''
   previewAnswer.value = ''
   previewPinError.value = false
   startOpening()
@@ -182,6 +205,29 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <LocalMediaPreview v-for="item in generalMedia" :key="item.url" :media="item" />
         <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
+      <template v-else-if="step === 'gift' && gift && giftProfile">
+        <div class="recipient-symbol"><Gift :size="48" aria-hidden="true" /></div>
+        <h2>{{ title(giftProfile.heading) }}</h2>
+        <p v-if="gift.handover" class="gift-detail">Когда ждать подарок: {{ gift.handover }}</p>
+        <BaseButton @click="go('reveal')">{{ button('reveal') }} <ArrowRight :size="17" /></BaseButton>
+      </template>
+      <form v-else-if="step === 'wish' && gift && giftProfile" class="recipient-form" @submit.prevent="go('finish')">
+        <h2>{{ title(gift.surprise ? 'Вот что тебя ждёт' : giftProfile.question) }}</h2>
+        <p v-if="gift.surprise" class="gift-detail">{{ gift.surprise }}</p>
+        <template v-if="!answered">
+          <fieldset class="gift-options" :aria-label="gift.surprise ? undefined : giftProfile.question">
+            <legend v-if="gift.surprise">{{ giftProfile.question }}</legend>
+            <button
+              v-for="choice in giftProfile.choices" :key="choice" type="button" class="ui-button ui-button--secondary"
+              :aria-pressed="!customGiftChoice.trim() && choice === giftChoice"
+              @click="chooseGift(choice)"
+            >{{ choice }}</button>
+          </fieldset>
+          <label class="field">Свой вариант подарка<input v-model="customGiftChoice" class="ui-input" maxlength="120" @input="giftChoice = ''"></label>
+          <label class="field">Ответ автору<textarea v-model="giftNote" class="ui-input" maxlength="240" rows="2" placeholder="Можно написать пожелание или сказать спасибо" /></label>
+        </template>
+        <BaseButton type="submit" :disabled="busy">{{ customization?.buttons.finish || (!answered && (giftChoice || customGiftChoice.trim() || giftNote.trim()) ? 'Отправить ответ' : 'Завершить') }}</BaseButton>
+      </form>
       <template v-else-if="step === 'decision' && !answered">
         <div class="recipient-symbol"><Heart :size="48" :stroke-width="1.5" /></div>
         <h2>{{ title('Пойдём на свидание?') }}</h2><p>Выбирай то, что действительно хочется.</p>
@@ -190,6 +236,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       </template>
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
         <h2>{{ title('Как тебе будет удобно?') }}</h2>
+        <p v-if="!fields.length">Детали встречи можно обсудить позже.</p>
         <template v-for="field in fields" :key="field.id">
             <div v-if="fixed(field.id)" class="meeting-fixed">
               <span class="field-label">{{ field.label }} · уже выбрано</span>
@@ -223,6 +270,11 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.gift-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
+.gift-options { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; padding: 0; border: 0; }
+.gift-options legend { margin-bottom: .5rem; font-weight: 700; }
+.gift-options button { font-size: .85rem; }
+.gift-options button[aria-pressed=true] { background: var(--brand-primary); color: var(--brand-foreground); }
 .meeting-fixed{display:grid;gap:4px;text-align:left;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--brand-primary,#a8295e) 12%,transparent)}.meeting-fixed strong{font-size:.94rem;overflow-wrap:anywhere}
 .recipient-stage:has(> .ambient-layer){position:relative;isolation:isolate}
 .recipient-experience:is([data-occasion=gift],[data-occasion=flower],[data-mood=winter]) .recipient-stage:is([data-step=opening],[data-step=finished]){margin-block-start:12px}

@@ -5,7 +5,7 @@ const props = defineProps<{ field: OptionField, label: string, placeholder: stri
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const choices = computed(() => props.options?.map(item => item.trim()).filter(Boolean).length ? props.options!.map(item => item.trim()).filter(Boolean) : props.legacy ? [] : meetingOptions[props.field])
 const custom = ref(!!props.modelValue && !choices.value.includes(props.modelValue))
-watch(() => props.modelValue, value => { if (value && !choices.value.includes(value)) custom.value = true })
+watch([() => props.modelValue, choices], ([value]) => { if (value && !choices.value.includes(value)) custom.value = true })
 function select(value: string) { custom.value = false; emit('update:modelValue', props.modelValue === value ? '' : value) }
 function toggleCustom() { custom.value = !custom.value; emit('update:modelValue', '') }
 </script>

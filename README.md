@@ -41,6 +41,7 @@ docker compose exec backend python -m app.auth.bootstrap admin
 - [Как создать открытку, поделиться ссылкой и ответить на приглашение](docs/user-guide.md)
 - [Вход в панель управления, шаблоны, поддержка и платежи](docs/administration.md)
 - [Настройка Telegram, ЮKassa, Stars, Метрики и карт](docs/integrations.md)
+- [Тестовый бот через ngrok, от создания открытки до ответа получателя](docs/telegram-test.md)
 - [Виртуальное окружение Python, зависимости и тесты](docs/development.md)
 - [Устройство проекта и расположение кода](docs/architecture.md)
 - [Публикация на сервере, HTTPS и обновления](docs/deployment.md)

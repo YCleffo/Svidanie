@@ -4,10 +4,13 @@ import re
 from urllib.parse import urlsplit
 
 from app.config import Settings, settings
+from app.core.telegram_test import TEST_GUARD, manual_test_payments
 
 
 def validate(config: Settings) -> None:
     if config.deployment_mode == "local":
+        if config.payment_test_guard == TEST_GUARD and not manual_test_payments(config):
+            raise RuntimeError("Invalid Telegram test configuration")
         return
     if config.deployment_mode != "production":
         raise RuntimeError("Unknown deployment mode")

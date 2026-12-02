@@ -10,6 +10,8 @@ const duration = ref(0)
 const volume = ref(1)
 const muted = ref(false)
 const failed = ref(false)
+const silent = computed(() => muted.value || volume.value === 0)
+let lastAudibleVolume = 1
 function sync() {
   const el = player.value
   if (!el) return
@@ -17,6 +19,7 @@ function sync() {
   elapsed.value = Number.isFinite(el.currentTime) ? el.currentTime : 0
   duration.value = Number.isFinite(el.duration) ? el.duration : 0
   volume.value = el.volume
+  if (el.volume > 0) lastAudibleVolume = el.volume
   muted.value = el.muted
 }
 function format(seconds: number) {
@@ -41,7 +44,14 @@ function changeVolume(event: Event) {
 }
 function toggleMute() {
   const el = player.value
-  if (el) { el.muted = !el.muted; sync() }
+  if (!el) return
+  if (el.volume === 0) {
+    el.volume = lastAudibleVolume
+    el.muted = false
+  } else {
+    el.muted = !el.muted
+  }
+  sync()
 }
 async function fullscreen() {
   try {
@@ -74,8 +84,8 @@ onBeforeUnmount(() => player.value?.pause())
           <input type="range" min="0" :max="duration || 1" step="0.1" :value="elapsed" :disabled="!duration" aria-label="Перемотка" @input="seek">
           <div class="player-times"><span>{{ format(elapsed) }}</span><span>{{ format(duration) }}</span></div>
         </div>
-        <button type="button" :aria-label="muted ? 'Включить звук' : 'Выключить звук'" @click="toggleMute"><VolumeX v-if="muted || volume === 0" :size="18" /><Volume2 v-else :size="18" /></button>
-        <input class="player-volume" type="range" min="0" max="1" step="0.05" :value="muted ? 0 : volume" aria-label="Громкость" @input="changeVolume">
+        <button type="button" :aria-label="silent ? 'Включить звук' : 'Выключить звук'" @click="toggleMute"><VolumeX v-if="silent" :size="18" /><Volume2 v-else :size="18" /></button>
+        <input class="player-volume" type="range" min="0" max="1" step="0.05" :value="volume" aria-label="Громкость" @input="changeVolume">
         <button v-if="media.kind === 'video'" type="button" aria-label="Полноэкранный режим" @click="fullscreen"><Maximize :size="18" /></button>
       </div>
       <p v-if="failed" role="status" class="player-error">Не удалось воспроизвести файл. Проверьте формат и попробуйте снова.</p>

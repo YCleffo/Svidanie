@@ -18,7 +18,8 @@ import { themeLabels } from '#shared/types/catalog'
 import { paymentLabels, paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import ScenarioEditor from './ScenarioEditor.vue'
 import MeetingPlanEditor from './MeetingPlanEditor.vue'
-import { choiceFields, emptyCustomization, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
+import GiftPlanEditor from './GiftPlanEditor.vue'
+import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
 
 const telegram = useTelegram()
 const sharing = ref(false)
@@ -107,6 +108,10 @@ const media = ref<InvitationMedia[]>([])
 const editing = ref<Invitation | null>(null)
 const selectedMedia = ref<string[]>([])
 const custom = ref(emptyCustomization())
+const availableGiftKind = computed(() => editing.value?.content.mode === 'greeting' ? giftKinds.get(editing.value.snapshot.category_id) : undefined)
+function addGift() {
+  if (availableGiftKind.value) custom.value.gift = { kind: availableGiftKind.value, surprise: '', handover: '' }
+}
 const imageChoices = computed(() => selectedMedia.value.filter(id => media.value.some(a => a.id === id && a.kind === 'image')).map(id => ({ id, label: 'Фото ' + id.slice(0,8) })))
 const opensAt = ref('')
 const pin = ref('')
@@ -244,7 +249,15 @@ async function copy(row: Invitation) {
       <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString() }}</p>
       <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString() }}</p>
       <p v-if="row.opened_at">Получатель открыл открытку.</p>
-      <template v-if="row.response"><p>Ответ: {{ replyLabels[row.response.decision] }}</p><dl v-if="Object.keys(row.response.answers).length" class="recipient-summary"><template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template></dl><LocationLinks v-if="row.response.location || row.response.answers.place" :location="row.response.location" :place="row.response.answers.place" /></template>
+      <template v-if="row.response">
+        <p>Ответ: {{ row.response.gift ? 'Получено пожелание' : replyLabels[row.response.decision] }}</p>
+        <dl v-if="Object.keys(row.response.answers).length || row.response.gift" class="recipient-summary">
+          <template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template>
+          <template v-if="row.response.gift?.choice"><dt>Идея для подарка</dt><dd>{{ row.response.gift.choice }}</dd></template>
+          <template v-if="row.response.gift?.note"><dt>Пожелание</dt><dd>{{ row.response.gift.note }}</dd></template>
+        </dl>
+        <LocationLinks v-if="row.response.location || row.response.answers.place" :location="row.response.location" :place="row.response.answers.place" />
+      </template>
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy" @click="edit(row)">Редактировать открытку</BaseButton>
@@ -282,7 +295,7 @@ async function copy(row: Invitation) {
           </template>
         </template>
       </template>
-      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :telegram-share="nativeTelegramShare" :sharing="sharing" @telegram="shareTelegram(row, 'qr')" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :telegram-share="nativeTelegramShare" :sharing="sharing" @telegram="shareTelegram(row, 'qr')" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
@@ -295,6 +308,8 @@ async function copy(row: Invitation) {
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
         <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="media" :disabled="busy" />
         <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy" />
+        <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy" />
+        <BaseButton v-else-if="availableGiftKind && !editing.response" variant="secondary" :disabled="busy" @click="addGift">Добавить сюрприз</BaseButton>
         <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
       </form>

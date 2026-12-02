@@ -2,11 +2,14 @@
 
 export type ResponseMode = 'greeting' | 'invitation'
 export type ChoiceKey = 'date' | 'time' | 'place' | 'food' | 'drinks' | 'activity'
-export type RecipientStep = 'opening' | 'message' | 'decision' | 'preferences' | 'accepted' | 'declined' | 'finished'
+export type RecipientStep = 'opening' | 'message' | 'decision' | 'preferences' | 'accepted' | 'declined' | 'finished' | 'gift' | 'wish'
 export type RecipientAnswer = Partial<Record<ChoiceKey, string>>
-export type FlowEvent = 'open' | 'continue' | 'accept' | 'decline' | 'finish'
+export type FlowEvent = 'open' | 'continue' | 'accept' | 'decline' | 'finish' | 'reveal'
 
 export type OptionField = 'place' | 'food' | 'drinks' | 'activity'
+export function isOptionField(field: ChoiceKey): field is OptionField {
+  return field !== 'date' && field !== 'time'
+}
 export type OpeningMode = 'none' | 'envelope' | 'scheduled' | 'scratch' | 'pin'
 export interface Opening {
   mode: OpeningMode
@@ -29,6 +32,7 @@ export function openingError(opening: Opening, opensAt: string, pin: string, exi
 export interface ScenarioCustomization {
   opening?: Opening | null
   meeting?: MeetingPlan | null
+  gift?: GiftPlan | null
   titles: Partial<Record<RecipientStep, string>>
   buttons: Partial<Record<FlowEvent, string>>
   options: Partial<Record<OptionField, string[]>>
@@ -44,18 +48,20 @@ export function emptyCustomization(): ScenarioCustomization {
 export function normalizeCustomization(value: ScenarioCustomization, images: string[]): ScenarioCustomization {
   const result = emptyCustomization()
   if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null }
+  if (value.gift) result.gift = { kind: value.gift.kind, surprise: value.gift.surprise.trim(), handover: value.gift.handover.trim() }
   if (value.opening) result.opening = { ...value.opening }
   for (const [key, text] of Object.entries(value.titles)) if (text?.trim()) result.titles[key as RecipientStep] = text.trim()
   for (const [key, text] of Object.entries(value.buttons)) if (text?.trim()) result.buttons[key as FlowEvent] = text.trim()
   for (const [key, options] of Object.entries(value.options)) {
     const clean = (options ?? []).map(text => text.trim()).filter(Boolean)
+      .filter((text, index, list) => list.findIndex(item => item.toLowerCase() === text.toLowerCase()) === index)
     if (clean.length) result.options[key as OptionField] = clean
   }
   for (const [key, id] of Object.entries(value.photos)) if (id && images.includes(id)) result.photos[key as RecipientStep] = id
   return result
 }
-export const stageLabels: Record<RecipientStep, string> = { opening: 'Открытие', message: 'Послание', decision: 'Приглашение', preferences: 'Выбор деталей', accepted: 'Согласие', declined: 'Отказ', finished: 'Завершение' }
-export const buttonLabels: Record<FlowEvent, string> = { open: 'Открыть', continue: 'Продолжить', accept: 'Да, с удовольствием', decline: 'Нет, спасибо', finish: 'Готово' }
+export const stageLabels: Record<RecipientStep, string> = { opening: 'Открытие', message: 'Послание', decision: 'Приглашение', preferences: 'Выбор деталей', accepted: 'Согласие', declined: 'Отказ', finished: 'Завершение', gift: 'Сюрприз', wish: 'Пожелание' }
+export const buttonLabels: Record<FlowEvent, string> = { open: 'Открыть', continue: 'Продолжить', accept: 'Да, с удовольствием', decline: 'Нет, спасибо', finish: 'Готово', reveal: 'Открыть сюрприз' }
 
 
 export const choiceFields: readonly { id: ChoiceKey, label: string, type: 'date' | 'time' | 'text', placeholder: string }[] = [
@@ -73,7 +79,9 @@ export function defaultScenario(category: string): ScenarioSettings {
 
 export function transition(step: RecipientStep, event: FlowEvent, settings: ScenarioSettings): RecipientStep {
   if (step === 'opening' && event === 'open') return 'message'
-  if (step === 'message' && event === 'continue') return settings.mode === 'invitation' ? 'decision' : 'finished'
+  if (step === 'message' && event === 'continue') return settings.mode === 'invitation' ? 'decision' : settings.scenario?.gift ? 'gift' : 'finished'
+  if (step === 'gift' && event === 'reveal') return 'wish'
+  if (step === 'wish' && event === 'finish') return 'finished'
   if (step === 'decision' && event === 'accept') return 'preferences'
   if (step === 'decision' && event === 'decline') return 'declined'
   if (step === 'preferences' && event === 'finish') return 'accepted'
@@ -89,7 +97,7 @@ export function collectAnswers(fields: readonly ChoiceKey[], answers: RecipientA
   return result
 }
 
-export type ChoiceOwner = 'author' | 'recipient'
+export type ChoiceOwner = 'author' | 'recipient' | 'omitted'
 export interface MeetingPlan {
   owners: Partial<Record<ChoiceKey, ChoiceOwner>>
   values: RecipientAnswer
@@ -113,11 +121,18 @@ export function meetingPlanError(plan?: MeetingPlan | null): string {
 export function meetingAnswers(plan: MeetingPlan | null | undefined, answers: RecipientAnswer): RecipientAnswer {
   const result = { ...answers }
   if (plan) for (const field of choiceFields) {
-    if (plan.owners[field.id] === 'author') {
-      result[field.id] = undefined
-      const value = plan.values[field.id]?.trim()
-      if (value) result[field.id] = value
-    }
+    if (plan.owners[field.id] === 'omitted') result[field.id] = undefined
+    if (plan.owners[field.id] === 'author') result[field.id] = plan.values[field.id]
   }
   return collectAnswers(choiceFields.map(field => field.id), result)
 }
+
+export type GiftKind = 'birthday' | 'winter' | 'spring'
+export interface GiftPlan { kind: GiftKind, surprise: string, handover: string }
+export interface GiftReply { choice: string, note: string }
+export const giftKinds = new Map<string, GiftKind>([['birthday', 'birthday'], ['new-year', 'winter'], ['spring', 'spring']])
+export const giftProfiles = {
+  birthday: { heading: 'Подарок на день рождения', question: 'Какой подарок тебя порадует?', choices: ['Впечатление', 'Книга', 'Что-то для хобби', 'Сюрприз на твой выбор'] },
+  winter: { heading: 'Сюрприз под ёлкой', question: 'Что добавит новогоднего настроения?', choices: ['Зимняя прогулка', 'Вечер с какао', 'Подарок под ёлкой', 'Новогодний сюрприз'] },
+  spring: { heading: 'Весенний сюрприз', question: 'Что тебя порадует 8 Марта?', choices: ['Букет', 'Любимый десерт', 'Прогулка вдвоём', 'Сюрприз на твой выбор'] },
+} satisfies Record<GiftKind, { heading: string, question: string, choices: string[] }>

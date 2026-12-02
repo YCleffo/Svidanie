@@ -30,6 +30,7 @@ from app.invitations.access import (
 )
 from app.invitations.attachments import configure_attachments, ids, views
 from app.invitations.contracts import (
+    GIFT_CATEGORIES,
     AccessStatus,
     AdminInvitation,
     AdminInvitationPage,
@@ -63,6 +64,12 @@ def validate_content(content: InvitationPersonalization, snapshot: Snapshot) -> 
         content.background
     ):
         raise HTTPException(422, "Background unavailable")
+    gift = content.scenario.gift
+    if gift and (
+        snapshot.template.mode != "greeting"
+        or gift.kind != GIFT_CATEGORIES.get(snapshot.category_id)
+    ):
+        raise HTTPException(422, "Gift scenario unavailable for this template")
 
 
 async def validate_scenario_media(
@@ -286,6 +293,7 @@ async def recipient(token: Token, request: Request) -> PublicInvitation:
         attachments = await views(db, row)
         assert row.expires_at is not None
         return PublicInvitation(
+            category_id=snapshot.category_id,
             title=InvitationContent.model_validate(row.content).scenario.titles.get("message")
             or snapshot.template.title,
             default_message=snapshot.template.message,

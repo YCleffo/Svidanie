@@ -6,6 +6,12 @@ export default defineNuxtConfig({
   css: ['@fontsource-variable/fredoka', '@fontsource-variable/nunito', '~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
   devtools: { enabled: false },
-  typescript: { strict: true },
+  typescript: {
+    strict: true,
+    nodeTsConfig: {
+      include: ['../playwright.config.ts', '../vitest.config.ts', '../e2e/**/*.ts', '../tests/**/*.ts'],
+      compilerOptions: { types: ['node'] },
+    },
+  },
   app: { head: { htmlAttrs: { lang: 'ru' } } },
 })

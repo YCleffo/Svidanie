@@ -20,9 +20,9 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import OpeningEditor from '~/components/preview/OpeningEditor.vue'
 import AttachmentPicker from '~/components/preview/AttachmentPicker.vue'
 import { utcDateTime } from '#shared/utils/invitation-access'
-import ScenarioEditor from '~/components/preview/ScenarioEditor.vue'
+import GiftPlanEditor from '~/components/preview/GiftPlanEditor.vue'
 import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
-import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, meetingPlanError } from '#shared/utils/recipient-flow'
+import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, giftKinds, meetingPlanError, type GiftPlan } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
@@ -64,9 +64,13 @@ async function showRecipient() {
 function backToEditor() { document.getElementById('constructor-editor')?.scrollIntoView({ block: 'start' }) }
 const { media, error, select, clear } = useLocalMedia()
 const custom = ref({ ...emptyCustomization(), meeting: defaultMeetingPlan() } as ReturnType<typeof emptyCustomization>)
-const previewMedia = computed(() => media.value ? { ...media.value, id: 'local-preview' } : null)
-const customDraft = computed(() => ({ ...draft, title: custom.value.titles.message?.trim() || draft.title }))
-const customSettings = computed(() => ({ ...scenario.value, scenario: custom.value }))
+const giftKind = computed(() => scenario.value.mode === 'greeting' ? giftKinds.get(draft.category) : undefined)
+const gift = ref<GiftPlan | null>(null)
+watch(giftKind, kind => { gift.value = kind ? { kind, surprise: '', handover: '' } : null }, { immediate: true })
+const customSettings = computed(() => ({
+  ...scenario.value,
+  scenario: { ...custom.value, meeting: scenario.value.mode === 'invitation' ? custom.value.meeting : null, gift: gift.value },
+}))
 const telegram = useTelegram()
 const authenticated = ref(false)
 const assets = ref<InvitationMedia[]>([])
@@ -80,11 +84,6 @@ const previews = computed<LocalMedia[]>(() => [
   }),
   ...pending.value.flatMap(item => item.preview ? [item.preview] : []),
 ])
-const imageChoices = computed(() => branding.value.mediaEnabled ? [
-  ...assetIds.value.filter(id => assets.value.some(a => a.id === id && a.kind === 'image')).map(id => ({ id, label: 'Фото ' + id.slice(0,8) })),
-  ...pending.value.filter(item => item.kind === 'image').map(item => ({ id: item.id, label: item.file.name })),
-  ...(previewMedia.value?.kind === 'image' ? [{ id: 'local-preview', label: previewMedia.value.name }] : []),
-] : [])
 function removePending(index: number) {
   const item = pending.value[index]
   if (item?.preview) URL.revokeObjectURL(item.preview.url)
@@ -130,12 +129,9 @@ async function saveInvitation() {
       const asset = await $fetch<InvitationMedia>('/api/media/' + item.kind, { method: 'POST', body: item.file, headers: { 'Content-Type': 'application/octet-stream' } })
       assets.value = [asset, ...assets.value]
       assetIds.value = [...assetIds.value, asset.id]
-      for (const stage of Object.keys(custom.value.photos) as (keyof typeof custom.value.photos)[]) {
-        if (custom.value.photos[stage] === item.id) custom.value.photos[stage] = asset.id
-      }
       removePending(0)
     }
-    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization(custom.value, branding.value.mediaEnabled ? assetIds.value.filter(id => assets.value.some(a => a.id === id && a.kind === 'image')) : []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
+    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization(customSettings.value.scenario, []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
     pin.value = ''
   } catch { saveError.value = 'Не удалось сохранить открытку. Проверьте авторизацию, шаблон и файл.' }
   finally { saving.value = false }
@@ -201,11 +197,12 @@ function previous() { if (step.value > 0) step.value-- }
             <AttachmentPicker v-model="assetIds" :assets="assets" :max="5 - pending.length" :disabled="saving || !!saved" />
           </div>
           <MeetingPlanEditor v-if="scenario.mode === 'invitation'" v-model="custom" :disabled="saving || !!saved" />
-          <ScenarioEditor v-model="custom" :mode="scenario.mode" :images="imageChoices" :disabled="saving || !!saved" />
+          <GiftPlanEditor v-else-if="gift" v-model="gift" :disabled="saving || !!saved" />
         </div>
         <div v-else class="editor-content">
           <h2>Как получатель увидит ваше послание</h2>
           <p v-if="scenario.mode === 'invitation'">После согласия получатель увидит ваш выбор и сможет заполнить оставленные ему детали встречи.</p>
+          <p v-else-if="gift">Получатель увидит послание и сюрприз, а затем сможет выбрать подарок или оставить пожелание.</p>
           <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
           <BaseButton :disabled="!!openingIssue" @click="showRecipient">Посмотреть глазами получателя</BaseButton>
@@ -233,9 +230,9 @@ function previous() { if (step.value > 0) step.value-- }
       <aside id="recipient-preview" ref="previewPanel" class="preview-panel live-preview-panel" :data-theme="draft.theme" aria-label="Предпросмотр">
         <div class="live-preview-heading"><p class="eyebrow">Живой предпросмотр</p><MotionToggle /></div>
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
-        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="customDraft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? previewMedia : null" :attachments="branding.mediaEnabled ? previews : []" embedded />
+        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? media : null" :attachments="branding.mediaEnabled ? previews : []" embedded />
         <template v-if="previewMode === 'card'">
-          <InvitationCard :draft="customDraft" />
+          <InvitationCard :draft="draft" />
           <LocalMediaPreview v-if="branding.mediaEnabled && media" :media="media" />
           <LocalMediaPreview v-for="item in branding.mediaEnabled ? previews : []" :key="item.url" :media="item" />
         </template>

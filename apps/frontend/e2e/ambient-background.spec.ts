@@ -64,6 +64,8 @@ test('ambient settings, persistent pause and greeting fountain', async ({ page }
   await expect(preview.locator('.ambient-burst')).toHaveCount(1)
   await expect(preview.locator('.ambient-burst')).toHaveCount(0)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
+  await preview.getByRole('button', { name: 'Открыть сюрприз' }).click()
+  await preview.getByRole('button', { name: 'Завершить' }).click()
   await expect(preview.locator('.ambient-burst--fountain')).toHaveCount(1)
   await expect(preview.locator('.ambient-burst')).toHaveCount(0)
 })

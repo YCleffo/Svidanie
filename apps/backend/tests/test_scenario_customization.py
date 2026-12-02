@@ -3,7 +3,14 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from app.invitations.contracts import InvitationContent, RecipientReply, ScenarioCustomization
+from app.invitations.contracts import (
+    GiftReply,
+    InvitationContent,
+    MeetingLocation,
+    RecipientReply,
+    ScenarioCustomization,
+)
+from bot.notifications import reply_message
 
 
 def test_legacy_defaults_and_custom_choices() -> None:
@@ -130,3 +137,41 @@ def test_mixed_meeting_plan_protects_author_values() -> None:
 def test_invalid_meeting_plan(plan: dict[str, object]) -> None:
     with pytest.raises(ValidationError):
         ScenarioCustomization.model_validate({"meeting": plan})
+
+
+def test_omitted_meeting_fields_are_rejected() -> None:
+    content = InvitationContent.model_validate(
+        {
+            "recipient": "",
+            "message": "",
+            "theme": "rose",
+            "mode": "invitation",
+            "scenario": {"meeting": {"owners": {"place": "omitted", "food": "omitted"}}},
+        }
+    )
+    assert content.accepts(RecipientReply(decision="accepted", answers={"activity": "Бильярд"}))
+    assert not content.accepts(RecipientReply(decision="accepted", answers={"food": "Пицца"}))
+    assert not content.accepts(RecipientReply(decision="accepted", answers={"place": "Парк"}))
+    assert not content.accepts(
+        RecipientReply(decision="accepted", location=MeetingLocation(latitude=55, longitude=37))
+    )
+
+
+def test_gift_reply_requires_a_gift_and_appears_in_telegram_message() -> None:
+    legacy = InvitationContent.model_validate(
+        {"recipient": "", "message": "", "theme": "rose", "mode": "greeting"}
+    )
+    gift = InvitationContent.model_validate(
+        {**legacy.model_dump(), "scenario": {"gift": {"kind": "birthday"}}}
+    )
+    response = RecipientReply(
+        decision="finished", gift=GiftReply(choice="Книга", note="Спасибо за подарок!")
+    )
+    assert gift.accepts(response)
+    assert not legacy.accepts(response)
+    assert gift.accepts(RecipientReply(decision="finished"))
+    assert "Идея для подарка: Книга" in reply_message(response)
+    assert "Пожелание: Спасибо за подарок!" in reply_message(response)
+    assert "Занятие: Бильярд" in reply_message(
+        RecipientReply(decision="accepted", answers={"activity": "Бильярд"})
+    )
