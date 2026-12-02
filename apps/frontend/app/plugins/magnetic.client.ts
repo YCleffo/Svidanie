@@ -12,7 +12,7 @@ const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit,
 const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .ambient-editor .ambient-toggle, .constructor-shell .ui-button, .cookie-actions button'
 function limits(host: HTMLElement) {
   if (host.matches('.faq-item')) return { strength: .035, x: 4, y: 2 }
-  if (host.matches('.base-segmented')) return { strength: .04, x: 2, y: 2 }
+  if (host.matches('.base-segmented, .player-controls button')) return { strength: .04, x: 2, y: 2 }
   if (host.matches(compactSelector)) return { strength: .025, x: 1.5, y: 1.5 }
   if (host.matches('.landing-card-wrap, .local-media-preview')) return { strength: .055, x: 5, y: 5 }
   return { strength: .12, x: 12, y: 7 }

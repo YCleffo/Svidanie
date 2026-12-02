@@ -2,7 +2,7 @@
 import { CalendarDays, Clock, ChevronLeft, ChevronRight, X, Check } from '@lucide/vue'
 import BaseTimeWheel from './BaseTimeWheel.vue'
 
-const props = defineProps<{ mode: 'date' | 'time' | 'datetime-local', label: string, modelValue?: string, required?: boolean, relatedDate?: string, preserveExisting?: boolean }>()
+const props = defineProps<{ mode: 'date' | 'time' | 'datetime-local', label: string, modelValue?: string, required?: boolean, relatedDate?: string, preserveExisting?: boolean, hideLabel?: boolean }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
 const id = useId()
 const root = useTemplateRef<HTMLElement>('root')
@@ -202,7 +202,7 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
 
 <template>
   <div ref="root" class="temporal-field" @keydown.esc.stop.prevent="close(true)">
-    <label :for="id" class="field-label">{{ label }}</label>
+    <label :for="id" class="field-label" :class="{ 'sr-only': hideLabel }">{{ label }}</label>
     <div class="temporal-input-wrap">
       <input :id="id" ref="input" class="ui-input temporal-input" type="text" :value="raw" :required="required" :aria-invalid="invalid" :placeholder="mode === 'date' ? 'дд.мм.гггг' : mode === 'time' ? 'чч:мм' : 'дд.мм.гггг чч:мм'" autocomplete="off" :maxlength="mode === 'datetime-local' ? 16 : mode === 'date' ? 10 : 5" @input="edit" @blur="!invalid && (raw = format(modelValue ?? ''))" @keydown.alt.down.prevent="toggle">
       <button v-if="raw" type="button" class="temporal-icon temporal-clear" :aria-label="'Очистить: ' + label" @click="clear"><X :size="17" aria-hidden="true"/></button>

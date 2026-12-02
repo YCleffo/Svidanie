@@ -12,16 +12,17 @@ import ScratchReveal from './ScratchReveal.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { MeetingLocation, RecipientReply } from '#shared/types/invitations'
 import BaseButton from '~/components/ui/BaseButton.vue'
-import InvitationCard from '~/components/preview/InvitationCard.vue'
+import MessageMedia from './MessageMedia.vue'
 import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
-import type { LocalMedia } from '#shared/utils/media-preview'
+import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
 import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type OptionField, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
-const props = defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>()
+const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
-const step = ref<RecipientStep>('opening')
+type ExperienceStep = RecipientStep | 'media'
+const step = ref<ExperienceStep>('opening')
 const opening = computed(() => props.settings.scenario?.opening)
 const previewAnswer = ref('')
 const previewPinError = ref(false)
@@ -69,10 +70,10 @@ watch(step, value => { if (['message', 'wish', 'accepted', 'finished'].includes(
 const stageElement = useTemplateRef<HTMLElement>('stageElement')
 const root = useTemplateRef<HTMLElement>('root')
 let focusNext = false
-const progressSteps = computed<RecipientStep[]>(() => {
-  if (gift.value) return ['opening', 'message', 'gift', 'wish', 'finished']
-  if (props.settings.mode === 'greeting' || props.answered) return ['opening', 'message', 'finished']
-  return ['opening', 'message', 'decision', 'preferences', 'accepted']
+const progressSteps = computed<ExperienceStep[]>(() => {
+  const steps: ExperienceStep[] = gift.value ? ['opening', 'message', 'gift', 'wish', 'finished'] : props.settings.mode === 'greeting' || props.answered ? ['opening', 'message', 'finished'] : ['opening', 'message', 'decision', 'preferences', 'accepted']
+  if (mediaLayout.value.separate.length) steps.splice(2, 0, 'media')
+  return steps
 })
 const progress = computed(() => {
   if (['accepted', 'declined', 'finished'].includes(step.value)) return progressSteps.value.length
@@ -100,12 +101,14 @@ function chooseGift(choice: string) {
   giftChoice.value = giftChoice.value === choice ? '' : choice
   customGiftChoice.value = ''
 }
-function title(fallback: string) { return customization.value?.titles[step.value]?.trim() || fallback }
+function title(fallback: string) { return (step.value === 'media' ? undefined : customization.value?.titles[step.value]?.trim()) || fallback }
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
 function options(field: string) { return customization.value?.options[field as OptionField]?.map(item => item.trim()).filter(Boolean) ?? [] }
 const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media ? [props.media] : [])])
-const stagePhoto = computed(() => mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value]))
+const stagePhoto = computed(() => step.value === 'media' ? undefined : mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value as RecipientStep]))
 const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
+const mediaLayout = computed(() => splitMedia(generalMedia.value, customization.value?.media_layout))
+watch(() => mediaLayout.value.separate.length, count => { if (!count && step.value === 'media') step.value = 'message' })
 const messageDraft = computed(() => ({ ...props.draft, title: customization.value?.titles.message?.trim() || props.draft.title }))
 const plan = computed(() => customization.value?.meeting)
 const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields.filter(field => plan.value?.owners[field.id] !== 'omitted') : [])
@@ -119,7 +122,8 @@ const busy = ref(false)
 const error = ref('')
 async function go(event: FlowEvent) {
   if (busy.value) return
-  const next = props.live && props.answered && props.settings.mode === 'invitation' && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
+  const logicalStep = step.value === 'media' ? 'message' : step.value
+  const next: ExperienceStep = step.value === 'message' && event === 'continue' && mediaLayout.value.separate.length ? 'media' : props.live && props.answered && props.settings.mode === 'invitation' && logicalStep === 'message' && event === 'continue' ? 'finished' : transition(logicalStep, event, props.settings)
   if (next === step.value) return
   if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   if (!props.live) {
@@ -201,8 +205,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         </template>
       </template>
       <template v-else-if="step === 'message'">
-        <InvitationCard :draft="messageDraft" :live="live" />
-        <LocalMediaPreview v-for="item in generalMedia" :key="item.url" :media="item" />
+        <MessageMedia :draft="messageDraft" :items="generalMedia" :layout="customization?.media_layout" :live="live" :active="active" />
+        <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
+      </template>
+      <template v-else-if="step === 'media'">
+        <h2>Для тебя</h2>
+        <LocalMediaPreview v-for="item in mediaLayout.separate" :key="item.url" :media="item" :active="active" data-media-placement="step" />
         <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'gift' && gift && giftProfile">
@@ -245,7 +253,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
             </div>
             <BaseTemporalPicker v-else-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
             <BaseLocationPicker v-else-if="field.id === 'place'" v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :suggestions="options(field.id)" :required="!plan" />
-            <MeetingChoice v-else-if="plan && (field.id === 'food' || field.id === 'drinks' || field.id === 'activity')" v-model="answers[field.id]" :field="field.id" :label="field.label" :placeholder="field.placeholder" :options="options(field.id)" />
+            <MeetingChoice v-else-if="field.id === 'food' || field.id === 'drinks' || field.id === 'activity'" v-model="answers[field.id]" :legacy="!plan" :field="field.id" :label="field.label" :placeholder="field.placeholder" :options="customization?.options[field.id]" />
             <label v-else class="field">
               <span class="field-label">{{ field.label }}</span>
               <select v-if="options(field.id).length" v-model="answers[field.id]" class="ui-input"><option value="">Не выбирать</option><option v-for="option in options(field.id)" :key="option" :value="option">{{ option }}</option></select>
@@ -266,10 +274,14 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
       <p v-if="!live && ['accepted', 'declined', 'finished'].includes(step)" class="demo-note">Демонстрация: ответ никуда не отправлен.</p>
     </div>
+    <div v-if="step !== 'opening' && mediaLayout.audio.length" :key="previewRun" class="recipient-music" aria-label="Музыка">
+      <LocalMediaPreview v-for="item in mediaLayout.audio" :key="item.url" :media="item" :active="active" />
+    </div>
   </section>
 </template>
 
 <style scoped>
+.recipient-music{display:grid;gap:8px;margin-top:12px;min-width:0}
 .gift-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gift-options { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; padding: 0; border: 0; }
 .gift-options legend { margin-bottom: .5rem; font-weight: 700; }

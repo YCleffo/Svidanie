@@ -1,3 +1,4 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { loginMiniApp } from './helpers/auth'
@@ -81,10 +82,9 @@ test('a published birthday gift plays both attachments and lets its recipient se
       await expect(media).toHaveJSProperty('paused', true)
       await player.getByRole('button', { name: 'Выключить звук' }).click()
       await expect(media).toHaveJSProperty('muted', true)
-      await player.getByRole('slider', { name: 'Громкость' }).press('Home')
-      await expect(media).toHaveJSProperty('volume', 0)
+      await expect(player.getByRole('slider', { name: 'Громкость' })).toHaveCount(0)
       await player.getByRole('button', { name: 'Включить звук' }).click()
-      await expect(media).toHaveJSProperty('volume', 1)
+      await expect(media).toHaveJSProperty('muted', false)
       await timeline.press('Home')
       await timeline.press('ArrowRight')
       await expect.poll(() => media.evaluate((element: HTMLMediaElement) => element.currentTime)).toBeGreaterThan(0)
@@ -122,6 +122,7 @@ test('a published birthday gift plays both attachments and lets its recipient se
 test('a New Year preview shows five steps and a seasonal choice', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/constructor?category=new-year')
+  await openMobilePreview(page)
   const card = page.getByRole('region', { name: 'Сценарий получателя' })
   await expect(card.getByText('Этап 1 из 5')).toBeVisible()
   await card.getByRole('button', { name: 'Открыть', exact: true }).click()

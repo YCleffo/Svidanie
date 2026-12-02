@@ -1,3 +1,4 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 
@@ -14,11 +15,13 @@ for (const width of [390, 1280]) {
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.route(/https:\/\/(tile\.openstreetmap\.org|maps\.geoapify\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }))
     await page.goto('/constructor?category=meeting')
+    await openMobilePreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
     await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
     await preview.getByRole('button', { name: 'Продолжить' }).click()
     await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
     const sticky = page.locator('#recipient-preview')
+    const growing = width < 760 ? preview.locator('.recipient-stage') : sticky
     const finish = preview.locator('.recipient-form > button[type=submit]')
     for (const [name, panelName] of [
       ['Выбрать: Дата', 'Выбор: Дата'],
@@ -29,12 +32,13 @@ for (const width of [390, 1280]) {
       await trigger.scrollIntoViewIfNeeded()
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
       const before = await geometry(sticky)
+      const beforeContent = await geometry(growing)
       const oldFinish = (await finish.boundingBox())!.y
       await trigger.click()
       const panel = preview.getByRole('group', { name: panelName, exact: true })
       await expect(panel).toBeVisible()
       if (name === 'Открыть карту') await expect(panel.getByRole('region', { name: 'Карта выбора места' })).toBeVisible()
-      await expect.poll(async () => (await geometry(sticky)).height).toBeGreaterThan(before.height + 100)
+      await expect.poll(async () => (await geometry(growing)).height).toBeGreaterThan(beforeContent.height + 100)
       await expect.poll(async () => Math.abs((await geometry(sticky)).top - before.top)).toBeLessThan(2)
       expect(await page.evaluate(() => window.scrollY)).toBe(before.scroll)
       const input = trigger.locator('..').locator('input').first()

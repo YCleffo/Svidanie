@@ -1,9 +1,11 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { fillMeetingTime } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 async function preferences(page: Page) {
   await page.goto('/constructor?category=meeting')
+  await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()
@@ -51,6 +53,7 @@ test('creator suggestions do not restrict free-text location', async ({ page }) 
   await choices.getByText('Место — свои варианты', { exact: true }).click()
   await choices.getByRole('button', { name: 'Добавить вариант' }).click()
   await choices.getByLabel('Место — вариант 1').fill('Кафе')
+  await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { choiceFields, collectAnswers, defaultScenario, meetingAnswers, defaultMeetingPlan, meetingPlanError, normalizeCustomization, emptyCustomization } from '../shared/utils/recipient-flow'
+import { choiceFields, collectAnswers, defaultScenario, meetingAnswers, defaultMeetingPlan, meetingPlanError, normalizeCustomization, emptyCustomization, defaultMeetingOptions, meetingOptions } from '../shared/utils/recipient-flow'
 
 describe('recipient-owned planning', () => {
   it('uses one fixed order and allows free choices', () => {
@@ -15,6 +15,17 @@ describe('recipient-owned planning', () => {
 
 
 describe('mixed meeting planning', () => {
+  it('starts with independent copies of all presets and preserves explicit empty lists', () => {
+    const options = defaultMeetingOptions()
+    expect(options.food).toEqual(meetingOptions.food)
+    expect(options.drinks).toEqual(meetingOptions.drinks)
+    expect(options.activity).toEqual(meetingOptions.activity)
+    options.food!.splice(0)
+    expect(defaultMeetingOptions().food).toEqual(meetingOptions.food)
+    const normalized = normalizeCustomization({ ...emptyCustomization(), meeting: defaultMeetingPlan(), options }, [])
+    expect(normalized.options.food).toEqual([])
+    expect(normalized.options.activity).toEqual(meetingOptions.activity)
+  })
   it('merges fixed author values without allowing recipient overrides', () => {
     const plan = defaultMeetingPlan()
     plan.owners.food = 'author'

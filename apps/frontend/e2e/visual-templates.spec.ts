@@ -1,3 +1,4 @@
+import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 390, 1280]) {
@@ -7,12 +8,15 @@ for (const width of [320, 390, 1280]) {
     await page.goto('/constructor')
     await page.getByRole('button', { name: 'Свидание', exact: true }).click()
     await page.getByRole('button', { name: /Вечер вдвоём/ }).click()
+    await openMobilePreview(page)
     await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
     const card = page.locator('.invitation-card')
     await expect(card).toHaveAttribute('data-theme', 'midnight')
     await expect(card).toHaveAttribute('data-animation', 'unfold')
     expect(await card.locator('.envelope-paper').evaluate(node => getComputedStyle(node).animationName)).toBe('none')
+    await closeMobilePreview(page)
     await page.getByRole('button', { name: 'Розовый', exact: true }).click()
+    await openMobilePreview(page)
     await expect(card).toHaveAttribute('data-theme', 'rose')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })

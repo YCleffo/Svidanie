@@ -76,6 +76,23 @@ def test_invalid_customization(data: dict[str, object]) -> None:
         ScenarioCustomization.model_validate(data)
 
 
+def test_meeting_options_allow_full_presets_and_explicit_empty_list() -> None:
+    choices = [str(i) for i in range(30)]
+    scenario = ScenarioCustomization.model_validate(
+        {"meeting": {}, "options": {"food": choices, "activity": []}}
+    )
+    assert scenario.options["food"] == choices
+    assert scenario.options["activity"] == []
+    with pytest.raises(ValidationError):
+        ScenarioCustomization.model_validate(
+            {"meeting": {}, "options": {"food": choices + ["extra"]}}
+        )
+    with pytest.raises(ValidationError):
+        ScenarioCustomization.model_validate(
+            {"meeting": {}, "options": {"food": [" "]}}
+        )
+
+
 def test_mixed_meeting_plan_protects_author_values() -> None:
     content = InvitationContent.model_validate(
         {

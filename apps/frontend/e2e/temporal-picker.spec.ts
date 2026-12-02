@@ -1,3 +1,4 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1280]) {
@@ -23,6 +24,7 @@ for (const width of [320, 1280]) {
     await editor.getByRole('button', { name: 'Очистить: ' + label }).click()
     await expect(field).toHaveValue('')
     await editor.getByRole('button', { name: 'Конверт', exact: true }).click()
+    await openMobilePreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
     await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
     await preview.getByRole('button', { name: 'Продолжить' }).click()

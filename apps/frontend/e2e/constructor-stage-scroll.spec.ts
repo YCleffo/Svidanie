@@ -30,6 +30,7 @@ for (const width of [390, 1280]) {
     await verifyStage(1)
     await editor.getByLabel('Имя получателя').fill('Саша')
     await next.scrollIntoViewIfNeeded()
+    if (width < 760) await editor.evaluate(el => window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 100))
     const oldScroll = await page.evaluate(() => window.scrollY)
     await next.click()
     await verifyStage(2)

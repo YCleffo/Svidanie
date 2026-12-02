@@ -18,6 +18,7 @@ test('recipient can accept, choose preferences, restart and decline', async ({ p
   await preview.getByLabel('Дата', { exact: true }).fill(futureDate)
   await preview.getByLabel('Время', { exact: true }).fill('18:30')
   await preview.getByLabel('Место').fill('Парк')
+  await preview.getByRole('button', { name: 'Варианты: Еда' }).click()
   await preview.getByRole('button', { name: 'Пицца', exact: true }).click()
   await preview.getByRole('button', { name: 'Готово' }).click()
   await expect(preview.getByRole('heading', { name: 'До встречи!' })).toBeVisible()

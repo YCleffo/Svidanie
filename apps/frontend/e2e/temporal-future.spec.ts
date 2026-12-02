@@ -1,3 +1,4 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const [timezoneId, today, tomorrow, yesterday, hour] of [
@@ -33,6 +34,7 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         await opening.fill(today + 'T' + h + ':45')
         await expect(opening).toHaveAttribute('aria-invalid', 'true')
         await editor.getByRole('button', { name: 'Конверт', exact: true }).click()
+        await openMobilePreview(page)
         const preview = page.getByRole('region', { name: 'Сценарий получателя' })
         await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
         await preview.getByRole('button', { name: 'Продолжить' }).click()

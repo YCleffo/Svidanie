@@ -1,3 +1,4 @@
+import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 390, 430, 1280, 1920]) {
@@ -16,11 +17,13 @@ for (const width of [320, 390, 430, 1280, 1920]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.getByRole('button', { name: 'Сердечки', exact: true }).click()
     await expect(layer).toHaveAttribute('data-effect', 'hearts')
+    await openMobilePreview(page)
     await page.getByRole('button', { name: 'Отключить эффекты' }).click()
     await expect(layer).toHaveAttribute('data-paused', 'true')
     await expect(layer).toHaveCSS('opacity', '0')
     await expect(layer.locator('.ambient-particle').first()).toHaveCSS('animation-play-state', 'paused')
     await page.getByRole('button', { name: 'Включить эффекты' }).click()
+    await closeMobilePreview(page)
     await expect(layer).toHaveCSS('opacity', '1')
     await expect(layer).toHaveAttribute('data-paused', 'false')
     await page.getByRole('button', { name: 'Далее' }).click()
@@ -103,6 +106,7 @@ test('particles actually move inside the measured viewport and card', async ({ p
   await expect(layer.locator('.ambient-particle')).toHaveCount(4)
   const flower = layer.locator('.ambient-particle').first()
   expect(await flower.evaluate(node => parseFloat(getComputedStyle(node).width))).toBeGreaterThanOrEqual(36)
+  await openMobilePreview(page)
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
   const cardLayer = page.locator('.invitation-card > .ambient-layer')
   await expect(cardLayer).toHaveAttribute('data-effect', 'flowers')

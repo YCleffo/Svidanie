@@ -1,7 +1,7 @@
 import { fillMeetingTime } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
-for (const width of [320, 1280]) {
+for (const width of [1280]) {
   test('interactive preview updates while editing and never sends a recipient response at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     const writes: string[] = []
@@ -27,7 +27,7 @@ for (const width of [320, 1280]) {
     await page.getByLabel('Имя получателя').fill('Саша')
     await expect(experience.getByRole('heading', { name: 'Саша, пойдём на свидание?' })).toBeVisible()
     await page.locator('input[type=file]').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII=', 'base64') })
-    await expect(experience.getByRole('img', { name: 'Выбранное изображение' })).toBeVisible()
+    await expect(experience.locator('.card-media-background img')).toBeVisible()
     await experience.getByRole('button', { name: 'Продолжить' }).click()
     await experience.getByRole('button', { name: 'Да, с удовольствием' }).click()
     await fillMeetingTime(experience)

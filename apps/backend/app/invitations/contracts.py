@@ -130,14 +130,19 @@ class ScenarioCustomization(Contract):
         OptionField,
         Annotated[
             list[Annotated[str, Field(min_length=1, max_length=120)]],
-            Field(min_length=1, max_length=6),
+            Field(max_length=30),
         ],
     ] = Field(default_factory=dict[OptionField, list[str]], max_length=4)
     photos: dict[Stage, UUID] = Field(default_factory=dict[Stage, UUID], max_length=9)
+    media_layout: dict[UUID, Literal["above", "below", "background", "step"]] = Field(
+        default_factory=dict[UUID, Literal["above", "below", "background", "step"]], max_length=5
+    )
 
     @model_validator(mode="after")
     def validate_options(self) -> "ScenarioCustomization":
         for options in self.options.values():
+            if self.meeting is None and not 1 <= len(options) <= 6:
+                raise ValueError("Legacy invitations require 1 to 6 options")
             if len({item.casefold() for item in options}) != len(options):
                 raise ValueError("Duplicate answer options")
         return self

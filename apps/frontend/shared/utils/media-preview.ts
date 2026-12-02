@@ -7,6 +7,30 @@ export interface LocalMedia {
   readonly kind: MediaKind
 }
 
+export type MediaPlacement = 'above' | 'below' | 'background' | 'step'
+export type MediaLayout = Record<string, MediaPlacement>
+export function mediaKey(item: LocalMedia): string { return item.id ?? 'local' }
+export function splitMedia(items: readonly LocalMedia[], layout?: MediaLayout) {
+  const result = { above: [] as LocalMedia[], below: [] as LocalMedia[], separate: [] as LocalMedia[], audio: [] as LocalMedia[], background: undefined as LocalMedia | undefined }
+  for (const item of items) {
+    if (item.kind === 'audio') { result.audio.push(item); continue }
+    const placement = layout?.[mediaKey(item)] ?? 'below'
+    if (placement === 'background' && !result.background) result.background = item
+    else if (placement === 'above') result.above.push(item)
+    else if (placement === 'step') result.separate.push(item)
+    else result.below.push(item)
+  }
+  return result
+}
+export function persistMediaLayout(layout: MediaLayout | undefined, ids: readonly string[], remap: Record<string, string> = {}): MediaLayout {
+  const result: MediaLayout = {}
+  for (const [key, placement] of Object.entries(layout ?? {})) {
+    const id = remap[key] ?? key
+    if (ids.includes(id)) result[id] = placement
+  }
+  return result
+}
+
 export const mediaLimits: Record<MediaKind, number> = {
   image: 10 * 1024 * 1024,
   audio: 20 * 1024 * 1024,

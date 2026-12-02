@@ -32,3 +32,22 @@ def test_attachment_reference_query() -> None:
     assert "invitation_attachments.media_id = media_assets.id" in sql
     assert "FROM invitations, media_assets" not in sql
     assert "FROM invitation_attachments, media_assets" not in sql
+
+
+def test_media_placement_contract() -> None:
+    from app.invitations.contracts import ScenarioCustomization
+
+    first, second = uuid4(), uuid4()
+    scenario = ScenarioCustomization(media_layout={first: "background", second: "step"})
+    assert scenario.model_dump(mode="json")["media_layout"] == {
+        str(first): "background",
+        str(second): "step",
+    }
+    assert ScenarioCustomization().media_layout == {}
+    for payload in (
+        {"media_layout": {"local": "above"}},
+        {"media_layout": {first: "unknown"}},
+        {"media_layout": {uuid4(): "below" for _ in range(6)}},
+    ):
+        with pytest.raises(ValidationError):
+            ScenarioCustomization.model_validate(payload)

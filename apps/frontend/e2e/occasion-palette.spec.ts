@@ -1,3 +1,4 @@
+import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [390, 1440]) {
@@ -45,6 +46,7 @@ for (const width of [390, 1440]) {
     await expect(page.locator('.occasion-constructor')).toHaveAttribute('data-audience', 'him')
     await expect(page.locator('.occasion-constructor .legal-footer')).toHaveCount(1)
     await expect(page.locator('.legal-footer')).toHaveCSS('color', 'rgb(52, 89, 125)')
+    await openMobilePreview(page)
     await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
     await expect(page.locator('.invitation-card').first()).toHaveAttribute('data-theme', 'midnight')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)

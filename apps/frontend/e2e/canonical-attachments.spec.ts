@@ -34,10 +34,14 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
       expect((await page.request.post('/api/invitations', { headers, data: { ...base, ...media } })).status()).toBe(422)
     }
     expect((await page.request.post('/api/invitations', { headers, data: { ...base, media_ids: [foreign] } })).status()).toBe(404)
-    const created = await page.request.post('/api/invitations', { headers, data: { ...base, media_ids: [first, second] } })
+    for (const layout of [{ [foreign]: 'above' }, { [first]: 'background', [second]: 'background' }, { [first]: 'unknown' }]) {
+      expect((await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { media_layout: layout } }, media_ids: [first, second] } })).status()).toBe(422)
+    }
+    const created = await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { media_layout: { [first]: 'background', [second]: 'step' } } }, media_ids: [first, second] } })
     expect(created.status()).toBe(201)
     const draft = await created.json() as Invitation
     expect(draft.attachments.map(item => item.id)).toEqual([first, second])
+    expect(draft.content.scenario?.media_layout).toEqual({ [first]: 'background', [second]: 'step' })
     expect(draft).not.toHaveProperty('media')
     const updated = await page.request.put('/api/invitations/' + draft.id, { headers, data: { revision: draft.revision, content, media_ids: [second, first] } })
     expect(updated.status()).toBe(200)
@@ -59,6 +63,7 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     const path = '/api/public/invitations/' + published.token
     const data = await (await guest.request.get(path)).json()
     expect(data.content.background).toEqual(content.background)
+    expect(data.content.scenario.media_layout).toEqual({ [first]: 'background', [second]: 'step' })
     expect(data.attachments.map((item: { id: string }) => item.id)).toEqual([second, first])
     for (const id of [first, second]) expect((await guest.request.get(path + '/media/' + id)).status()).toBe(200)
     expect((await guest.request.get(path + '/media')).status()).toBe(404)
@@ -66,7 +71,13 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     const receiver = await guest.newPage()
     await receiver.goto('/invite/' + published.token)
     await receiver.getByRole('button', { name: 'Открыть', exact: true }).click()
-    await expect(receiver.locator('.local-media-preview img')).toHaveCount(2)
+    await expect(receiver.locator('.card-media-background img')).toHaveCount(1)
+    await expect(receiver.locator('.local-media-preview img')).toHaveCount(0)
+    await receiver.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await expect(receiver.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
+    await expect(receiver.locator('.local-media-preview img')).toHaveCount(1)
+    await receiver.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await expect(receiver.locator('.recipient-stage')).toHaveAttribute('data-step', 'decision')
     expect((await page.request.post('/api/invitations/' + draft.id + '/revoke', { headers, data: { revision: published.revision } })).status()).toBe(200)
     expect((await guest.request.get(path + '/media/' + second)).status()).toBe(404)
     expect((await page.request.delete('/api/invitations/' + draft.id, { headers, data: { revision: (await read()).revision } })).status()).toBe(204)

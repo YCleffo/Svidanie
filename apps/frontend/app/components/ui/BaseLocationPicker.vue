@@ -3,7 +3,7 @@ import { MapPin, X, Check } from '@lucide/vue'
 import type { MeetingLocation } from '#shared/types/invitations'
 import { addressResults } from '#shared/utils/meeting-location'
 
-const props = withDefaults(defineProps<{ label?: string, placeholder?: string, suggestions?: string[], required?: boolean, modelValue?: string, location?: MeetingLocation | null }>(), {
+const props = withDefaults(defineProps<{ label?: string, placeholder?: string, suggestions?: string[], required?: boolean, modelValue?: string, location?: MeetingLocation | null, hideLabel?: boolean }>(), {
   label: 'Место', placeholder: 'Где встретимся?', required: false, suggestions: () => [], modelValue: '', location: null,
 })
 const emit = defineEmits<{ 'update:modelValue': [value: string], 'update:location': [value: MeetingLocation | null] }>()
@@ -152,7 +152,7 @@ onBeforeUnmount(() => { cancelSearch(); cancelReverse(); document.removeEventLis
 
 <template>
   <div ref="root" class="location-field" @keydown.esc="escape">
-    <label :for="id" class="field-label">{{ label }}</label>
+    <label :for="id" class="field-label" :class="{ 'sr-only': hideLabel }">{{ label }}</label>
     <div class="location-input-wrap">
       <input :id="id" ref="input" v-model="text" :required="required && !location" :aria-required="required" class="ui-input location-input" type="text" :placeholder="placeholder" maxlength="120" autocomplete="off">
       <button v-if="text" type="button" class="location-icon location-clear" aria-label="Очистить место" @click="text = ''"><X :size="17" aria-hidden="true" /></button>

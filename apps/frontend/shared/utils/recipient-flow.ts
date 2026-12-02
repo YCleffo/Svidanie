@@ -37,6 +37,7 @@ export interface ScenarioCustomization {
   buttons: Partial<Record<FlowEvent, string>>
   options: Partial<Record<OptionField, string[]>>
   photos: Partial<Record<RecipientStep, string>>
+  media_layout?: import('./media-preview').MediaLayout
 }
 export interface ScenarioSettings {
   mode: ResponseMode
@@ -55,8 +56,9 @@ export function normalizeCustomization(value: ScenarioCustomization, images: str
   for (const [key, options] of Object.entries(value.options)) {
     const clean = (options ?? []).map(text => text.trim()).filter(Boolean)
       .filter((text, index, list) => list.findIndex(item => item.toLowerCase() === text.toLowerCase()) === index)
-    if (clean.length) result.options[key as OptionField] = clean
+    if (clean.length || value.meeting) result.options[key as OptionField] = clean
   }
+  if (value.media_layout) result.media_layout = { ...value.media_layout }
   for (const [key, id] of Object.entries(value.photos)) if (id && images.includes(id)) result.photos[key as RecipientStep] = id
   return result
 }
@@ -106,9 +108,13 @@ export interface MeetingPlan {
 export function defaultMeetingPlan(): MeetingPlan { return { owners: {}, values: {}, location: null } }
 export const meetingOptions: Record<OptionField, string[]> = {
   place: [],
-  food: ['Пицца', 'Бургеры', 'Роллы', 'Паста', 'Стейки', 'Десерты'],
-  drinks: ['Кофе', 'Чай', 'Лимонад', 'Сок', 'Коктейли', 'Вода'],
-  activity: ['Кино', 'Боулинг', 'Бильярд', 'Прогулка', 'Караоке', 'Квест'],
+  food: ['Пицца', 'Бургеры', 'Роллы', 'Паста', 'Стейки', 'Десерты', 'Рамен', 'Хачапури', 'Тако', 'Салаты', 'Мороженое', 'Блины'],
+  drinks: ['Кофе', 'Чай', 'Лимонад', 'Сок', 'Коктейли', 'Вода', 'Матча', 'Какао', 'Молочный коктейль', 'Смузи'],
+  activity: ['Кино', 'Боулинг', 'Бильярд', 'Прогулка', 'Караоке', 'Квест', 'Пикник', 'Музей', 'Настольные игры', 'Каток', 'Концерт', 'Мастер-класс', 'Парк аттракционов', 'Ужин вдвоём'],
+}
+export const MAX_MEETING_OPTIONS = 30
+export function defaultMeetingOptions(): ScenarioCustomization['options'] {
+  return { food: [...meetingOptions.food], drinks: [...meetingOptions.drinks], activity: [...meetingOptions.activity] }
 }
 export function meetingPlanError(plan?: MeetingPlan | null): string {
   if (!plan) return ''
