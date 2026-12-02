@@ -1,6 +1,6 @@
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
-import type { Invitation } from '../shared/types/invitations'
+import type { Invitation, InvitationMedia } from '../shared/types/invitations'
 import type { AddonProduct, PaymentConfig, PaymentOrder, Tariff } from '../shared/types/payments'
 
 test('paid addons: snapshots, concurrent credit consumption, extension, refund and ownership', async ({ page, browser, baseURL, request }) => {
@@ -19,20 +19,24 @@ test('paid addons: snapshots, concurrent credit consumption, extension, refund a
   }
   let original: Tariff | undefined
   const config = async () => (await (await request.get('/api/payments/config')).json()) as PaymentConfig
-  const content = { recipient: 'Addon test', message: 'Original text', theme: 'rose' }
   try {
     await auth(page.request); await auth(other.request)
     expect((await admin.request.post('/api/auth/login', { headers, data: { login, password } })).status()).toBe(200)
     const initial = await config()
     expect(initial.mode).toBe('mock')
     expect(initial.addons.map(a => [a.product, a.extension_days, a.edit_credits])).toEqual([['edit',0,1],['extend30',30,1],['extend90',90,2],['extend365',365,4]])
-    const draftResponse = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, media_ids: [] } })
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHO8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
+    const upload = await page.request.post('/api/media/image', { headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: png })
+    expect(upload.status()).toBe(201)
+    const { id: photoId } = await upload.json() as InvitationMedia
+    const content = { recipient: 'Addon test', message: 'Original text', theme: 'rose', scenario: { photos: { message: photoId } } }
+    const draftResponse = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, media_ids: [photoId] } })
     expect(draftResponse.status()).toBe(201)
     const draft = await draftResponse.json() as Invitation
     const read = async () => ((await (await page.request.get('/api/invitations')).json()) as Invitation[]).find(r => r.id === draft.id)!
     const checkout = (row: Invitation, product: 'publication' | AddonProduct, revision: number) => page.request.post('/api/payments/checkout', { headers, data: { invitation_id: row.id, revision: row.revision, tariff_revision: revision, product } })
     const settle = (order: PaymentOrder, outcome = 'succeeded') => page.request.post('/api/payments/orders/' + order.id + '/mock', { headers, data: { outcome } })
-    const save = (row: Invitation, message: string, theme = 'rose') => page.request.put('/api/invitations/' + row.id, { headers, data: { revision: row.revision, content: { ...content, message, theme }, media_ids: [] } })
+    const save = (row: Invitation, message: string, theme = 'rose') => page.request.put('/api/invitations/' + row.id, { headers, data: { revision: row.revision, content: { ...content, message, theme }, media_ids: [photoId] } })
     const refund = (order: PaymentOrder) => admin.request.post('/api/admin/finance/orders/' + order.id + '/refund', { headers, data: { confirm: true } })
     const editTariff = initial.addons.find(a => a.product === 'edit')!
     original = { label: editTariff.label, amount_minor: editTariff.amount_minor, enabled: editTariff.enabled, revision: editTariff.revision }
@@ -79,15 +83,29 @@ test('paid addons: snapshots, concurrent credit consumption, extension, refund a
     expect(row.edit_credits).toBe(2)
     expect(row.token).toBe(tokenValue)
     expect(Date.parse(row.expires_at!)).toBe(baseExpiry + 90 * 86400000)
+    // The attachment is still on the invitation, but absent from the media library response.
+    await page.route('**/api/media', async route => {
+      const response = await route.fetch()
+      expect(response.ok()).toBeTruthy()
+      const assets = await response.json() as InvitationMedia[]
+      await route.fulfill({ json: assets.filter(asset => asset.id !== photoId) })
+    })
     await page.goto('/account')
     const card = page.locator('.invitation-record').filter({ hasText: 'Addon test' })
     await expect(card.getByText('Доступно правок: 2')).toBeVisible()
     await card.getByRole('button', { name: 'Редактировать опубликованную открытку' }).click()
+    await expect(card.getByRole('checkbox', { name: 'Фото · ' + photoId.slice(0, 8) })).toBeChecked()
+    await card.getByText('Тексты и фото на экранах', { exact: true }).click()
+    await expect(card.getByLabel('Послание — фото')).toHaveValue(photoId)
     await card.getByLabel('Послание', { exact: true }).fill('Edited from UI')
     await card.getByRole('button', { name: 'Сохранить изменения' }).click()
     await expect(card.getByText('Доступно правок: 1')).toBeVisible()
     const latest = await read()
     expect(latest.content.message).toBe('Edited from UI')
+    expect(latest.content.scenario?.photos.message).toBe(photoId)
+    const publicResponse = await request.get('/api/public/invitations/' + tokenValue)
+    expect(publicResponse.ok()).toBeTruthy()
+    expect((await publicResponse.json()).content.scenario.photos.message).toBe(photoId)
     expect((await refund(renewOrder)).status()).toBe(200)
     expect((await refund(renewOrder)).status()).toBe(200)
     row = await read()

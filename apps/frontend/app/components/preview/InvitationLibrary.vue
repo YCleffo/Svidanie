@@ -110,13 +110,25 @@ const media = ref<InvitationMedia[]>([])
 const editing = ref<Invitation | null>(null)
 const selectedMedia = ref<string[]>([])
 const custom = ref(emptyCustomization())
+const editorMedia = computed(() => {
+  const libraryIds = new Set(media.value.map(asset => asset.id))
+  return [...media.value, ...(editing.value?.attachments ?? []).filter(asset => !libraryIds.has(asset.id))]
+})
+const selectedAssets = computed(() => selectedMedia.value.flatMap(id => {
+  const asset = editorMedia.value.find(item => item.id === id)
+  return asset ? [asset] : []
+}))
 const mediaLayout = computed<MediaLayout>({ get: () => custom.value.media_layout ?? {}, set: value => { custom.value.media_layout = value } })
-const layoutItems = computed(() => selectedMedia.value.flatMap(id => { const item = media.value.find(asset => asset.id === id) ?? editing.value?.attachments.find(asset => asset.id === id); return item && !Object.values(custom.value.photos).includes(id) ? [{ id, kind: item.kind, name: (item.kind === 'image' ? 'Фото ' : item.kind === 'video' ? 'Видео ' : 'Аудио ') + id.slice(0, 8), url: '/api/media/' + id + '/content' }] : [] }))
+const layoutItems = computed(() => selectedAssets.value
+  .filter(item => !Object.values(custom.value.photos).includes(item.id))
+  .map(({ id, kind }) => ({ id, kind, name: (kind === 'image' ? 'Фото ' : kind === 'video' ? 'Видео ' : 'Аудио ') + id.slice(0, 8), url: '/api/media/' + id + '/content' })))
 const availableGiftKind = computed(() => editing.value?.content.mode === 'greeting' ? giftKinds.get(editing.value.snapshot.category_id) : undefined)
 function addGift() {
   if (availableGiftKind.value) custom.value.gift = { kind: availableGiftKind.value, surprise: '', handover: '' }
 }
-const imageChoices = computed(() => selectedMedia.value.filter(id => media.value.some(a => a.id === id && a.kind === 'image')).map(id => ({ id, label: 'Фото ' + id.slice(0,8) })))
+const imageChoices = computed(() => selectedAssets.value
+  .filter(item => item.kind === 'image')
+  .map(({ id }) => ({ id, label: 'Фото ' + id.slice(0, 8) })))
 const opensAt = ref('')
 const pin = ref('')
 const removePin = ref(false)
@@ -310,7 +322,7 @@ async function copy(row: Invitation) {
         <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />
         <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
-        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="media" :disabled="busy" />
+        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="editorMedia" :disabled="busy" />
         <MediaLayoutEditor v-model="mediaLayout" :items="layoutItems" :disabled="busy" />
         <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy" />
         <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy" />
