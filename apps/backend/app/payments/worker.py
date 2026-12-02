@@ -15,6 +15,25 @@ logger = logging.getLogger(__name__)
 async def payment_loop() -> None:
     while True:
         try:
+            # Expired XTR invoices must release only unapproved orders.
+            # Approved pre-checkouts remain reviewable for a late receipt.
+            async with sessions() as db:
+                expired_stars = list(
+                    await db.scalars(
+                        select(PaymentOrder.id)
+                        .where(
+                            PaymentOrder.mode == "telegram_stars",
+                            PaymentOrder.status.in_(("creating", "pending")),
+                            PaymentOrder.created_at < datetime.now(UTC) - timedelta(minutes=30),
+                        )
+                        .limit(20)
+                    )
+                )
+            for stars_id in expired_stars:
+                try:
+                    await reconcile(stars_id)
+                except Exception:
+                    logger.warning("Expired Stars invoice reconciliation deferred")
             selected = mode()
             if selected in ("yookassa_test", "yookassa_live"):
                 async with sessions() as db:

@@ -1,5 +1,6 @@
 from pathlib import Path
 
+from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -8,6 +9,9 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         secrets_dir="/run/secrets" if Path("/run/secrets").is_dir() else None
     )
+    metrica_client_id: str = ""
+    metrica_client_secret: SecretStr = SecretStr("")
+    metrica_encryption_key: SecretStr = SecretStr("")
     deployment_mode: str = "local"
     postgres_host: str = "localhost"
     postgres_port: int = 5432
@@ -15,9 +19,12 @@ class Settings(BaseSettings):
     postgres_user: str = "svidanie"
     postgres_password: str = ""
     media_root: str = "/var/lib/platform-media"
+    bot_enabled: bool = False
     telegram_auth_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_bot_username: str = ""
+    telegram_stars_enabled: bool = False
+    telegram_stars_refunds_enabled: bool = False
     payment_mode: str = "disabled"
     payment_test_guard: str = ""
     payment_test_refunds_enabled: bool = False

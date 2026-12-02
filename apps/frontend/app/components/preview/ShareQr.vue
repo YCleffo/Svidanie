@@ -1,34 +1,103 @@
 <script setup lang="ts">
 import QRCode from 'qrcode'
+import { QrCode, Download, Share2, Send } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
+import BaseNotice from '~/components/ui/BaseNotice.vue'
 
-const props = defineProps<{ url: string }>()
+const props = defineProps<{ url: string, telegramShare?: boolean, sharing?: boolean }>()
+const emit = defineEmits<{ telegram: [] }>()
 const open = ref(false)
 const image = ref('')
+const svg = ref('')
+const card = ref('')
+const file = shallowRef<File | null>(null)
 const failed = ref(false)
+const notice = ref('')
+const canShareFile = ref(false)
 let generation = 0
+
+async function makeCard(raw: string): Promise<Blob> {
+  const bitmap = new Image()
+  bitmap.src = raw
+  await bitmap.decode()
+  await document.fonts.ready
+  const canvas = document.createElement('canvas')
+  canvas.width = 760
+  canvas.height = 860
+  const ctx = canvas.getContext('2d')
+  if (!ctx) throw new Error('Canvas unavailable')
+  ctx.fillStyle = '#faeff3'; ctx.fillRect(0, 0, 760, 860)
+  ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(26, 26, 708, 808, 40); ctx.fill()
+  ctx.textAlign = 'center'; ctx.fillStyle = '#a8295e'; ctx.font = '700 42px Fredoka Variable, sans-serif'
+  ctx.fillText('Loventra', 380, 95)
+  ctx.fillStyle = '#352630'; ctx.font = '800 40px Nunito Variable, sans-serif'
+  ctx.fillText('Псс… это для тебя!', 380, 168)
+  ctx.imageSmoothingEnabled = false
+  ctx.drawImage(bitmap, 140, 204, 480, 480)
+  ctx.fillStyle = '#a8295e'; ctx.font = '800 32px Nunito Variable, sans-serif'
+  ctx.fillText('Наведи камеру', 380, 741)
+  ctx.fillStyle = '#6e5966'; ctx.font = '600 23px Nunito Variable, sans-serif'
+  ctx.fillText('Внутри тебя ждёт сюрприз', 380, 786)
+  return await new Promise<Blob>((resolve, reject) => canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG unavailable')), 'image/png'))
+}
+function clear() {
+  if (card.value) URL.revokeObjectURL(card.value)
+  image.value = ''; svg.value = ''; card.value = ''; file.value = null; notice.value = ''; canShareFile.value = false
+}
 async function show() {
   const version = ++generation
-  image.value = ''; failed.value = false; open.value = true
+  clear(); failed.value = false; open.value = true
   try {
-    const value = await QRCode.toDataURL(props.url, { width: 480, margin: 4, errorCorrectionLevel: 'M' })
-    if (version === generation) image.value = value
-  } catch { if (version === generation) failed.value = true }
+    const [raw, vector] = await Promise.all([
+      QRCode.toDataURL(props.url, { width: 480, margin: 4, errorCorrectionLevel: 'M' }),
+      QRCode.toString(props.url, { type: 'svg', margin: 4, errorCorrectionLevel: 'M' }),
+    ])
+    if (version !== generation) return
+    image.value = raw
+    svg.value = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(vector)
+    const blob = await makeCard(raw)
+    if (version !== generation) return
+    card.value = URL.createObjectURL(blob)
+    file.value = new File([blob], 'loventra-invitation.png', { type: 'image/png' })
+    canShareFile.value = !!navigator.share && !!navigator.canShare?.({ files: [file.value] })
+  } catch {
+    if (version === generation) {
+      if (image.value) notice.value = 'Фирменная карточка недоступна. Обычный QR можно скачать.'
+      else failed.value = true
+    }
+  }
 }
-watch(() => props.url, () => { generation++; open.value = false; image.value = '' })
+async function shareFile() {
+  if (!file.value || !canShareFile.value) return
+  try { await navigator.share({ files: [file.value], title: 'Для тебя сюрприз!' }) }
+  catch (err) { if ((err as Error).name !== 'AbortError') notice.value = 'Не удалось отправить картинку. Скачайте PNG и отправьте его как фото.' }
+}
+watch(() => props.url, () => { generation++; open.value = false; clear() })
+onBeforeUnmount(() => { generation++; clear() })
 </script>
 <template>
-  <BaseButton variant="secondary" @click="show">QR-код открытки</BaseButton>
-  <BaseDialog v-model="open" title="Поделиться открыткой">
-    <p>Покажи QR-код получателю или сохрани картинку. Код содержит ту же ссылку; PIN по-прежнему требуется, если установлен.</p>
-    <img v-if="image" :src="image" alt="QR-код ссылки на открытку" width="280" height="280" class="qr-image">
+  <BaseButton variant="secondary" @click="show"><QrCode :size="18" /> QR-код открытки</BaseButton>
+  <BaseDialog v-model="open" title="Отправить QR-код">
+    <p>Отправь картинку или покажи её получателю. В QR — та же ссылка, PIN и время открытия сохраняются.</p>
+    <div v-if="image" class="qr-card-preview">
+      <strong>Псс… это для тебя!</strong>
+      <img :src="image" alt="QR-код ссылки на открытку" width="280" height="280" class="qr-image">
+      <span>Наведи камеру — внутри сюрприз.</span>
+    </div>
     <p v-else-if="failed" role="alert">Не удалось создать QR-код. Скопируйте ссылку.</p>
     <p v-else role="status">Создаём QR-код…</p>
-    <a v-if="image" :href="image" download="loventra-qr.png" class="ui-button ui-button--primary">Скачать PNG</a>
-    <BaseButton variant="secondary" @click="open = false">Закрыть окно</BaseButton>
+    <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
+    <div v-if="image" class="qr-actions">
+      <BaseButton v-if="telegramShare" :disabled="sharing" @click="emit('telegram')"><Send :size="17" /> Отправить QR в Telegram</BaseButton>
+      <BaseButton v-if="canShareFile" variant="secondary" @click="shareFile"><Share2 :size="17" /> Поделиться картинкой</BaseButton>
+      <a v-if="card" :href="card" download="loventra-invitation.png" class="ui-button ui-button--primary"><Download :size="17" /> Скачать открытку с QR</a>
+      <a :href="image" download="loventra-qr.png" class="ui-button ui-button--secondary">Скачать PNG</a>
+      <a v-if="svg" :href="svg" download="loventra-qr.svg" class="ui-button ui-button--secondary">Скачать SVG</a>
+    </div>
+    <BaseButton variant="ghost" @click="open = false">Закрыть окно</BaseButton>
   </BaseDialog>
 </template>
 <style scoped>
-.qr-image { width:min(100%,280px);height:auto;margin:auto;background:white;border-radius:12px }
+.qr-card-preview{display:grid;justify-items:center;gap:8px;padding:16px;background:#faeff3;border-radius:22px;text-align:center;color:#352630}.qr-card-preview strong{font-size:1.15rem;color:#a8295e}.qr-card-preview span{font-size:.85rem;color:#6e5966}.qr-image{width:min(100%,280px);height:auto;background:white;border-radius:12px}.qr-actions{display:flex;flex-wrap:wrap;gap:8px}
 </style>

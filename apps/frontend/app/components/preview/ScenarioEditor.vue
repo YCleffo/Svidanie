@@ -4,7 +4,7 @@ const props = defineProps<{ mode: ResponseMode, images: { id: string, label: str
 const model = defineModel<ScenarioCustomization>({ required: true })
 const stages = computed<RecipientStep[]>(() => props.mode === 'greeting' ? ['opening','message','finished'] : ['opening','message','decision','preferences','accepted','declined'])
 const buttons = computed<FlowEvent[]>(() => props.mode === 'greeting' ? ['open','continue'] : ['open','continue','accept','decline','finish'])
-const optionFields = ['place','food','activity'] as const
+const optionFields = ['place','food','drinks','activity'] as const
 function setPhoto(stage: RecipientStep, value: string) {
   if (value) model.value.photos[stage] = value
   else model.value.photos = Object.fromEntries(Object.entries(model.value.photos).filter(([key]) => key !== stage))
@@ -31,7 +31,7 @@ function remove(field: OptionField, index: number) {
       <h3>Тексты кнопок</h3>
       <label v-for="button in buttons" :key="button" class="field">{{ buttonLabels[button] }} — текст кнопки<input v-model="model.buttons[button]" class="ui-input" maxlength="60" placeholder="По умолчанию"></label>
       <template v-if="mode === 'invitation'">
-        <h3>Варианты ответов</h3><p class="demo-note">До шести вариантов на вопрос. Без вариантов получатель вводит свой ответ. Все вопросы остаются необязательными.</p>
+        <h3>Варианты ответов</h3><p class="demo-note">До шести вариантов на вопрос. Если варианты не заданы, для еды, напитков и занятий будут предложены готовые варианты. Получатель может выбрать свой.</p>
         <div v-for="field in optionFields" :key="field" class="scenario-stage">
           <strong>{{ choiceFields.find(item => item.id === field)?.label }}</strong>
           <div v-for="(_,index) in model.options[field] ?? []" :key="index" class="flex items-center gap-2"><input v-model="model.options[field]![index]" class="ui-input min-w-0 flex-1" maxlength="120" :aria-label="choiceFields.find(item => item.id === field)?.label + ' — вариант ' + (index + 1)"><button type="button" class="ui-button ui-button--secondary" :aria-label="'Удалить вариант ' + (index + 1)" @click="remove(field,index)">−</button></div>

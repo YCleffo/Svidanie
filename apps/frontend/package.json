@@ -38,6 +38,9 @@
   "overrides": {
     "archiver": {
       "readdir-glob": "4.0.0"
+    },
+    "@mapbox/node-pre-gyp": {
+      "tar": "8.0.2"
     }
   },
   "engines": {

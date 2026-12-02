@@ -12,6 +12,8 @@ from bot.handlers import router
 from bot.menu import configure_menu
 from bot.notifications import notification_loop
 from bot.outbox import outbox_loop
+from bot.stars import router as stars_router
+from bot.stars_history import history_loop
 
 logger = logging.getLogger(__name__)
 
@@ -66,10 +68,21 @@ async def main() -> None:
         except Exception:
             raise RuntimeError("Telegram bot identity check unavailable") from None
         verify_bot_username(settings.telegram_bot_username, identity.username)
+        try:
+            webhook = await asyncio.wait_for(bot.get_webhook_info(), timeout=15)
+        except Exception:
+            raise RuntimeError("Telegram webhook state unavailable") from None
+        if webhook.url:
+            raise RuntimeError("Telegram webhook is configured; polling cannot start safely")
         await configure_menu(bot, os.getenv("TELEGRAM_WEBAPP_URL", ""))
         dispatcher = Dispatcher()
+        dispatcher.include_router(stars_router)
         dispatcher.include_router(router)
-        tasks = [asyncio.create_task(notification_loop(bot)), asyncio.create_task(outbox_loop(bot))]
+        tasks = [
+            asyncio.create_task(notification_loop(bot)),
+            asyncio.create_task(outbox_loop(bot)),
+            asyncio.create_task(history_loop(bot)),
+        ]
         try:
             await run_polling(dispatcher, bot)
         finally:

@@ -6,6 +6,8 @@ describe('Telegram launch routing', () => {
     expect(telegramLaunchPath('create')).toBe('/constructor')
     expect(telegramLaunchPath('cards')).toBe('/account')
     expect(telegramLaunchPath('referral')).toBe('/partners')
+    expect(telegramLaunchPath('support')).toBe('/support')
+    expect(telegramLaunchPath('paysupport')).toBe('/support')
   })
   it('preserves valid invitation and referral codes', () => {
     const token = 'a'.repeat(43)

@@ -17,8 +17,13 @@ const links = [
   { to: '/admin/creators', label: 'Пользователи', icon: Users },
   { to: '/admin/catalog', label: 'Шаблоны и категории', icon: Layers },
   { to: '/admin/payments', label: 'Платежи', icon: CreditCard },
+  { to: '/admin/stars', label: 'Telegram Stars', icon: CreditCard },
+  { to: '/admin/operations', label: 'Очереди и безопасность', icon: History },
   { to: '/admin/invitations', label: 'Открытки', icon: Mail },
   { to: '/admin/media', label: 'Мультимедиа', icon: Image },
+  { to: '/admin/support', label: 'Поддержка', icon: Mail },
+  { to: '/admin/metrica', label: 'Яндекс Метрика', icon: LayoutDashboard },
+  { to: '/admin/legal', label: 'Юридические документы', icon: Layers },
   { to: '/admin/audit', label: 'Журнал изменений', icon: History },
 ]
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })

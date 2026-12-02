@@ -1,0 +1,26 @@
+import { describe, expect, it } from 'vitest'
+import { invitationShare, isShareKind, shareHtml, shareKind, shareText } from '../shared/utils/invitation-share'
+
+describe('invitation sharing', () => {
+  it('has a separate preview for every supported occasion', () => {
+    expect(shareKind('meeting')).toBe('date')
+    expect(shareKind('birthday')).toBe('birthday')
+    expect(shareKind('spring')).toBe('spring')
+    expect(shareKind('new-year')).toBe('winter')
+    expect(shareKind('unknown')).toBe('surprise')
+    expect(shareKind('meeting', true)).toBe('surprise')
+    expect(new Set(Object.values(invitationShare).map(item => item.image)).size).toBe(5)
+    expect(isShareKind('__proto__')).toBe(false)
+    expect(isShareKind('date')).toBe(true)
+  })
+  it('writes plain and rich messages with exactly the same safe destination', () => {
+    const url = 'https://loventra.example/invite/' + 'a'.repeat(43)
+    const text = shareText('date', url)
+    const html = shareHtml('date', url)
+    expect(text).toContain(url)
+    expect(html).toContain('href="' + url + '"')
+    expect(html).toContain('Тык сюда')
+    expect(shareHtml('date', url + '?a=1&b=2')).toContain('&amp;b=2')
+    expect(() => shareHtml('date', 'javascript:alert(1)')).toThrow()
+  })
+})

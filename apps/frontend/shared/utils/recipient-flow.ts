@@ -1,12 +1,12 @@
 
 
 export type ResponseMode = 'greeting' | 'invitation'
-export type ChoiceKey = 'date' | 'time' | 'place' | 'food' | 'activity'
+export type ChoiceKey = 'date' | 'time' | 'place' | 'food' | 'drinks' | 'activity'
 export type RecipientStep = 'opening' | 'message' | 'decision' | 'preferences' | 'accepted' | 'declined' | 'finished'
 export type RecipientAnswer = Partial<Record<ChoiceKey, string>>
 export type FlowEvent = 'open' | 'continue' | 'accept' | 'decline' | 'finish'
 
-export type OptionField = 'place' | 'food' | 'activity'
+export type OptionField = 'place' | 'food' | 'drinks' | 'activity'
 export type OpeningMode = 'none' | 'envelope' | 'scheduled' | 'scratch' | 'pin'
 export interface Opening {
   mode: OpeningMode
@@ -28,6 +28,7 @@ export function openingError(opening: Opening, opensAt: string, pin: string, exi
 }
 export interface ScenarioCustomization {
   opening?: Opening | null
+  meeting?: MeetingPlan | null
   titles: Partial<Record<RecipientStep, string>>
   buttons: Partial<Record<FlowEvent, string>>
   options: Partial<Record<OptionField, string[]>>
@@ -42,6 +43,7 @@ export function emptyCustomization(): ScenarioCustomization {
 }
 export function normalizeCustomization(value: ScenarioCustomization, images: string[]): ScenarioCustomization {
   const result = emptyCustomization()
+  if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null }
   if (value.opening) result.opening = { ...value.opening }
   for (const [key, text] of Object.entries(value.titles)) if (text?.trim()) result.titles[key as RecipientStep] = text.trim()
   for (const [key, text] of Object.entries(value.buttons)) if (text?.trim()) result.buttons[key as FlowEvent] = text.trim()
@@ -60,7 +62,8 @@ export const choiceFields: readonly { id: ChoiceKey, label: string, type: 'date'
   { id: 'date', label: 'Дата', type: 'date', placeholder: '' },
   { id: 'time', label: 'Время', type: 'time', placeholder: '' },
   { id: 'place', label: 'Место', type: 'text', placeholder: 'Где встретимся?' },
-  { id: 'food', label: 'Еда и напитки', type: 'text', placeholder: 'Что хочется попробовать?' },
+  { id: 'food', label: 'Еда', type: 'text', placeholder: 'Что хочется попробовать?' },
+  { id: 'drinks', label: 'Напитки', type: 'text', placeholder: 'Что будем пить?' },
   { id: 'activity', label: 'Занятие', type: 'text', placeholder: 'Чем займёмся?' },
 ]
 
@@ -84,4 +87,37 @@ export function collectAnswers(fields: readonly ChoiceKey[], answers: RecipientA
     if (value) result[field] = value
   }
   return result
+}
+
+export type ChoiceOwner = 'author' | 'recipient'
+export interface MeetingPlan {
+  owners: Partial<Record<ChoiceKey, ChoiceOwner>>
+  values: RecipientAnswer
+  location?: import('../types/invitations').MeetingLocation | null
+}
+export function defaultMeetingPlan(): MeetingPlan { return { owners: {}, values: {}, location: null } }
+export const meetingOptions: Record<OptionField, string[]> = {
+  place: [],
+  food: ['Пицца', 'Бургеры', 'Роллы', 'Паста', 'Стейки', 'Десерты'],
+  drinks: ['Кофе', 'Чай', 'Лимонад', 'Сок', 'Коктейли', 'Вода'],
+  activity: ['Кино', 'Боулинг', 'Бильярд', 'Прогулка', 'Караоке', 'Квест'],
+}
+export function meetingPlanError(plan?: MeetingPlan | null): string {
+  if (!plan) return ''
+  for (const field of choiceFields) {
+    if (plan.owners[field.id] !== 'author') continue
+    if (!plan.values[field.id]?.trim() && !(field.id === 'place' && plan.location)) return 'Заполни свой выбор: ' + field.label.toLowerCase() + '.'
+  }
+  return ''
+}
+export function meetingAnswers(plan: MeetingPlan | null | undefined, answers: RecipientAnswer): RecipientAnswer {
+  const result = { ...answers }
+  if (plan) for (const field of choiceFields) {
+    if (plan.owners[field.id] === 'author') {
+      result[field.id] = undefined
+      const value = plan.values[field.id]?.trim()
+      if (value) result[field.id] = value
+    }
+  }
+  return collectAnswers(choiceFields.map(field => field.id), result)
 }

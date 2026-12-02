@@ -14,6 +14,7 @@ from app.invitations.models import Invitation
 logger = logging.getLogger(__name__)
 
 MESSAGES = {
+    "stars_refund": "Возврат Telegram Stars подтверждён. Проверьте историю платежей в Loventra.",
     "published": "💌 Оплата подтверждена. Ваша открытка опубликована!",
     "opened": "💌 Вашу открытку открыли.",
     "extended": "✅ Оплата подтверждена. Срок действия открытки продлён.",
@@ -65,6 +66,8 @@ async def deliver_one(bot: Bot) -> None:
             await asyncio.wait_for(bot.send_message(creator.telegram_id, text), timeout=15)
         except TelegramRetryAfter as exc:
             row.available_at = max(row.available_at, now + timedelta(seconds=exc.retry_after))
+            if row.attempts >= 5:
+                row.completed_at, row.outcome = now, "failed"
         except TelegramForbiddenError:
             row.completed_at, row.outcome = now, "forbidden"
         except Exception:

@@ -4,7 +4,7 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Slug = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
 Theme = Literal["rose", "sage", "cream", "midnight", "lavender", "peach"]
-Choice = Literal["date", "time", "place", "food", "activity"]
+Choice = Literal["date", "time", "place", "food", "drinks", "activity"]
 Icon = Literal["heart", "gift", "flower"]
 Animation = Literal["none", "fade", "unfold", "celebrate", "bloom"]
 Effect = Literal[

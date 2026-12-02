@@ -48,3 +48,16 @@ it('independently shuffles phase bins and separates layer seeds for all effects'
     expect(result).not.toEqual(particles(config, false, 844, 17))
   }
 })
+
+it('keeps stars and sparkles distributed independently of motion phase and layer height', () => {
+  for (const effect of ['stars', 'sparkles'] as const) {
+    const config = { ...defaultBackground(), effect }
+    const result = particles(config, false, 844, 53)
+    const positions = result.map(item => parseFloat(item.style['--y']))
+    expect(Math.min(...positions)).toBeLessThan(30)
+    expect(Math.max(...positions)).toBeGreaterThan(70)
+    expect(result.every(item => parseFloat(item.style['--size']) >= 10)).toBe(true)
+    expect(result).toEqual(particles(config, false, 54, 53))
+    expect(particles({ ...config, speed: 3 }, false, 844, 53)[0]?.style['--duration']).not.toBe(result[0]?.style['--duration'])
+  }
+})

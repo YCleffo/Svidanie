@@ -1,26 +1,72 @@
+# ruff: noqa: RUF001 -- Russian invitation copy.
 from datetime import UTC, datetime, timedelta
-from typing import Annotated
+from html import escape
+from io import BytesIO
+from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from aiogram import Bot
-from aiogram.types import InlineQueryResultArticle, InputTextMessageContent
-from fastapi import APIRouter, Depends, HTTPException
+from aiogram.types import (
+    InlineQueryResultArticle,
+    InlineQueryResultPhoto,
+    InputTextMessageContent,
+    LinkPreviewOptions,
+)
+from anyio import to_thread
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
+from PIL import Image, ImageDraw, ImageFont
 from pydantic import BaseModel
-from sqlalchemy import select
+from qrcode import QRCode
+from qrcode.constants import ERROR_CORRECT_M
+from qrcode.image.pil import PilImage
+from sqlalchemy import Select, select
 
 from app.auth.router import same_origin, sessions
 from app.config import settings
 from app.identity.models import Creator
 from app.identity.router import CreatorView, enabled, me
+from app.invitations.access import waiting
 from app.invitations.models import Invitation
 
 router = APIRouter(prefix="/api", tags=["telegram"])
+Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
+Kind = Literal["date", "birthday", "spring", "winter", "surprise"]
 
 
 class PreparedShare(BaseModel):
     id: str
     expiration_date: datetime
+
+
+class SharePreview(BaseModel):
+    kind: Kind
+
+
+def preview_kind(row: Invitation) -> Kind:
+    # A locked/scheduled card keeps even its occasion a surprise.
+    if row.pin_hash or waiting(row, datetime.now(UTC)):
+        return "surprise"
+    category = row.snapshot.get("category_id")
+    if category == "meeting":
+        return "date"
+    if category == "birthday":
+        return "birthday"
+    if category == "spring":
+        return "spring"
+    if category == "new-year":
+        return "winter"
+    return "surprise"
+
+
+def share_copy(kind: Kind) -> tuple[str, str]:
+    return {
+        "date": ("У меня к тебе предложение 💌", "Тык сюда — там кое-что для тебя"),
+        "birthday": ("Для тебя маленький праздничный сюрприз 🎁", "Тык сюда — открывай!"),
+        "spring": ("Для тебя немного весны 🌷", "Тык сюда — открывай!"),
+        "winter": ("Для тебя немного новогоднего волшебства ✨", "Тык сюда — открывай!"),
+        "surprise": ("Псс… тут кое-что для тебя 💌", "Тык сюда — это тебе!"),
+    }[kind]
 
 
 def share_origin() -> str:
@@ -44,33 +90,126 @@ def share_origin() -> str:
     raise HTTPException(503, "Telegram sharing requires a canonical HTTPS origin")
 
 
+def live_invitation() -> Select[Invitation]:
+    return select(Invitation).where(
+        Invitation.status == "published",
+        Invitation.expires_at > datetime.now(UTC),
+    )
+
+
+@router.get("/public/invitations/{token}/share-preview", response_model=SharePreview)
+async def share_preview(token: Token, response: Response) -> SharePreview:
+    # No access endpoint, timer start, open event, PIN checks, or user content.
+    response.headers["Cache-Control"] = "private, no-store"
+    response.headers["X-Robots-Tag"] = "noindex, nofollow, noarchive"
+    async with sessions() as db:
+        row = await db.scalar(live_invitation().where(Invitation.token == token))
+        if row is None:
+            raise HTTPException(404, "Invitation unavailable")
+        return SharePreview(kind=preview_kind(row))
+
+
+def qr_jpeg(url: str) -> bytes:
+    qr = QRCode(error_correction=ERROR_CORRECT_M, box_size=10, border=4)
+    qr.add_data(url)
+    qr.make(fit=True)
+    code = (
+        qr.make_image(image_factory=PilImage, fill_color="#30232b", back_color="white")
+        .get_image()
+        .convert("RGB")
+    )
+    # A branded square with an unaltered high-contrast QR and four-module quiet zone.
+    width = max(680, code.width + 144)
+    image = Image.new("RGB", (width, width), "#f9eef2")
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((24, 24, width - 25, width - 25), radius=38, fill="#ffffff")
+    image.paste(code, ((width - code.width) // 2, (width - code.height) // 2 + 12))
+    font = ImageFont.load_default(size=30)
+    draw.text((width / 2, 55), "Loventra", fill="#a8295e", font=font, anchor="mm")
+    draw.text(
+        (width / 2, width - 49),
+        "SCAN ME",
+        fill="#30232b",
+        font=ImageFont.load_default(size=17),
+        anchor="mm",
+    )
+    stream = BytesIO()
+    image.save(stream, format="JPEG", quality=96, subsampling=0)
+    return stream.getvalue()
+
+
+@router.get("/public/invitations/{token}/share-qr.jpg")
+async def share_qr(token: Token) -> Response:
+    async with sessions() as db:
+        exists = await db.scalar(
+            live_invitation().with_only_columns(Invitation.id).where(Invitation.token == token)
+        )
+    if exists is None:
+        raise HTTPException(404, "Invitation unavailable")
+    url = share_origin() + "/invite/" + token
+    content = await to_thread.run_sync(qr_jpeg, url)
+    return Response(
+        content,
+        media_type="image/jpeg",
+        headers={
+            "Cache-Control": "private, no-store",
+            "X-Robots-Tag": "noindex, nofollow, noarchive",
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+def share_article(invitation_id: UUID, url: str, kind: Kind) -> InlineQueryResultArticle:
+    lead, cta = share_copy(kind)
+    message = f'{escape(lead)}\n\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>'
+    return InlineQueryResultArticle(
+        id=str(invitation_id),
+        title="Loventra",
+        description=lead,
+        input_message_content=InputTextMessageContent(
+            message_text=message,
+            parse_mode="HTML",
+            link_preview_options=LinkPreviewOptions(
+                url=url, prefer_large_media=True, show_above_text=False
+            ),
+        ),
+    )
+
+
 @router.post("/invitations/{invitation_id}/telegram-share", dependencies=[Depends(same_origin)])
 async def prepare_share(
-    invitation_id: UUID, owner: Annotated[CreatorView, Depends(me)]
+    invitation_id: UUID,
+    owner: Annotated[CreatorView, Depends(me)],
+    format: Literal["link", "qr"] = "link",
 ) -> PreparedShare:
     if not enabled():
         raise HTTPException(503, "Telegram sharing unavailable")
     async with sessions() as db:
         row = await db.scalar(
-            select(Invitation).where(
+            live_invitation().where(
                 Invitation.id == invitation_id,
                 Invitation.creator_id == owner.id,
-                Invitation.status == "published",
-                Invitation.expires_at > datetime.now(UTC),
             )
         )
         creator = await db.get(Creator, owner.id)
         if not row or not row.token or not creator:
             raise HTTPException(404, "Invitation unavailable")
-        token, telegram_id = row.token, creator.telegram_id
+        token, telegram_id, kind = row.token, creator.telegram_id, preview_kind(row)
     origin = share_origin()
-    result = InlineQueryResultArticle(
-        id=str(invitation_id),
-        title="Loventra",
-        input_message_content=InputTextMessageContent(
-            message_text=f"💌 Для тебя открытка!\n{origin}/invite/{token}"
-        ),
-    )
+    url = origin + "/invite/" + token
+    if format == "qr":
+        photo_url = origin + "/api/public/invitations/" + token + "/share-qr.jpg"
+        lead, cta = share_copy(kind)
+        result = InlineQueryResultPhoto(
+            id=str(invitation_id) + "-qr",
+            photo_url=photo_url,
+            thumbnail_url=photo_url,
+            title="Loventra · QR",
+            caption=f'{escape(lead)}\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>',
+            parse_mode="HTML",
+        )
+    else:
+        result = share_article(invitation_id, url, kind)
     try:
         async with Bot(settings.telegram_bot_token) as bot:
             prepared = await bot.save_prepared_inline_message(

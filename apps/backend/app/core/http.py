@@ -23,11 +23,13 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
             "/api/community/",
             "/api/media",
             "/api/payments/",
+            "/api/support/",
             "/api/invitations",
             "/api/public/invitations",
         )
     ):
-        response.headers["Cache-Control"] = "no-store"
+        if "no-store" not in response.headers.get("Cache-Control", "").lower():
+            response.headers["Cache-Control"] = "no-store"
     if request.url.path.startswith("/api/public/invitations"):
         response.headers["Referrer-Policy"] = "no-referrer"
     logger.info(

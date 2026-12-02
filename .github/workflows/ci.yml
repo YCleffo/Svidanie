@@ -145,6 +145,34 @@ jobs:
         run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
       - name: Custom scenario lifecycle smoke
         run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
+      - name: Legal, Metrica, support and Stars acceptance (isolated databases)
+        run: |
+          set -euo pipefail
+          for stage in 7 8 9 10 10b 11; do
+            case "$stage" in
+              7) script=legal-documents-smoke.py ;;
+              8) script=metrica-smoke.py ;;
+              9) script=support-smoke.py ;;
+              10) script=stars-foundation-smoke.py ;;
+              10b) script=stars-lifecycle-smoke.py ;;
+              11) script=r11-smoke.py ;;
+            esac
+            db="loventra_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+            docker compose exec -T postgres createdb -U svidanie "$db"
+            trap 'docker compose exec -T postgres dropdb --if-exists -U svidanie "$db"' EXIT
+            docker compose run --rm --no-deps -T \
+              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
+              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
+              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
+              --entrypoint sh backend -c 'alembic upgrade head && alembic check'
+            docker compose run --rm --no-deps -T \
+              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
+              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
+              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
+              --entrypoint python backend - < "scripts/ci/$script"
+            docker compose exec -T postgres dropdb -U svidanie "$db"
+            trap - EXIT
+          done
       - name: Backup and isolated recovery drill
         run: |
           docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py

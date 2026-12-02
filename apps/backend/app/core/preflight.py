@@ -45,6 +45,10 @@ def validate(config: Settings) -> None:
         raise RuntimeError("Synthetic payment modes are prohibited in production")
     if config.payment_test_refunds_enabled and config.payment_mode != "yookassa_test":
         raise RuntimeError("Test refunds require the test shop")
+    if config.telegram_stars_refunds_enabled and not config.telegram_stars_enabled:
+        raise RuntimeError("Stars refunds require Stars checkout")
+    if config.telegram_stars_enabled and not (config.telegram_auth_enabled and config.bot_enabled):
+        raise RuntimeError("Stars requires configured Telegram identity and enabled bot")
     if config.telegram_auth_enabled and (
         not config.telegram_bot_token
         or config.telegram_bot_token == "synthetic-test-token"

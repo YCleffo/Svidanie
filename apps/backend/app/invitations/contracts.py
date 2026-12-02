@@ -18,7 +18,7 @@ from app.catalog.contracts import (
 Status = Literal["draft", "published", "revoked"]
 Decision = Literal["accepted", "declined", "finished"]
 ResponseMode = Literal["greeting", "invitation"]
-MEETING_FIELDS: tuple[Choice, ...] = ("date", "time", "place", "food", "activity")
+MEETING_FIELDS: tuple[Choice, ...] = ("date", "time", "place", "food", "drinks", "activity")
 
 
 class Snapshot(Contract):
@@ -30,7 +30,7 @@ class Snapshot(Contract):
 
 Stage = Literal["opening", "message", "decision", "preferences", "accepted", "declined", "finished"]
 Button = Literal["open", "continue", "accept", "decline", "finish"]
-OptionField = Literal["place", "food", "activity"]
+OptionField = Literal["place", "food", "drinks", "activity"]
 
 
 class Opening(Contract):
@@ -43,7 +43,53 @@ class Opening(Contract):
     pin_digits: int = Field(default=6, ge=1, le=8)
 
 
+class MeetingLocation(Contract):
+    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
+    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
+    address: Annotated[str, Field(max_length=300)] = ""
+    source: Literal["manual", "geoapify"] = "manual"
+
+
+def validate_meeting_values(values: dict[Choice, str]) -> None:
+    if "date" in values:
+        value = values["date"]
+        if len(value) != 10 or date.fromisoformat(value).isoformat() != value:
+            raise ValueError("Invalid date")
+    if "time" in values:
+        value = values["time"]
+        if len(value) != 5 or time.fromisoformat(value).strftime("%H:%M") != value:
+            raise ValueError("Invalid time")
+
+
+class MeetingPlan(Contract):
+    owners: dict[Choice, Literal["author", "recipient"]] = Field(
+        default_factory=dict[Choice, Literal["author", "recipient"]], max_length=6
+    )
+    values: dict[Choice, Annotated[str, Field(min_length=1, max_length=120)]] = Field(
+        default_factory=dict[Choice, str], max_length=6
+    )
+    location: MeetingLocation | None = None
+
+    @model_validator(mode="after")
+    def valid_plan(self) -> "MeetingPlan":
+        validate_meeting_values(self.values)
+        for field in self.values:
+            if self.owners.get(field) != "author":
+                raise ValueError("Unexpected fixed meeting value")
+        if self.location is not None and self.owners.get("place") != "author":
+            raise ValueError("Unexpected fixed meeting location")
+        for field, owner in self.owners.items():
+            if (
+                owner == "author"
+                and field not in self.values
+                and not (field == "place" and self.location is not None)
+            ):
+                raise ValueError("Missing fixed meeting value")
+        return self
+
+
 class ScenarioCustomization(Contract):
+    meeting: MeetingPlan | None = None
     opening: Opening | None = None
     titles: dict[Stage, Annotated[str, Field(max_length=120)]] = Field(
         default_factory=dict[Stage, str], max_length=7
@@ -57,7 +103,7 @@ class ScenarioCustomization(Contract):
             list[Annotated[str, Field(min_length=1, max_length=120)]],
             Field(min_length=1, max_length=6),
         ],
-    ] = Field(default_factory=dict[OptionField, list[str]], max_length=3)
+    ] = Field(default_factory=dict[OptionField, list[str]], max_length=4)
     photos: dict[Stage, UUID] = Field(default_factory=dict[Stage, UUID], max_length=7)
 
     @model_validator(mode="after")
@@ -95,6 +141,14 @@ class InvitationContent(InvitationPersonalization):
     def accepts(self, reply: "RecipientReply") -> bool:
         if (self.mode == "greeting") != (reply.decision == "finished"):
             return False
+        if reply.decision == "accepted" and self.scenario.meeting is not None:
+            plan = self.scenario.meeting
+            for field, owner in plan.owners.items():
+                if owner == "author" and reply.answers.get(field) != plan.values.get(field):
+                    return False
+            if plan.owners.get("place") == "author" and reply.location != plan.location:
+                return False
+            return True
         if reply.decision == "accepted" and (
             not {"date", "time"}.issubset(reply.answers)
             or (not reply.answers.get("place", "").strip() and reply.location is None)
@@ -139,18 +193,11 @@ class InvitationUpdate(AttachmentSettings):
     content: InvitationPersonalization
 
 
-class MeetingLocation(Contract):
-    latitude: Annotated[float, Field(ge=-90, le=90, allow_inf_nan=False)]
-    longitude: Annotated[float, Field(ge=-180, le=180, allow_inf_nan=False)]
-    address: Annotated[str, Field(max_length=300)] = ""
-    source: Literal["manual", "geoapify"] = "manual"
-
-
 class RecipientReply(Contract):
     location: MeetingLocation | None = None
     decision: Decision
     answers: dict[Choice, Annotated[str, Field(min_length=1, max_length=120)]] = Field(
-        default_factory=lambda: dict[Choice, str](), max_length=5
+        default_factory=lambda: dict[Choice, str](), max_length=6
     )
 
     @model_validator(mode="after")

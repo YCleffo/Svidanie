@@ -75,11 +75,24 @@ CRITICAL_TABLES: tuple[str, ...] = (
     "customer_reviews",
     "partners",
     "partner_referrals",
+    "legal_revisions",
+    "metrica_integration",
+    "support_tickets",
+    "support_messages",
+    "support_attachments",
+    "stars_tariffs",
+    "stars_payments",
+    "stars_receipts",
+    "telegram_notifications",
 )
 
 
 def ordering_key(table: str) -> str:
-    return "creator_id" if table == "partner_referrals" else "id"
+    return {
+        "partner_referrals": "creator_id",
+        "stars_tariffs": "product",
+        "stars_payments": "order_id",
+    }.get(table, "id")
 
 
 def database_fingerprints(command: Callable[[str], list[str]]) -> dict[str, Fingerprint]:

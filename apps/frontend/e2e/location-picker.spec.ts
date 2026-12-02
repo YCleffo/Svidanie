@@ -159,7 +159,7 @@ test('geolocation is opt-in and coordinates are only saved on confirmation', asy
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=55.75%2C37.61$/)
 })
 
-test('denied geolocation allows required free-text place', async ({ page }) => {
+test('denied geolocation allows a free-text place', async ({ page }) => {
   await mockTiles(page)
   await page.addInitScript(() => {
     Object.defineProperty(navigator.geolocation, 'getCurrentPosition', {
@@ -167,13 +167,10 @@ test('denied geolocation allows required free-text place', async ({ page }) => {
     })
   })
   const preview = await preferences(page)
-  await expect(preview.locator('.recipient-form :required')).toHaveCount(3)
   await preview.getByRole('button', { name: 'Открыть карту' }).click()
   await preview.getByRole('button', { name: 'Моё местоположение' }).click()
   await expect(preview.getByText('Нет доступа к геолокации. Выберите точку вручную.')).toBeVisible()
   await preview.getByRole('button', { name: 'Отменить выбор места' }).click()
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
-  await expect(preview.locator('.recipient-form')).toBeVisible()
   await preview.getByLabel('Место', { exact: true }).fill('Наше место')
   await preview.getByRole('button', { name: 'Готово', exact: true }).click()
   await expect(preview.locator('.recipient-form')).toHaveCount(0)

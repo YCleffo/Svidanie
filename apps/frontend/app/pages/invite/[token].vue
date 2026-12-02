@@ -7,6 +7,8 @@ import { Clock, LockKeyhole } from '@lucide/vue'
 import type { InvitationAccess, PublicInvitation, RecipientReply } from '#shared/types/invitations'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import type { LocalMedia } from '#shared/utils/media-preview'
+import { invitationShare, isShareKind, type ShareKind } from '#shared/utils/invitation-share'
+import { siteOrigin } from '#shared/utils/site-seo'
 
 const route = useRoute()
 const token = String(route.params.token ?? '')
@@ -24,7 +26,37 @@ const now = ref(0)
 const remaining = computed(() => Math.max(0, Math.ceil((Date.parse(access.value?.opens_at ?? '') - now.value) / 1000) || 0))
 const countdown = computed(() => [Math.floor(remaining.value / 3600), Math.floor(remaining.value / 60) % 60, remaining.value % 60].map(value => String(value).padStart(2, '0')).join(':'))
 let clock: ReturnType<typeof setInterval> | undefined
-useHead({ title: 'Личное послание', meta: [{ name: 'robots', content: 'noindex, nofollow, noarchive' }, { name: 'referrer', content: 'no-referrer' }] })
+const { data: sharePreview } = await useFetch<{ kind: ShareKind }>('/internal/share-preview/' + encodeURIComponent(token), { key: 'share-preview:' + token, retry: 0 })
+const shareMeta = computed(() => sharePreview.value && isShareKind(sharePreview.value.kind) ? invitationShare[sharePreview.value.kind] : null)
+const shareOrigin = siteOrigin(useRuntimeConfig().public.siteOrigin)
+useHead(() => {
+  const meta = shareMeta.value
+  const image = meta && shareOrigin ? shareOrigin + '/og/' + meta.image + '.png' : null
+  return {
+    title: 'Личное послание',
+    meta: [
+      { name: 'robots', content: 'noindex, nofollow, noarchive' },
+      { name: 'referrer', content: 'no-referrer' },
+      ...(meta ? [
+        { property: 'og:type', content: 'website' },
+        { property: 'og:site_name', content: 'Loventra' },
+        { property: 'og:locale', content: 'ru_RU' },
+        { property: 'og:title', content: meta.title },
+        { property: 'og:description', content: meta.description },
+        { name: 'twitter:card', content: 'summary_large_image' },
+        { name: 'twitter:title', content: meta.title },
+        { name: 'twitter:description', content: meta.description },
+        ...(image ? [
+          { property: 'og:image', content: image },
+          { property: 'og:image:width', content: '1200' },
+          { property: 'og:image:height', content: '630' },
+          { property: 'og:image:alt', content: meta.title },
+          { name: 'twitter:image', content: image },
+        ] : []),
+      ] : []),
+    ],
+  }
+})
 const api = '/api/public/invitations/' + encodeURIComponent(token)
 async function load() {
   loading.value = true; error.value = ''; data.value = null

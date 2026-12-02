@@ -11,6 +11,8 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.admin.analytics import router as analytics_router
 from app.admin.creators import router as creators_router
+from app.admin.metrica import router as metrica_router
+from app.admin.operations import router as operations_router
 from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
 from app.branding.router import router as branding_router
@@ -24,12 +26,17 @@ from app.identity.retention import retention_loop
 from app.identity.router import router as identity_router
 from app.invitations.router import router as invitation_router
 from app.invitations.telegram_share import router as telegram_share_router
+from app.legal import router as legal_router
 from app.media.cleanup import cleanup_loop
 from app.media.router import router as media_router
 from app.payments.finance_router import router as finance_router
 from app.payments.refund_service import router as refund_router
 from app.payments.router import router as payments_router
+from app.payments.stars_receipts import receipt_loop
+from app.payments.stars_refund import router as stars_refund_router
+from app.payments.stars_router import router as stars_router
 from app.payments.worker import payment_loop
+from app.support import router as support_router
 
 
 @asynccontextmanager
@@ -37,6 +44,7 @@ async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
     tasks = [
         asyncio.create_task(cleanup_loop()),
         asyncio.create_task(payment_loop()),
+        asyncio.create_task(receipt_loop()),
         asyncio.create_task(retention_loop()),
     ]
     try:
@@ -62,17 +70,23 @@ app.include_router(auth_router)
 app.include_router(branding_router)
 app.include_router(admin_router)
 app.include_router(analytics_router)
+app.include_router(operations_router)
+app.include_router(metrica_router)
 app.include_router(creators_router)
 app.include_router(identity_router)
 app.include_router(privacy_router)
+app.include_router(legal_router)
 app.include_router(media_router)
 app.include_router(catalog_router)
 app.include_router(invitation_router)
 app.include_router(telegram_share_router)
 app.include_router(payments_router)
+app.include_router(stars_router)
+app.include_router(stars_refund_router)
 app.include_router(finance_router)
 app.include_router(refund_router)
 app.include_router(engagement_router)
+app.include_router(support_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -84,6 +98,7 @@ async def validation_error(request: Request, exc: RequestValidationError) -> JSO
             "/api/identity/",
             "/api/community/",
             "/api/payments/",
+            "/api/support/",
             "/api/invitations",
             "/api/public/invitations/",
         )

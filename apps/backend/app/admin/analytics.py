@@ -31,6 +31,9 @@ class Daily(BaseModel):
     test_paid: int = 0
     live_refunded_minor: int = 0
     test_refunded_minor: int = 0
+    stars_xtr: int = 0
+    stars_paid: int = 0
+    stars_refunded_xtr: int = 0
 
 
 class Analytics(BaseModel):
@@ -43,6 +46,9 @@ class Analytics(BaseModel):
     test_paid: int
     live_refunded_minor: int
     test_refunded_minor: int
+    stars_xtr: int = 0
+    stars_paid: int = 0
+    stars_refunded_xtr: int = 0
     pending: int
     review: int
     funnel: Funnel
@@ -105,6 +111,12 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
                     item.live_minor += amount
                 else:
                     item.live_refunded_minor += amount
+            elif mode == "telegram_stars":
+                if kind == "capture":
+                    item.stars_paid += count
+                    item.stars_xtr += amount
+                else:
+                    item.stars_refunded_xtr += amount
             elif mode in ("mock", "yookassa_test"):
                 if kind == "capture":
                     item.test_paid += count
@@ -138,6 +150,9 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
         test_paid=sum(item.test_paid for item in daily),
         live_refunded_minor=sum(item.live_refunded_minor for item in daily),
         test_refunded_minor=sum(item.test_refunded_minor for item in daily),
+        stars_xtr=sum(item.stars_xtr for item in daily),
+        stars_paid=sum(item.stars_paid for item in daily),
+        stars_refunded_xtr=sum(item.stars_refunded_xtr for item in daily),
         pending=pending,
         review=review,
         funnel=funnel,

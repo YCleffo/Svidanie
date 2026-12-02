@@ -21,10 +21,11 @@ import OpeningEditor from '~/components/preview/OpeningEditor.vue'
 import AttachmentPicker from '~/components/preview/AttachmentPicker.vue'
 import { utcDateTime } from '#shared/utils/invitation-access'
 import ScenarioEditor from '~/components/preview/ScenarioEditor.vue'
-import { defaultOpening, emptyCustomization, normalizeCustomization, openingError } from '#shared/utils/recipient-flow'
+import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
+import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, meetingPlanError } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
-import { rubles, type PaymentConfig } from '#shared/types/payments'
+import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
 definePageMeta({ themedFooter: true })
 
 const { categories, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
@@ -62,7 +63,7 @@ async function showRecipient() {
 }
 function backToEditor() { document.getElementById('constructor-editor')?.scrollIntoView({ block: 'start' }) }
 const { media, error, select, clear } = useLocalMedia()
-const custom = ref(emptyCustomization())
+const custom = ref({ ...emptyCustomization(), meeting: defaultMeetingPlan() } as ReturnType<typeof emptyCustomization>)
 const previewMedia = computed(() => media.value ? { ...media.value, id: 'local-preview' } : null)
 const customDraft = computed(() => ({ ...draft, title: custom.value.titles.message?.trim() || draft.title }))
 const customSettings = computed(() => ({ ...scenario.value, scenario: custom.value }))
@@ -96,7 +97,7 @@ const saved = ref<Invitation | null>(null)
 const opensAt = ref('')
 const pin = ref('')
 const opening = ref(defaultOpening())
-const openingIssue = computed(() => openingError(opening.value, opensAt.value, pin.value))
+const openingIssue = computed(() => openingError(opening.value, opensAt.value, pin.value) || (scenario.value.mode === 'invitation' ? meetingPlanError(custom.value.meeting) : ''))
 watch(opening, value => { custom.value.opening = { ...value } }, { deep: true, immediate: true })
 
 onMounted(async () => {
@@ -142,7 +143,10 @@ async function saveInvitation() {
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
 useStableStickyPreview(constructorGrid, editorPanel, previewPanel, step, stageAnchor)
-const { data: payment, execute: loadPayment, status: paymentStatus } = useFetch<PaymentConfig>('/api/payments/config', { server: false, immediate: false })
+const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncData<PaymentConfig>('constructor-payment', async () => {
+  const base = await $fetch<PaymentConfig>('/api/payments/config')
+  return telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
+}, { server: false, immediate: false })
 watch(step, value => { if (value === steps.length - 1) void loadPayment() })
 function next() { if (step.value < steps.length - 1) step.value++ }
 function previous() { if (step.value > 0) step.value-- }
@@ -196,17 +200,18 @@ function previous() { if (step.value > 0) step.value-- }
             <div v-for="(item, index) in pending" :key="index" class="media-selected"><span>{{ item.file.name }}</span><button type="button" :aria-label="'Удалить ' + item.file.name" :disabled="saving || !!saved" @click="removePending(index)">Удалить</button></div>
             <AttachmentPicker v-model="assetIds" :assets="assets" :max="5 - pending.length" :disabled="saving || !!saved" />
           </div>
+          <MeetingPlanEditor v-if="scenario.mode === 'invitation'" v-model="custom" :disabled="saving || !!saved" />
           <ScenarioEditor v-model="custom" :mode="scenario.mode" :images="imageChoices" :disabled="saving || !!saved" />
         </div>
         <div v-else class="editor-content">
           <h2>Как получатель увидит ваше послание</h2>
-          <p v-if="scenario.mode === 'invitation'">После согласия получатель сам выберет дату, время, место, еду и занятие. Вам не нужно планировать встречу заранее.</p>
+          <p v-if="scenario.mode === 'invitation'">После согласия получатель увидит ваш выбор и сможет заполнить оставленные ему детали встречи.</p>
           <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
           <BaseButton :disabled="!!openingIssue" @click="showRecipient">Посмотреть глазами получателя</BaseButton>
           <p class="demo-note publication-price" aria-live="polite">
             Создание и предпросмотр бесплатны.
-            <template v-if="telegram.active.value && payment?.mode !== 'mock'"> Оплата Telegram Stars пока недоступна.</template><template v-else-if="payment"> Публикация — {{ rubles(payment.tariff.amount_minor) }}, ссылка на {{ payment.validity_days }} дней.</template>
+            <template v-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available"> Оплата Telegram Stars пока недоступна.</template><template v-else-if="payment"> Публикация — {{ paymentAmount(payment.tariff.amount_minor, payment.mode) }}, ссылка на {{ payment.validity_days }} дней.</template>
             <template v-else-if="paymentStatus === 'pending'"> Уточняем стоимость публикации…</template>
             <template v-else> Актуальная стоимость будет показана перед оплатой.</template>
           </p>

@@ -1,4 +1,4 @@
-# Opt-in production overlay. Keep the local compose.yml unchanged in normal development.
+# Дополнительная конфигурация для HTTPS-развёртывания на сервере.
 services:
   postgres:
     environment:

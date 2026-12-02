@@ -4,6 +4,7 @@ import LocationLinks from '~/components/ui/LocationLinks.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import ShareQr from './ShareQr.vue'
+import { invitationShare, shareKind, shareText, shareHtml } from '#shared/utils/invitation-share'
 import BackgroundEditor from './BackgroundEditor.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
 import MotionToggle from './MotionToggle.vue'
@@ -14,32 +15,83 @@ import AttachmentPicker from './AttachmentPicker.vue'
 import { localDateTime, utcDateTime } from '#shared/utils/invitation-access'
 import { replyLabels, statusLabels, type Invitation, type InvitationMedia } from '#shared/types/invitations'
 import { themeLabels } from '#shared/types/catalog'
-import { paymentLabels, rubles, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
+import { paymentLabels, paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import ScenarioEditor from './ScenarioEditor.vue'
-import { choiceFields, emptyCustomization, normalizeCustomization, openingError } from '#shared/utils/recipient-flow'
+import MeetingPlanEditor from './MeetingPlanEditor.vue'
+import { choiceFields, emptyCustomization, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
 
 const telegram = useTelegram()
 const sharing = ref(false)
-async function shareTelegram(row: Invitation) {
-  if (!row.token || row.status !== 'published' || expired(row) || sharing.value) return
-  const webapp = (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
-  const fallback = 'https://t.me/share/url?' + new URLSearchParams({ url: origin.value + '/invite/' + row.token, text: 'Для тебя открытка!' })
+const shareOpen = ref(false)
+const shareRow = ref<Invitation | null>(null)
+const shareNotice = ref('')
+const webapp = () => (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
+const nativeTelegramShare = computed(() => telegram.active.value && !!webapp()?.isVersionAtLeast?.('8.0') && !!webapp()?.shareMessage)
+function invitationUrl(row: Invitation) { return origin.value + '/invite/' + row.token }
+function kindOf(row: Invitation) {
+  const opening = row.content.scenario?.opening
+  const protectedCard = row.pin_enabled || !!(row.opens_at && Date.parse(row.opens_at) > now.value) || (!row.opens_at && opening?.mode === 'scheduled')
+  return shareKind(row.snapshot.category_id, protectedCard)
+}
+const shareDesign = computed(() => shareRow.value ? invitationShare[kindOf(shareRow.value)] : null)
+function showShare(row: Invitation) {
+  if (!row.token || row.status !== 'published' || expired(row)) return
+  shareRow.value = row; shareNotice.value = ''; shareOpen.value = true
+}
+function shareable(row: Invitation) { return !!row.token && row.status === 'published' && !expired(row) }
+async function copyMessage(row: Invitation) {
+  if (!shareable(row)) return
+  const url = invitationUrl(row)
+  const kind = kindOf(row)
+  try {
+    if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
+      try {
+        await navigator.clipboard.write([new ClipboardItem({
+          'text/plain': new Blob([shareText(kind, url)], { type: 'text/plain' }),
+          'text/html': new Blob([shareHtml(kind, url)], { type: 'text/html' }),
+        })])
+        shareNotice.value = 'Сообщение скопировано. В приложениях с форматированием ссылка будет внутри текста.'
+        return
+      } catch { /* fall back to plain text */ }
+    }
+    await navigator.clipboard.writeText(shareText(kind, url))
+    shareNotice.value = 'Сообщение со ссылкой скопировано.'
+  } catch { shareNotice.value = 'Не удалось скопировать. Выделите готовый текст вручную.' }
+}
+async function shareNative(row: Invitation) {
+  if (!shareable(row)) return
+  const copy = invitationShare[kindOf(row)]
+  try {
+    if (navigator.share) await navigator.share({ text: copy.lead + '\n\n' + copy.cta, url: invitationUrl(row) })
+    else await copyMessage(row)
+  } catch (err) {
+    if ((err as Error).name !== 'AbortError') await copyMessage(row)
+  }
+}
+async function shareTelegram(row: Invitation, format: 'link' | 'qr' = 'link') {
+  if (!shareable(row) || sharing.value) return
+  const sdk = webapp()
+  const copy = invitationShare[kindOf(row)]
+  const fallback = 'https://t.me/share/url?' + new URLSearchParams({ url: invitationUrl(row), text: copy.lead + '\n\n' + copy.cta + ':' })
   sharing.value = true
   try {
-    if (telegram.active.value && webapp?.isVersionAtLeast?.('8.0') && webapp.shareMessage) {
-      const prepared = await $fetch<{ id: string }>('/api/invitations/' + row.id + '/telegram-share', { method: 'POST' })
-      webapp.shareMessage(prepared.id)
+    if (nativeTelegramShare.value && sdk?.shareMessage) {
+      const prepared = await $fetch<{ id: string }>('/api/invitations/' + row.id + '/telegram-share', { method: 'POST', query: { format } })
+      sdk.shareMessage(prepared.id)
       return
     }
-    if (telegram.active.value && webapp?.openTelegramLink) webapp.openTelegramLink(fallback)
+    if (format === 'qr') { error.value = 'Скачайте PNG и отправьте его как фото.'; return }
+    if (telegram.active.value && sdk?.openTelegramLink) sdk.openTelegramLink(fallback)
     else window.location.assign(fallback)
   } catch {
-    error.value = 'Не удалось подготовить отправку. Скопируйте ссылку и отправьте её вручную.'
+    if (format === 'qr') error.value = 'Не удалось подготовить QR в Telegram. Скачайте PNG и отправьте его как фото.'
+    else if (telegram.active.value && sdk?.openTelegramLink) sdk.openTelegramLink(fallback)
+    else window.location.assign(fallback)
   } finally { sharing.value = false }
 }
 const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
-const telegramPaymentBlocked = computed(() => telegram.active.value && paymentConfig.value?.mode !== 'mock')
+const telegramPaymentBlocked = computed(() => telegram.active.value && (telegram.status.value !== 'authenticated' || (paymentConfig.value?.mode !== 'mock' && (paymentConfig.value?.mode !== 'telegram_stars' || !webapp()?.openInvoice))))
 const orders = ref<PaymentOrder[]>([])
 const checkoutDialog = ref(false)
 const checkoutRow = ref<Invitation | null>(null)
@@ -47,7 +99,8 @@ const checkoutAddon = ref<AddonTariff | null>(null)
 function addonOrders(row: Invitation) { return orders.value.filter(o => o.invitation_id === row.id && o.product !== "publication" && ["creating", "pending", "review"].includes(o.status)) }
 function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.product === 'publication' && order.status !== 'canceled') }
 async function loadPayments() {
-  paymentConfig.value = await $fetch('/api/payments/config')
+  const base = await $fetch<PaymentConfig>('/api/payments/config')
+  paymentConfig.value = telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
   orders.value = await $fetch('/api/payments/orders')
 }
 const media = ref<InvitationMedia[]>([])
@@ -93,6 +146,7 @@ async function perform(fn: () => Promise<void>, message: string) {
 async function save() {
   const row = editing.value
   if (!row) return
+  const planIssue = row.content.mode === 'invitation' ? meetingPlanError(custom.value.meeting) : ''; if (planIssue) { error.value = planIssue; return }
   if (custom.value.opening) {
     const issue = openingError(custom.value.opening, opensAt.value, pin.value, row.pin_enabled)
     if (issue && !(custom.value.opening.mode === 'scheduled' && custom.value.opening.timing === 'absolute' && opensAt.value === localDateTime(row.opens_at))) { error.value = issue; return }
@@ -116,9 +170,22 @@ async function startPayment() {
   const addon = checkoutAddon.value
   if (telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
   await perform(async () => {
-    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, product: addon?.product ?? "publication" } })
+    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication" } })
     checkoutDialog.value = false
   }, 'Заказ создан.')
+}
+function openStarsInvoice(order: PaymentOrder) {
+  const sdk = webapp()
+  if (!telegram.active.value || !sdk?.openInvoice || !order.confirmation_url || busy.value) {
+    error.value = 'Откройте Loventra в актуальной версии Telegram.'
+    return
+  }
+  try {
+    sdk.openInvoice(order.confirmation_url, status => {
+      if (status === 'paid' || status === 'pending') void refreshPayment(order)
+      else if (status === 'failed') error.value = 'Telegram не подтвердил оплату. Проверьте статус заказа.'
+    })
+  } catch { error.value = 'Не удалось открыть счёт Telegram.' }
 }
 async function refreshPayment(order: PaymentOrder) {
   await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/refresh', { method: 'POST' }) }, 'Статус оплаты проверен.')
@@ -144,6 +211,28 @@ async function copy(row: Invitation) {
 </script>
 <template>
   <section class="editor-panel editor-content ambient-burst-host">
+        <BaseDialog v-model="shareOpen" title="Поделиться приглашением">
+      <template v-if="shareRow && shareDesign && shareable(shareRow)">
+        <div class="share-social-preview">
+          <img :src="'/og/' + shareDesign.image + '.png'" :alt="shareDesign.title" width="1200" height="630">
+          <div><small>Loventra</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
+        </div>
+        <div class="share-message-preview">
+          <p>{{ shareDesign.lead }}</p>
+          <a :href="invitationUrl(shareRow)" target="_blank" rel="noopener noreferrer">{{ shareDesign.cta }}</a>
+        </div>
+        <p class="share-note">В Telegram Mini App ссылка будет спрятана в словах. В остальных приложениях формат зависит от мессенджера.</p>
+        <BaseNotice v-if="shareNotice" kind="info">{{ shareNotice }}</BaseNotice>
+        <div class="share-actions">
+          <BaseButton :disabled="sharing" @click="shareTelegram(shareRow)">Отправить в Telegram</BaseButton>
+          <BaseButton variant="secondary" @click="shareNative(shareRow)">Поделиться</BaseButton>
+          <BaseButton variant="secondary" @click="copyMessage(shareRow)">Копировать красивый текст</BaseButton>
+          <BaseButton variant="ghost" @click="copy(shareRow); shareNotice = success || error">Копировать ссылку</BaseButton>
+        </div>
+        <label class="field">Текст для ручной отправки<textarea class="ui-input" readonly rows="4" :value="shareText(kindOf(shareRow), invitationUrl(shareRow))" /></label>
+      </template>
+      <p v-else>Приглашение недоступно для отправки.</p>
+    </BaseDialog>
     <CelebrationBurst :trigger="burst" fountain />
     <h2>Мои открытки</h2>
     <MotionToggle />
@@ -159,13 +248,13 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ rubles(paymentConfig.tariff.amount_minor) }}</span></BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
         </template>
         <template v-else>
           <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
-            <p>{{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
-            <a v-if="order.confirmation_url && !telegramPaymentBlocked" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+            <p>{{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
+            <BaseButton v-if="order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="busy" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
             <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
             <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
               <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -180,11 +269,11 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="flex flex-wrap gap-2">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="busy || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ rubles(addon.amount_minor) }}</BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="busy || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
-          <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ rubles(order.amount_minor) }}</p>
-          <a v-if="order.confirmation_url && !telegramPaymentBlocked" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+          <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
+          <BaseButton v-if="order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="busy" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
           <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
           <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
             <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -193,7 +282,7 @@ async function copy(row: Invitation) {
           </template>
         </template>
       </template>
-      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="shareTelegram(row)">Отправить в Telegram</BaseButton><ShareQr v-if="origin" :url="origin + '/invite/' + row.token" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :telegram-share="nativeTelegramShare" :sharing="sharing" @telegram="shareTelegram(row, 'qr')" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
@@ -205,12 +294,16 @@ async function copy(row: Invitation) {
         <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
         <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="media" :disabled="busy" />
+        <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy" />
         <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
       </form>
     </article>
-    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ rubles(order.amount_minor) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
-    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ rubles((checkoutAddon ?? paymentConfig.tariff).amount_minor) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ paymentAmount(order.amount_minor, order.mode) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
+    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ paymentAmount((checkoutAddon ?? paymentConfig.tariff).amount_minor, paymentConfig.mode) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :disabled="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>
+<style scoped>
+.share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-actions{display:flex;flex-wrap:wrap;gap:8px}
+</style>

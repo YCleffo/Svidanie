@@ -108,3 +108,54 @@ test('particles actually move inside the measured viewport and card', async ({ p
   expect(await cardLayer.evaluate(node => node.clientHeight)).toBeLessThan(844)
   await expect(layer).toHaveCSS('pointer-events', 'none')
 })
+
+test('all available effects animate in constructor and card; holiday stage does not cover particles', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/constructor')
+  const pageLayer = page.locator('.ambient-layer--page')
+  for (const occasion of ['Свидание', 'День рождения', '8 Марта', 'Новый год']) {
+    await page.getByRole('button', { name: occasion, exact: true }).click()
+    const options = page.locator('.ambient-editor .ambient-option')
+    for (const option of await options.all()) {
+      const effect = await option.locator('.ambient-sample').getAttribute('data-sample')
+      await option.click()
+      await expect(pageLayer).toHaveAttribute('data-effect', effect!)
+      if (effect === 'none') {
+        await expect(pageLayer.locator('.ambient-particle')).toHaveCount(0)
+        continue
+      }
+      const particle = pageLayer.locator('.ambient-particle').first()
+      const movement = await particle.evaluate(node => {
+        const animation = node.getAnimations()[0]!
+        const duration = Number(animation.effect!.getComputedTiming().duration)
+        const delay = Number(animation.effect!.getTiming().delay)
+        animation.pause()
+        animation.currentTime = duration * .25 + delay
+        const before = getComputedStyle(node).transform
+        animation.currentTime = duration * .5 + delay
+        const after = getComputedStyle(node).transform
+        const rect = node.getBoundingClientRect()
+        const layer = node.parentElement!.getBoundingClientRect()
+        const visible = rect.bottom > layer.top && rect.top < layer.bottom && Number(getComputedStyle(node).opacity) > .05
+        animation.play()
+        return { moves: before !== after, visible }
+      })
+      expect(movement, effect!).toEqual({ moves: true, visible: true })
+      const mode = page.getByRole('group', { name: 'Режим предпросмотра' })
+      await mode.getByRole('radio', { name: 'Открытка', exact: true }).check()
+      await expect(page.locator('.invitation-card > .ambient-layer')).toHaveAttribute('data-effect', effect!)
+      await mode.getByRole('radio', { name: 'Сценарий', exact: true }).check()
+    }
+  }
+  await page.getByRole('button', { name: '8 Марта', exact: true }).click()
+  await page.getByRole('button', { name: 'Искры', exact: true }).click()
+  const stage = page.locator('.recipient-stage[data-step="opening"]')
+  const layer = stage.locator(':scope > .ambient-layer')
+  await expect(layer).toHaveAttribute('data-effect', 'sparkles')
+  await expect(stage).toHaveCSS('isolation', 'isolate')
+  await expect(layer.locator('.ambient-particle').first()).toHaveCSS('animation-name', 'ambient-twinkle')
+  await expect(layer).toHaveAttribute('data-paused', 'false')
+  await page.getByRole('button', { name: 'Отключить эффекты' }).click()
+  await expect(layer).toHaveAttribute('data-paused', 'true')
+  await expect(layer).toHaveCSS('opacity', '0')
+})

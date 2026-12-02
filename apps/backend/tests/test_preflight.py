@@ -40,6 +40,15 @@ def test_local_and_production() -> None:
         {"payment_mode": "mock"},
         {"payment_test_guard": "isolated-ci-only"},
         {"telegram_auth_enabled": True, "telegram_bot_token": "synthetic-test-token"},
+        {"telegram_stars_enabled": True},
+        {
+            "telegram_stars_enabled": True,
+            "telegram_auth_enabled": True,
+            "telegram_bot_token": "fixture-token",
+            "telegram_bot_username": "fixture_bot",
+            "bot_enabled": False,
+        },
+        {"telegram_stars_refunds_enabled": True},
     ],
 )
 def test_production_rejects_unsafe_config(overrides: dict[str, object]) -> None:

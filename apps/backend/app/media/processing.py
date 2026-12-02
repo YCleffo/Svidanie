@@ -3,10 +3,15 @@ import os
 import subprocess
 import warnings
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from PIL import Image, ImageOps
-from pillow_heif import register_heif_opener
+
+if TYPE_CHECKING:
+    # pillow-heif leaves **kwargs untyped. We register with the default options.
+    def register_heif_opener() -> None: ...
+else:
+    from pillow_heif import register_heif_opener
 
 Kind = Literal["image", "audio", "video"]
 LIMITS: dict[Kind, int] = {"image": 10 * 1024**2, "audio": 20 * 1024**2, "video": 50 * 1024**2}

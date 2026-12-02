@@ -9,6 +9,7 @@ import InvitationLibrary from '~/components/preview/InvitationLibrary.vue'
 
 interface Creator { id: string, display_name: string, username: string | null }
 const telegram = useTelegram()
+function reloadMiniApp() { window.location.reload() }
 const creator = ref<Creator | null>(null)
 const notifications = ref<boolean | null>(null)
 const notificationBusy = ref(false)
@@ -112,6 +113,10 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
           <NuxtLink to="/constructor" class="ui-button ui-button--primary">Создать открытку</NuxtLink>
           <BaseButton variant="secondary" @click="logout">Выйти</BaseButton>
         </template>
+        <template v-else-if="telegram.active.value && telegram.status.value === 'error'">
+          <p>Не удалось подтвердить вход в Telegram. Закройте Mini App и откройте её заново.</p>
+          <BaseButton variant="secondary" @click="reloadMiniApp">Повторить загрузку</BaseButton>
+        </template>
         <template v-else-if="enabled">
           <p>Войдите через Telegram. Подтвердите запрос в боте и вернитесь в этот браузер.</p>
           <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--primary">Открыть бота</a>
@@ -124,6 +129,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
     <InvitationLibrary v-if="creator" />
     <MediaLibrary v-if="creator && branding.mediaEnabled" />
     <CommunityAccount v-if="creator" />
+    <section v-if="creator" class="editor-panel editor-content"><h2>Поддержка</h2><p>Создавайте обращения и получайте ответы в личном кабинете.</p><NuxtLink to="/support" class="ui-button ui-button--secondary">Мои обращения</NuxtLink></section>
     <section v-if="creator" class="editor-panel editor-content">
             <h2>Уведомления Telegram</h2>
       <p>Сообщения об оплате, открытии открытки, ответе получателя и сроке действия.</p>

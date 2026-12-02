@@ -14,6 +14,7 @@ export interface TelegramWebApp {
   requestFullscreen?: () => void
   onEvent?: (event: string, callback: () => void) => void
   offEvent?: (event: string, callback: () => void) => void
+  openInvoice?: (url: string, callback?: (status: 'paid' | 'pending' | 'cancelled' | 'failed') => void) => void
   openTelegramLink?: (url: string) => void
   shareMessage?: (id: string, callback?: (sent: boolean) => void) => void
   requestWriteAccess?: (callback?: (granted: boolean) => void) => void

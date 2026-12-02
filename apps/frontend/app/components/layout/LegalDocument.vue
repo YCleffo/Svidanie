@@ -2,53 +2,50 @@
 import SiteHeader from './SiteHeader.vue'
 import type { PaymentConfig } from '#shared/types/payments'
 import { rubles } from '#shared/types/payments'
-const props = defineProps<{ kind: 'offer' | 'privacy' | 'cookies' | 'consent' }>()
+import type { LegalRevision, LegalSlug } from '#shared/types/legal'
+
+const props = defineProps<{ kind: LegalSlug }>()
 const { branding, displayName } = useBranding()
+const { data: document, error, pending, refresh } = await useFetch<LegalRevision>(() => '/internal/legal/' + props.kind)
 const { data: payment } = await useFetch<PaymentConfig>('/api/payments/config', { server: false })
-const titles = { offer: 'Публичная оферта', privacy: 'Политика обработки персональных данных', cookies: 'Политика cookies', consent: 'Согласие на обработку персональных данных' }
-useHead(() => ({ title: titles[props.kind] }))
+useHead(() => ({ title: document.value?.title ?? 'Юридический документ' }))
 const opened = useState('cookie-settings-open', () => false)
+function escapeText(value: string) {
+  return value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
+}
+const body = computed(() => (document.value?.body ?? '').replace(/\[\[(brand|tariff|addons)\]\]/g, (_, token: string) => {
+  if (token === 'brand') return escapeText(displayName.value)
+  if (!payment.value) return ''
+  if (token === 'tariff') return escapeText('Текущий тариф: ' + rubles(payment.value.tariff.amount_minor) + '.')
+  return escapeText(payment.value.addons.filter(addon => addon.enabled).map(addon => addon.label + ' — ' + rubles(addon.amount_minor)).join('; '))
+}))
 </script>
 <template>
   <div class="legal-page">
     <SiteHeader minimal />
     <main class="site-shell legal-document">
       <NuxtLink to="/" class="legal-back">← На главную</NuxtLink>
-      <h1>{{ titles[kind] }}</h1>
-      <p class="legal-meta">Редакция проекта от 30.11.2026</p>
-      <div v-if="kind !== 'cookies'" class="legal-warning">Проект документа. Реквизиты оператора, правовые основания и окончательные условия подлежат утверждению до коммерческого запуска. Этот текст не является действующей офертой или формой получения согласия.</div>
-      <template v-if="kind === 'offer'">
-        <h2>1. Исполнитель и предмет услуги</h2><p>{{ displayName }} — сервис создания цифровых открыток и приглашений. До начала продаж исполнитель обязан разместить полное наименование, регистрационные реквизиты, адрес и контакты. Реквизиты пока не утверждены.</p>
-        <h2>2. Создание, оплата и публикация</h2><p>Предпросмотр бесплатен. Цена публикации указывается перед оплатой и фиксируется в заказе. <template v-if="payment">Текущий тариф: {{ rubles(payment.tariff.amount_minor) }}.</template> После подтверждения оплаты ссылка действует 30 дней. Получатель сам выбирает параметры встречи; сервис не бронирует места и не гарантирует согласие.</p>
-        <h2>Дополнительные услуги</h2><p>Для опубликованной открытки можно приобрести правки и продление. Одна правка — одно успешное сохранение изменений. Срок продления отсчитывается от окончания текущего срока или от момента подтверждения оплаты, если ссылка просрочена. Ссылка и ответы сохраняются. Отозванная ссылка не восстанавливается.</p><ul v-if="payment" class="list-disc pl-5"><li v-for="addon in payment.addons.filter(a => a.enabled)" :key="addon.product">{{ addon.label }} — {{ rubles(addon.amount_minor) }}</li></ul><p>При полном возврате дополнительной услуги неиспользованные правки по этому заказу аннулируются, а срок пересчитывается по остальным оплаченным услугам. Уже сохранённые изменения не отменяются автоматически. Правила подлежат утверждению до коммерческого запуска и не ограничивают права потребителя.</p>
-        <h2>3. Отказ от услуги и возврат</h2><p>Потребитель вправе отказаться от исполнения договора в соответствии с законом, с учётом фактически понесённых исполнителем расходов. Требования при недостатках услуги рассматриваются по законодательству о защите прав потребителей. Условия не ограничивают законные права потребителя.</p>
-        <h2>4. Пользовательские материалы</h2><p>Загружайте только материалы, на использование которых у вас есть право. Не размещайте незаконные материалы и чужие персональные данные без надлежащего основания. Автор может отозвать ссылку или удалить личный кабинет.</p>
-        <h2>5. Поддержка и расчёты</h2><p>Порядок обращения, реквизиты, налоговый режим, фискализация и контакты возврата будут утверждены до включения боевых платежей.</p>
-      </template>
-      <template v-else-if="kind === 'privacy'">
-        <h2>1. Оператор и область применения</h2><p>Документ относится к сайту, личному кабинету, Telegram-авторизации и функциям публикации. Наименование и адрес оператора пока не утверждены.</p>
-        <h2>2. Какие данные обрабатываются</h2><p>Идентификатор Telegram, имя и username при наличии, идентификаторы аккаунта и сессии; текст, имя получателя, вложения, ответы, параметры защиты ссылки; технические данные для безопасности; идентификаторы заказов и финансовые записи. Сервис не получает реквизиты банковской карты через собственную форму.</p>
-        <h2>3. Цели обработки</h2><p>Вход, создание и показ открыток, ответы получателей, уведомления, исполнение заказа, финансовый учёт, защита от злоупотреблений и поддержка. Правовые основания по каждой цели должны быть утверждены оператором.</p>
-        <h2>4. Хранение и передача</h2><p>Доступ ограничивается по ролям и сессиям; срок публичной ссылки составляет 30 дней. При удалении аккаунта удаляются личные открытки и вложения, финансовые записи могут сохраняться по законным основаниям. Сроки хранения, получатели данных, расположение базы, резервные копии и порядок трансграничной передачи подлежат утверждению.</p>
-        <h2>Отзывы и партнёрские ссылки</h2><p>Отзыв содержит выбранное пользователем имя, оценку и текст. Публикуется после отдельного подтверждения пользователя и проверки покупки и модерации. Отзыв можно удалить в личном кабинете. Партнёрская заявка содержит описание деятельности, код и статус. При явном принятии приглашения сохраняется связь аккаунта с партнёром до первого заказа; партнёру доступны только агрегированные показатели, не данные покупателей. При удалении аккаунта связанные отзывы, заявки и привязки удаляются. Вознаграждения не начисляются.</p>
-        <h2>5. Права пользователя</h2><p>Пользователь вправе запросить сведения об обработке, уточнение, прекращение обработки и удаление в предусмотренных законом случаях, отозвать согласие, если обработка основана на нём, и обратиться в уполномоченный орган. Контакт оператора должен быть доступен до запуска.</p>
-      </template>
-      <template v-else-if="kind === 'cookies'">
-        <h2>1. Необходимые cookies</h2><p>Сайт использует сессионные cookies для входа и доступа к защищённым открыткам, а также cookie loventra_cookie_choice_v1 для сохранения выбора на 180 дней. Они не предназначены для рекламы.</p>
-        <h2>2. Настройки оформления</h2><p>Если вы разрешили необязательные настройки, выбор «Для него / Для неё» может сохраняться в localStorage. При отказе этот сохранённый выбор удаляется. Явно запрошенная настройка паузы визуальных эффектов сохраняется отдельно в браузере.</p>
-        <h2>3. Изменение выбора</h2><p>Рекламные и аналитические cookies в текущей реализации не используются. Можно изменить решение в любой момент или очистить данные сайта в браузере. Это может привести к выходу из аккаунта.</p><button class="ui-button ui-button--primary" type="button" @click="opened = true">Изменить настройки cookies</button>
-      </template>
+      <p v-if="pending" role="status">Загрузка документа…</p>
+      <div v-else-if="error || !document" role="alert">
+        <h1>Документ недоступен</h1>
+        <p>Не удалось получить опубликованную редакцию.</p>
+        <button class="ui-button ui-button--secondary" type="button" @click="refresh()">Повторить</button>
+      </div>
       <template v-else>
-        <h2>1. Отдельное согласие</h2><p>Это проект самостоятельного согласия, а не часть оферты. Оператор, конкретные цели, перечень данных и действий с ними, получатели, срок действия и порядок отзыва должны быть заполнены и утверждены до получения согласия.</p>
-        <h2>2. Добровольность и отзыв</h2><p>Согласие должно предоставляться свободно, отдельно от других документов и только там, где оно является основанием обработки. Отзыв не прекращает обработку, если для неё предусмотрено иное законное основание.</p>
-        <h2>3. Действующий статус</h2><p>Согласие в этой редакции не запрашивается и не регистрируется. Настройки cookies управляются отдельно.</p>
+        <h1>{{ document.title }}</h1>
+        <p class="legal-meta">Дата редакции: {{ document.effective_on.split('-').reverse().join('.') }}</p>
+        <div v-if="document.notice" class="legal-warning">{{ document.notice }}</div>
+        <!-- The backend permits only a restricted set of HTML elements and link protocols. -->
+        <!-- eslint-disable-next-line vue/no-v-html -->
+        <div class="legal-body" v-html="body" />
+        <button v-if="kind === 'cookies'" class="ui-button ui-button--primary" type="button" @click="opened = true">Изменить настройки cookies</button>
+        <p v-if="branding.supportTelegram" class="legal-contact"><a :href="'https://t.me/' + branding.supportTelegram" target="_blank" rel="noopener noreferrer">Поддержка в Telegram</a></p>
+        <p v-if="branding.contactEmail" class="legal-contact">Контакт сервиса: <a :href="'mailto:' + branding.contactEmail">{{ branding.contactEmail }}</a></p>
       </template>
-      <p v-if="branding.supportTelegram" class="legal-contact"><a :href="'https://t.me/' + branding.supportTelegram" target="_blank" rel="noopener noreferrer">Поддержка в Telegram</a></p>
-      <p v-if="branding.contactEmail" class="legal-contact">Контакт сервиса: <a :href="'mailto:' + branding.contactEmail">{{ branding.contactEmail }}</a></p>
-      <p class="legal-meta">Правовые основания для проверки: 152-ФЗ (ст. 9, 18, 18.1), Закон РФ № 2300-1 (ст. 10, 16, 32), 54-ФЗ.</p>
     </main>
   </div>
 </template>
 <style scoped>
-.legal-page{background:#fcfafb;min-height:100vh}.legal-document{max-width:760px;padding:30px 0 45px;line-height:1.75;color:#53444e}.legal-back{font-size:.85rem;color:#a8295e}.legal-document h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15;font-weight:800;letter-spacing:-.045em;margin:24px 0 10px;color:#30252a}.legal-document h2{font-weight:750;font-size:1.18rem;margin:28px 0 8px;color:#30252a}.legal-document p{margin:8px 0}.legal-meta{font-size:.78rem;color:#776673}.legal-warning{padding:15px 18px;background:#f8eee1;border-radius:15px;font-size:.9rem;margin:20px 0}.legal-contact a{color:#a8295e;text-decoration:underline}
+.legal-page{background:#fcfafb;min-height:100vh}.legal-document{max-width:760px;padding:30px 0 45px;line-height:1.75;color:#53444e}.legal-back{font-size:.85rem;color:#a8295e}.legal-document h1{font-size:clamp(2rem,5vw,3rem);line-height:1.15;font-weight:800;letter-spacing:-.045em;margin:24px 0 10px;color:#30252a}.legal-document p,.legal-body :deep(p){margin:8px 0}.legal-meta{font-size:.78rem;color:#776673}.legal-warning{padding:15px 18px;background:#f8eee1;border-radius:15px;font-size:.9rem;margin:20px 0}.legal-contact a,.legal-body :deep(a){color:#a8295e;text-decoration:underline}
+.legal-body{overflow-wrap:anywhere;overflow-x:auto}.legal-body :deep(h2),.legal-body :deep(h3),.legal-body :deep(h4){font-weight:750;margin:24px 0 8px;color:#30252a}.legal-body :deep(h2){font-size:1.18rem}.legal-body :deep(ul){list-style:disc;padding-inline-start:1.5rem}.legal-body :deep(ol){list-style:decimal;padding-inline-start:1.5rem}.legal-body :deep(table){border-collapse:collapse;width:100%;margin:12px 0}.legal-body :deep(td),.legal-body :deep(th){border:1px solid var(--line,#e3d8de);padding:8px;text-align:left}.legal-body :deep(blockquote){border-inline-start:3px solid var(--line,#e3d8de);padding-inline-start:12px}
 </style>

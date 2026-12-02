@@ -12,6 +12,7 @@ from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
 from app.auth.security import new_token
 from app.config import settings
+from app.identity.models import Creator
 from app.identity.router import CreatorView, me
 from app.identity.telegram_notifications import enqueue, schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
@@ -36,6 +37,10 @@ from app.payments.ledger import capture, record_refund, refund_total
 from app.payments.models import PaymentOrder, Tariff
 from app.payments.provider import ProviderUnavailable, call, matches, mock_payment, mode
 from app.payments.refund_service import reconcile_refund_notification
+from app.payments.stars_models import StarsPayment, StarsTariff
+from app.payments.stars_provider import STARS_MODE, invoice_payload
+from app.payments.stars_service import enabled as stars_enabled
+from app.payments.stars_service import refresh_invoice
 
 router = APIRouter(prefix="/api", tags=["payments"])
 Owner = Annotated[CreatorView, Depends(me)]
@@ -137,6 +142,13 @@ async def reconcile(
     simulated: str | None = None,
     webhook_id: UUID | None = None,
 ) -> OrderView:
+    async with sessions() as check:
+        initial = await check.get(PaymentOrder, order_id)
+        is_stars = initial is not None and initial.mode == STARS_MODE
+    if is_stars:
+        if simulated is not None or webhook_id is not None:
+            raise HTTPException(409, "Invalid Stars reconciliation")
+        return view(await refresh_invoice(order_id, owner_id))
     # Always lock invitation before order, matching checkout and invitation mutations.
     async with sessions() as db, db.begin():
         initial = await db.get(PaymentOrder, order_id)
@@ -199,7 +211,11 @@ async def config() -> PaymentConfig:
 async def checkout(payload: Checkout, owner: Owner) -> OrderView:
     selected = mode()
     if owner.miniapp and selected != "mock":
-        raise HTTPException(403, "Telegram Stars checkout is not yet enabled")
+        if not stars_enabled():
+            raise HTTPException(403, "Telegram Stars checkout is not yet enabled")
+        selected = "telegram_stars"
+    if payload.currency != ("XTR" if selected == STARS_MODE else "RUB"):
+        raise HTTPException(409, "Payment currency changed; reload the tariff")
     if selected == "disabled":
         raise HTTPException(503, "Payments unavailable")
     async with sessions() as db, db.begin():
@@ -245,7 +261,10 @@ async def checkout(payload: Checkout, owner: Owner) -> OrderView:
                     or base is None
                     or base.status != "succeeded"
                     or base.benefits_revoked
-                    or base.mode != selected
+                    or (
+                        base.mode != selected
+                        and not (selected == STARS_MODE and base.mode == "yookassa_live")
+                    )
                 ):
                     raise HTTPException(409, "Eligible publication required")
                 if not days and invitation.expires_at <= datetime.now(UTC):
@@ -254,14 +273,18 @@ async def checkout(payload: Checkout, owner: Owner) -> OrderView:
                     days=365 * 5 - days
                 ):
                     raise HTTPException(409, "Maximum renewal horizon is five years")
-            current = await db.scalar(
-                select(Tariff).where(Tariff.id == tariff_id).with_for_update()
-            )
-            if (
-                current is None
-                or not current.enabled
-                or current.revision != payload.tariff_revision
-            ):
+            price: Tariff | StarsTariff | None
+            if selected == STARS_MODE:
+                price = await db.scalar(
+                    select(StarsTariff)
+                    .where(StarsTariff.product == payload.product)
+                    .with_for_update()
+                )
+            else:
+                price = await db.scalar(
+                    select(Tariff).where(Tariff.id == tariff_id).with_for_update()
+                )
+            if price is None or not price.enabled or price.revision != payload.tariff_revision:
                 raise HTTPException(409, "Tariff changed or disabled")
             now = datetime.now(UTC)
             order_id = uuid4()
@@ -274,16 +297,32 @@ async def checkout(payload: Checkout, owner: Owner) -> OrderView:
                     product=payload.product,
                     extension_days=days,
                     edit_credits=credits,
-                    amount_minor=current.amount_minor,
-                    label=current.label,
+                    amount_minor=price.amount_xtr
+                    if isinstance(price, StarsTariff)
+                    else price.amount_minor,
+                    label=price.label,
                     mode=selected,
-                    shop_id="mock" if selected == "mock" else settings.yookassa_shop_id,
+                    shop_id="telegram"
+                    if selected == STARS_MODE
+                    else ("mock" if selected == "mock" else settings.yookassa_shop_id),
                     return_url=settings.payment_return_origin.rstrip("/") + "/account",
                     status="creating",
                     created_at=now,
                     updated_at=now,
                 )
             )
+            if selected == STARS_MODE:
+                creator = await db.get(Creator, owner.id)
+                if creator is None:
+                    raise HTTPException(401, "Creator not found")
+                await db.flush()
+                db.add(
+                    StarsPayment(
+                        order_id=order_id,
+                        telegram_user_id=creator.telegram_id,
+                        invoice_payload=invoice_payload(order_id),
+                    )
+                )
     # Durable idempotency key exists before contacting provider.
     return await reconcile(order_id, owner.id)
 

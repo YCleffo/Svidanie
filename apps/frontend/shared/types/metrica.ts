@@ -1,0 +1,21 @@
+export interface MetricaStatus {
+  configured: boolean
+  connected: boolean
+  pending: boolean
+  counter_id: string | null
+  expires_at: string | null
+}
+export interface MetricaCounter {
+  id: number
+  name: string
+  site: string | null
+  status: string | null
+}
+export interface MetricaReport {
+  columns: string[]
+  totals: (number | null)[]
+  rows: { label: string, values: (number | null)[] }[]
+  total_rows: number
+  sampled: boolean
+  sample_share: number | null
+}

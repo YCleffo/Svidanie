@@ -42,6 +42,19 @@ async def show_support(message: Message) -> None:
         branding = await db.get(Branding, 1)
         contact = branding.support_telegram if branding else None
         email = branding.contact_email if branding else None
+    url = app_url(base_url(), "/support")
+    if url:
+        buttons = [[app_button("Открыть обращения", url)]]
+        if contact and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", contact):
+            buttons.append(
+                [InlineKeyboardButton(text="Связаться в Telegram", url=f"https://t.me/{contact}")]
+            )
+        await message.answer(
+            "Создайте обращение в Loventra. Для вопросов об оплате укажите номер заказа, "
+            "но не отправляйте пароли или платёжные данные.",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
+        )
+        return
     if contact and re.fullmatch(r"[A-Za-z][A-Za-z0-9_]{4,31}", contact):
         await message.answer(
             "Напишите в поддержку. Для вопросов об оплате укажите номер заказа, "

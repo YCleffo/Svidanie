@@ -112,6 +112,8 @@ async def reconcile(order_id: UUID, actor: Actor) -> RefundView:
         )
         if order is None or order.status not in ("succeeded", "review"):
             raise HTTPException(409, "Order not settled")
+        if order.mode == "telegram_stars":
+            return RefundView(order_id=order.id, refunded_minor=await recorded_refunds(db, order))
         if order.mode == "mock" and mode() == "mock":
             return RefundView(order_id=order.id, refunded_minor=await recorded_refunds(db, order))
         if order.mode not in ("yookassa_test", "yookassa_live") or order.provider_id is None:

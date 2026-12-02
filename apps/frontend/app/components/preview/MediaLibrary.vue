@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
+import LocalMediaPreview from './LocalMediaPreview.vue'
 interface Asset { id: string, kind: 'image' | 'audio' | 'video', size: number, expires_at: string }
 const items = ref<Asset[]>([])
 const busy = ref(false)
@@ -34,7 +35,7 @@ async function remove(id: string) {
     <label class="field">Загрузить файл<input type="file" :accept="kind + '/*' + (kind === 'image' ? ',.heic,.heif' : '')" :disabled="busy" @change="upload"></label>
     <p v-if="busy" role="status">Обработка файла…</p>
     <article v-for="item in items" :key="item.id" class="editor-content">
-      <div class="local-media-preview"><img v-if="item.kind === 'image'" :src="'/api/media/' + item.id + '/content'" alt="Фото"><audio v-else-if="item.kind === 'audio'" :src="'/api/media/' + item.id + '/content'" controls preload="metadata" /><video v-else :src="'/api/media/' + item.id + '/content'" controls playsinline preload="metadata" /></div>
+      <LocalMediaPreview image-alt="Фото" :media="{ id: item.id, kind: item.kind, url: '/api/media/' + item.id + '/content', name: item.kind === 'audio' ? 'Аудиозапись' : item.kind === 'video' ? 'Видеозапись' : 'Фото' }" />
       <small>{{ Math.ceil(item.size / 1024) }} КБ</small><BaseButton variant="secondary" :disabled="busy" @click="remove(item.id)">Удалить</BaseButton>
     </article>
   </section>

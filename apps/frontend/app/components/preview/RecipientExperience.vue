@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
+import MeetingChoice from './MeetingChoice.vue'
 import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
 import { Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
@@ -16,7 +17,7 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import type { LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, collectAnswers, transition, buttonLabels, type OptionField, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, meetingAnswers, transition, buttonLabels, type OptionField, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>()
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
@@ -97,14 +98,17 @@ const stagePhoto = computed(() => mediaItems.value.find(item => item.kind === 'i
 const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
 const messageDraft = computed(() => ({ ...props.draft, title: customization.value?.titles.message?.trim() || props.draft.title }))
 const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields : [])
-const summary = computed(() => collectAnswers(fields.value.map(field => field.id), answers.value))
+const plan = computed(() => customization.value?.meeting)
+const summary = computed(() => meetingAnswers(plan.value, answers.value))
+const finalLocation = computed(() => plan.value?.owners.place === 'author' ? plan.value.location ?? null : location.value)
+function fixed(field: ChoiceKey) { return plan.value?.owners[field] === 'author' }
 const busy = ref(false)
 const error = ref('')
 async function go(event: FlowEvent) {
   if (busy.value) return
   const next = props.live && props.answered && step.value === 'message' && event === 'continue' ? 'finished' : transition(step.value, event, props.settings)
   if (next === step.value) return
-  if (next === 'accepted' && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
+  if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   if (!props.live) {
     focusNext = !!root.value?.contains(document.activeElement)
     stopOpeningTimers()
@@ -115,7 +119,7 @@ async function go(event: FlowEvent) {
   try {
     if (event === 'open') await props.openRequest?.()
     if (next === 'accepted' || next === 'declined' || next === 'finished') {
-      if (!props.answered) await props.replyRequest?.({ decision: next, answers: next === 'accepted' ? summary.value : {}, ...(next === 'accepted' && location.value ? { location: location.value } : {}) })
+      if (!props.answered) await props.replyRequest?.({ decision: next, answers: next === 'accepted' ? summary.value : {}, ...(next === 'accepted' && finalLocation.value ? { location: finalLocation.value } : {}) })
     }
     step.value = next
   } catch { error.value = 'Не удалось сохранить действие. Повторите попытку.' }
@@ -144,7 +148,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
     <MotionToggle v-if="!embedded" />
     <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
     <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressSteps.length }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressSteps.length" :key="index" :data-complete="index <= progress" /></div></div>
-    <div ref="stageElement" class="recipient-stage" :data-step="step"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
+    <div ref="stageElement" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
         <template v-if="opening?.mode === 'scratch'">
           <h2>{{ title('Сотри фон') }}</h2>
@@ -187,8 +191,14 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
         <h2>{{ title('Как тебе будет удобно?') }}</h2>
         <template v-for="field in fields" :key="field.id">
-            <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" required :related-date="field.type === 'time' ? answers.date : undefined" />
-            <BaseLocationPicker v-else-if="field.id === 'place'" v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :suggestions="options(field.id)" required />
+            <div v-if="fixed(field.id)" class="meeting-fixed">
+              <span class="field-label">{{ field.label }} · уже выбрано</span>
+              <strong v-if="summary[field.id]">{{ summary[field.id] }}</strong>
+              <LocationLinks v-if="field.id === 'place' && finalLocation" :location="finalLocation" :place="summary.place" />
+            </div>
+            <BaseTemporalPicker v-else-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
+            <BaseLocationPicker v-else-if="field.id === 'place'" v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :suggestions="options(field.id)" :required="!plan" />
+            <MeetingChoice v-else-if="plan && (field.id === 'food' || field.id === 'drinks' || field.id === 'activity')" v-model="answers[field.id]" :field="field.id" :label="field.label" :placeholder="field.placeholder" :options="options(field.id)" />
             <label v-else class="field">
               <span class="field-label">{{ field.label }}</span>
               <select v-if="options(field.id).length" v-model="answers[field.id]" class="ui-input"><option value="">Не выбирать</option><option v-for="option in options(field.id)" :key="option" :value="option">{{ option }}</option></select>
@@ -203,7 +213,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <dl v-if="Object.keys(summary).length" class="recipient-summary">
           <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ summary[field.id] }}</dd></template></template>
         </dl>
-        <LocationLinks v-if="location || summary.place" :location="location" :place="summary.place" />
+        <LocationLinks v-if="finalLocation || summary.place" :location="finalLocation" :place="summary.place" />
       </template>
       <template v-else-if="step === 'declined'"><h2>{{ title('Спасибо за ответ') }}</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
@@ -213,6 +223,8 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.meeting-fixed{display:grid;gap:4px;text-align:left;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--brand-primary,#a8295e) 12%,transparent)}.meeting-fixed strong{font-size:.94rem;overflow-wrap:anywhere}
+.recipient-stage:has(> .ambient-layer){position:relative;isolation:isolate}
 .recipient-experience:is([data-occasion=gift],[data-occasion=flower],[data-mood=winter]) .recipient-stage:is([data-step=opening],[data-step=finished]){margin-block-start:12px}
 .recipient-occasion-art{width:112px;height:118px;margin:4px auto 10px;pointer-events:none}
 .recipient-experience[data-occasion=gift] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=gift] .recipient-stage[data-step=finished]{background:#fff7ed;border-radius:30px;padding:28px 16px;color:#49364c}

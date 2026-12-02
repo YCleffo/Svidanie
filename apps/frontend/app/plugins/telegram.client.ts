@@ -5,16 +5,20 @@ type TelegramWindow = Window & { Telegram?: { WebApp?: TelegramWebApp } }
 
 function getWebApp() { return (window as TelegramWindow).Telegram?.WebApp }
 
-function loadSdk(): Promise<TelegramWebApp | undefined> {
-  if (getWebApp()?.initData) return Promise.resolve(getWebApp())
+function hasTelegramLaunch() {
   const launch = new URLSearchParams(location.hash.slice(1))
   let saved = false
   try { saved = !!sessionStorage.getItem('loventra:telegram-launch') } catch { /* WebView storage unavailable */ }
-  if (!launch.has('tgWebAppData') && !saved) return Promise.resolve(undefined)
+  return !!getWebApp()?.initData || launch.has('tgWebAppData') || launch.has('tgWebAppVersion') || saved
+}
+
+function loadSdk(): Promise<TelegramWebApp | undefined> {
+  if (getWebApp()?.initData) return Promise.resolve(getWebApp())
+  if (!hasTelegramLaunch()) return Promise.resolve(undefined)
   return new Promise(resolve => {
     const script = document.createElement('script')
     script.src = 'https://telegram.org/js/telegram-web-app.js'
-    const timer = window.setTimeout(() => resolve(undefined), 8000)
+    const timer = window.setTimeout(() => { script.remove(); resolve(undefined) }, 8000)
     script.onload = () => { clearTimeout(timer); resolve(getWebApp()) }
     script.onerror = () => { clearTimeout(timer); script.remove(); resolve(undefined) }
     document.head.append(script)
@@ -24,10 +28,14 @@ function loadSdk(): Promise<TelegramWebApp | undefined> {
 export default defineNuxtPlugin(async (nuxtApp) => {
   const { active, status } = useTelegram()
   const router = useRouter()
-  const webapp = await loadSdk()
-  if (!webapp?.initData) return
+  if (!hasTelegramLaunch()) return
   active.value = true
   status.value = 'loading'
+  const webapp = await loadSdk()
+  if (!webapp?.initData) {
+    status.value = 'error'
+    return
+  }
   try { sessionStorage.setItem('loventra:telegram-launch', '1') } catch { /* optional storage */ }
   const root = document.documentElement
   root.dataset.telegram = 'true'
@@ -36,7 +44,8 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     const app = webapp!
     if (app.viewportHeight && Number.isFinite(app.viewportHeight)) root.style.setProperty('--loventra-tg-height', app.viewportHeight + 'px')
     for (const side of ['top', 'right', 'bottom', 'left'] as const) {
-      const value = Math.max(0, app.safeAreaInset?.[side] ?? 0) + Math.max(0, app.contentSafeAreaInset?.[side] ?? 0)
+      const safe = (value: number | undefined) => Number.isFinite(value) ? Math.min(200, Math.max(0, value ?? 0)) : 0
+      const value = safe(app.safeAreaInset?.[side]) + safe(app.contentSafeAreaInset?.[side])
       root.style.setProperty('--loventra-tg-' + side, value + 'px')
     }
   }
@@ -57,8 +66,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   syncViewport()
   syncBack()
   nuxtApp.hook('app:mounted', () => {
-    webapp.ready()
-    webapp.expand?.()
+    try { webapp.ready(); webapp.expand?.() } catch { /* Older WebView: regular layout remains available */ }
     if (supported('8.0') && ['android', 'ios'].includes(webapp.platform ?? '')) {
       try { webapp.requestFullscreen?.() } catch { /* expanded mode remains usable */ }
     }

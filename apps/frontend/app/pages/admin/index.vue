@@ -39,7 +39,7 @@ const peak = computed(() => Math.max(1, ...(data.value?.daily.map(item => item.l
 function percent(value: number, total: number) { return total ? Math.round(value / total * 1000) / 10 + '%' : '—' }
 function exportReport() {
   if (!data.value) return
-  const lines = ['date,live_gross_kopecks,test_gross_kopecks,live_paid,test_paid,live_refunded_kopecks,test_refunded_kopecks', ...data.value.daily.map(row => [row.day, row.live_minor, row.test_minor, row.live_paid, row.test_paid, row.live_refunded_minor, row.test_refunded_minor].join(','))]
+  const lines = ['date,live_gross_kopecks,test_gross_kopecks,live_paid,test_paid,live_refunded_kopecks,test_refunded_kopecks,stars_gross_xtr,stars_paid,stars_refunded_xtr', ...data.value.daily.map(row => [row.day, row.live_minor, row.test_minor, row.live_paid, row.test_paid, row.live_refunded_minor, row.test_refunded_minor, row.stars_xtr, row.stars_paid, row.stars_refunded_xtr].join(','))]
   const url = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'payments-' + data.value.start + '.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
@@ -66,7 +66,13 @@ function exportReport() {
           <article class="admin-metric"><span>Тестовые возвраты</span><strong>{{ rubles(data.test_refunded_minor) }}</strong></article>
           <article class="admin-metric"><span>Тестовый остаток</span><strong>{{ rubles(data.test_minor - data.test_refunded_minor) }}</strong></article>
         </div>
-        <h3>Динамика платежей</h3>
+        <h3>Telegram Stars (XTR)</h3>
+        <div class="admin-metrics">
+          <article class="admin-metric"><span>Поступления</span><strong>{{ data.stars_xtr }} XTR</strong><small>{{ data.stars_paid }} заказов</small></article>
+          <article class="admin-metric"><span>Возвраты</span><strong>{{ data.stars_refunded_xtr }} XTR</strong></article>
+          <article class="admin-metric"><span>Поступления за вычетом возвратов</span><strong>{{ data.stars_xtr - data.stars_refunded_xtr }} XTR</strong></article>
+        </div>
+        <h3>Динамика платежей (RUB)</h3>
         <div class="analytics-chart" role="img" aria-label="Дневные суммы реальных и тестовых оплат">
           <div v-for="row in data.daily" :key="row.day" class="analytics-column" :title="row.day + ': ' + rubles(row.live_minor) + ' / тест ' + rubles(row.test_minor)">
             <span class="analytics-test" :style="{ height: row.test_minor / peak * 100 + '%' }" /><span class="analytics-live" :style="{ height: row.live_minor / peak * 100 + '%' }" />

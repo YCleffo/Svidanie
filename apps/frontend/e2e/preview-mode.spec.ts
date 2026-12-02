@@ -16,7 +16,7 @@ for (const width of [390, 1280]) {
     await fillMeetingTime(preview)
     await preview.getByLabel('Место', { exact: true }).fill('Наше место')
     await preview.getByLabel('Время', { exact: true }).fill('18:30')
-    await preview.getByLabel('Еда и напитки').fill('Пицца')
+    await preview.getByRole('button', { name: 'Пицца', exact: true }).click()
     for (let i = 0; i < 2; i++) {
       await card.check()
       await expect(preview).toBeHidden()
@@ -25,7 +25,7 @@ for (const width of [390, 1280]) {
       await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')
       await expect(preview.getByLabel('Место', { exact: true })).toHaveValue('Наше место')
       await expect(preview.getByLabel('Время', { exact: true })).toHaveValue('18:30')
-      await expect(preview.getByLabel('Еда и напитки')).toHaveValue('Пицца')
+      await expect(preview.getByRole('button', { name: 'Пицца', exact: true })).toHaveAttribute('aria-pressed', 'true')
     }
     await preview.getByRole('button', { name: 'Готово', exact: true }).click()
     await expect(preview.getByRole('heading', { name: 'До встречи!' })).toBeVisible()

@@ -36,6 +36,6 @@ export function sitemapXml(origin: string | null, enabled: boolean): string {
 }
 export function robotsText(origin: string | null, enabled: boolean): string {
   // Private pages must be crawlable enough to observe their noindex header.
-  // They are never linked from sitemap or given public social metadata.
+  // They are never linked from sitemap; only active invitation links have safe social metadata.
   return enabled && origin ? 'User-agent: *\nDisallow: /api/\nDisallow: /internal/\nSitemap: ' + origin + '/sitemap.xml\n' : 'User-agent: *\nDisallow: /\n'
 }

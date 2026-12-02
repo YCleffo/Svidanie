@@ -6,7 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field, HttpUrl
 
 from app.catalog.contracts import Contract
 
-Mode = Literal["disabled", "mock", "yookassa_test", "yookassa_live"]
+Mode = Literal["disabled", "mock", "yookassa_test", "yookassa_live", "telegram_stars"]
 Product = Literal["publication", "edit", "extend30", "extend90", "extend365"]
 AddonProduct = Literal["edit", "extend30", "extend90", "extend365"]
 OrderStatus = Literal["creating", "pending", "succeeded", "canceled", "review"]
@@ -30,6 +30,7 @@ class Checkout(Contract):
     invitation_id: UUID
     revision: int = Field(ge=1)
     tariff_revision: int = Field(ge=1)
+    currency: Literal["RUB", "XTR"] = "RUB"
 
 
 class OrderView(Contract):
