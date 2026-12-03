@@ -3,6 +3,7 @@ import { openMobilePreview } from './helpers/mobile-preview'
 
 const publicRoutes = ['/', '/constructor', '/date', '/birthday', '/march-8', '/partners', '/account', '/support', '/privacy', '/offer', '/consent', '/cookies', '/ui', '/admin/login']
 const clientDataRoutes = new Set(['/constructor', '/account', '/support', '/privacy', '/offer', '/consent', '/cookies'])
+const reviewRoutes = new Set(['/', '/date', '/birthday', '/march-8'])
 
 for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920, 2560]) {
   test('public pages fit viewport at ' + width + 'px', async ({ page }) => {
@@ -12,9 +13,11 @@ for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920, 2560]) {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     for (const path of publicRoutes) {
+      const reviews = reviewRoutes.has(path) ? page.waitForResponse(response => new URL(response.url()).pathname === '/api/reviews') : undefined
       const response = await page.goto(path, { waitUntil: 'domcontentloaded' })
       expect(response?.ok(), path).toBe(true)
       // Let client-side API reads settle before leaving the document.
+      if (reviews) await (await reviews).finished()
       if (clientDataRoutes.has(path)) await page.waitForLoadState('networkidle')
       await page.evaluate(() => document.fonts.ready)
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width)
