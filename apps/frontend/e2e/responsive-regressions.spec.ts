@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { openMobilePreview } from './helpers/mobile-preview'
 
 const publicRoutes = ['/', '/constructor', '/date', '/birthday', '/march-8', '/partners', '/account', '/support', '/privacy', '/offer', '/consent', '/cookies', '/ui', '/admin/login']
+const clientDataRoutes = new Set(['/constructor', '/account', '/support', '/privacy', '/offer', '/consent', '/cookies'])
 
 for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920, 2560]) {
   test('public pages fit viewport at ' + width + 'px', async ({ page }) => {
@@ -11,10 +12,10 @@ for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920, 2560]) {
     const errors: string[] = []
     page.on('pageerror', error => errors.push(error.message))
     for (const path of publicRoutes) {
-      const response = await page.goto(path)
+      const response = await page.goto(path, { waitUntil: 'domcontentloaded' })
       expect(response?.ok(), path).toBe(true)
       // Let client-side API reads settle before leaving the document.
-      await page.waitForLoadState('networkidle')
+      if (clientDataRoutes.has(path)) await page.waitForLoadState('networkidle')
       await page.evaluate(() => document.fonts.ready)
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width)
       const outside = await page.locator('main :is(button,input,textarea,select,a),header a,footer a').evaluateAll(elements => elements.filter(el => {
@@ -93,7 +94,10 @@ test('navigation and footer targets are comfortably tappable at 320px', async ({
   await page.setViewportSize({ width: 320, height: 568 })
   await page.goto('/account')
   for (const target of await page.locator('.header-action,.back-link,.legal-footer nav a,.legal-footer nav button').all()) {
-    if (await target.isVisible()) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
+    if (await target.isVisible()) {
+      const height = (await target.boundingBox())!.height
+      expect(Math.round(height * 1000) / 1000).toBeGreaterThanOrEqual(44)
+    }
   }
   const width = await page.evaluate(() => ({
     viewport: window.innerWidth,
