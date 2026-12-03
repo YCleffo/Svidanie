@@ -1,18 +1,9 @@
-# Документация Loventra
+# Документация Lovrenta
 
-| Что вы хотите сделать | Куда перейти |
+| Область | Руководства |
 | --- | --- |
-| Посмотреть сайт на своём компьютере | [Локальный запуск](getting-started.md) |
-| Сделать открытку или открыть полученное приглашение | [Пользование сайтом](user-guide.md) |
-| Настроить сайт через панель управления | [Администрирование](administration.md) |
-| Подключить внешние сервисы | [Интеграции](integrations.md) |
-| Проверить бота, оплату и отправку открытки | [Тестовый стенд Telegram через ngrok](telegram-test.md) |
-| Изменить код и проверить результат | [Разработка и тесты](development.md) |
-| Использовать общие UI-компоненты | [Дизайн-система](ui-design-system.md) |
-| Проверить готовность к релизу | [Приёмка PLATFORM_24_R6](PLATFORM_24_R6_ACCEPTANCE.md) · [UX/UI и сборки PLATFORM_25_R1/R2](PLATFORM_25_R1_R2_ACCEPTANCE.md) · [Изолированный стенд PLATFORM_25_R3](PLATFORM_25_R3_ACCEPTANCE.md) · [CI PLATFORM_25_R4](PLATFORM_25_R4_ACCEPTANCE.md) |
-| Пересобрать контейнеры, проверить логи и управлять Docker | [Docker — команды](DOCKER.md) |
-| Найти нужную часть кода | [Устройство проекта](architecture.md) |
-| Развернуть сайт на сервере | [Развёртывание](deployment.md) |
-| Сохранить или восстановить данные | [Данные и резервные копии](data-and-backups.md) |
-
-[Главный README](../README.md)
+| Устройство проекта | [Архитектура](architecture.md), [API](api.md), [база данных](database.md) |
+| Разработка и качество | [Разработка](development.md), [тестирование](testing.md), [CI](ci-cd.md), [дизайн-система](ui-design-system.md) |
+| Эксплуатация | [Docker](DOCKER.md), [развёртывание](deployment.md), [конфигурация](configuration.md), [копирование и восстановление](data-and-backups.md), [диагностика](troubleshooting.md) |
+| Интеграции | [Telegram](telegram.md), [платежи](payments.md) |
+| Работа с платформой | [Руководство пользователя](user-guide.md), [администрирование](administration.md), [безопасность](security.md) |
