@@ -1,6 +1,6 @@
 # Дизайн-система
 
-Интерактивный каталог компонентов доступен по `/ui`. Токены и общие стили находятся в [main.css](../apps/frontend/app/assets/css/main.css), примитивы — в [components/ui](../apps/frontend/app/components/ui). Заголовки используют Fredoka, основной текст — Nunito. Стандартный знак бренда хранится в [lovrenta.svg](../apps/frontend/public/brand/lovrenta.svg).
+Интерактивный каталог компонентов доступен по `/ui`. Токены и общие стили находятся в [main.css](../apps/frontend/app/assets/css/main.css), примитивы — в [components/ui](../apps/frontend/app/components/ui). Заголовки и название бренда используют Fredoka для поддерживаемых символов и Nunito для кириллицы. Основной текст использует Nunito. Стандартный знак бренда хранится в [lovrenta.svg](../apps/frontend/public/brand/lovrenta.svg).
 
 Используйте тему и общие токены для цвета, размера элементов, радиусов, фокуса и переходов. Для кнопок, полей, диалогов, переключателей и уведомлений есть `BaseButton`, `BaseField`, `BaseDialog`, `BaseSegmented`, `BaseSwitch` и `BaseNotice`.
 

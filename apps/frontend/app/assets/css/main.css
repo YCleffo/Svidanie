@@ -54,7 +54,7 @@ button:disabled { cursor: not-allowed; opacity: var(--ui-disabled-opacity); }
 .site-header { border-bottom: 1px solid var(--line); background: var(--page); }
 .header-inner { display: flex; align-items: center; justify-content: space-between; min-height: 72px; gap: 12px; }
 .brand { display: inline-flex; align-items: center; gap: 7px; min-width: 0; font-weight: 600; text-decoration: none; }
-.brand-name { font-family: 'Fredoka Variable', system-ui, sans-serif; font-size: 1.75rem; font-weight: 550; line-height: 1; letter-spacing: -.035em; color: #840645; overflow-wrap: anywhere; }
+.brand-name { font-family: var(--display-font); font-size: 1.75rem; font-weight: 550; line-height: 1; letter-spacing: -.035em; color: #840645; overflow-wrap: anywhere; }
 .brand-icon { width: 44px; height: 44px; flex: 0 0 44px; object-fit: contain; border-radius: 0; }
 .brand-mark { border-radius: 12px; }
 @media (max-width: 480px) {
@@ -266,7 +266,7 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 .invitation-record { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 
 
-/* PLATFORM_14_A — responsive, brand-neutral recipient and editor polish */
+/* Recipient and editor layout */
 :root {
   --surface-shadow: 0 14px 40px color-mix(in srgb, var(--ink) 7%, transparent);
   --card-shadow: 0 12px 32px color-mix(in srgb, var(--card-ink, var(--ink)) 11%, transparent);
@@ -280,7 +280,7 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 .editor-content ol > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .editor-content ol > li > button { min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .media-selected > button { min-height: 44px; padding-inline: 10px; }
-.invitation-card { box-shadow: var(--card-shadow); background: var(--card-bg); }
+.invitation-card { box-shadow: var(--card-shadow); }
 .invitation-card::before { content: ""; position: absolute; inset: 9px; border: 1px solid var(--line); border-radius: 16px; z-index: -1; pointer-events: none; }
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   .invitation-card::before { border-color: color-mix(in srgb, var(--card-ink) 15%, transparent); }
@@ -294,7 +294,6 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 .recipient-progress-label { display: flex; justify-content: space-between; gap: 8px; font-size: .76rem; color: var(--muted); }
 .recipient-progress-track { display: flex; gap: 5px; }
 .recipient-progress-track > span { flex: 1; height: 4px; border-radius: 999px; background: var(--line); }
-.recipient-progress-track > span[data-complete="true"] { background: var(--card-ink, var(--brand-primary)); }
 .recipient-access-panel { display: grid; gap: 18px; text-align: center; }
 .recipient-access-panel h1 { font-family: var(--display-font); font-size: clamp(1.85rem, 6vw, 2.65rem); line-height: 1.12; overflow-wrap: anywhere; }
 .recipient-access-panel .field { text-align: left; }
@@ -326,7 +325,7 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 }
 
 
-/* PLATFORM_14_B — original theme palettes and bounded decorative motion. */
+/* Theme palettes and motion bounds */
 [data-theme="midnight"] { --card-bg: #252a48; --card-ink: #f7e6ba; --paper: #fff4d7; }
 [data-theme="lavender"] { --card-bg: #eae3f6; --card-ink: #594078; --paper: #fbf7ff; }
 [data-theme="peach"] { --card-bg: #fbe4d8; --card-ink: #813f30; --paper: #fff7ef; }
@@ -365,7 +364,7 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 }
 @media (max-width: 340px) { .template-style-grid { grid-template-columns: minmax(0, 1fr); } }
 
-/* PLATFORM_14_C: independent ambient layer, no competitor assets. */
+/* Ambient decoration layer */
 .ambient-page { position: relative; isolation: isolate; min-height: 100dvh; }
 .ambient-page > :not(.ambient-layer) { position: relative; z-index: 1; }
 .ambient-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; border-radius: inherit; z-index: -1; }
@@ -459,7 +458,7 @@ html:has(.ui-dialog[open]) { overflow: hidden; }
 .ambient-burst-host { position: relative; isolation: isolate; }
 .ambient-burst--fountain > span { top: auto; bottom: 10px; animation-name: ambient-fountain; }
 @keyframes ambient-fountain { from { transform: translate3d(0,0,0) scale(.5); opacity: 0; } 20% { opacity: 1; } 75% { transform: translate3d(var(--fountain-x),var(--fountain-y),0) rotate(135deg); opacity: .8; } to { transform: translate3d(var(--fountain-x),calc(var(--fountain-y) + 35px),0) rotate(210deg); opacity: 0; } }
-/* PLATFORM_15 — admin analytics */
+/* Admin analytics */
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .analytics-toolbar h2 { flex: 1 1 180px; }
 .analytics-toolbar label { display: flex; align-items: center; gap: 8px; }
