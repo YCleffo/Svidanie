@@ -55,7 +55,7 @@ async def show_support(message: Message) -> None:
                 [InlineKeyboardButton(text="Связаться в Telegram", url=f"https://t.me/{contact}")]
             )
         await message.answer(
-            "Создайте обращение в Loventra. Для вопросов об оплате укажите номер заказа, "
+            "Создайте обращение в Lovrenta. Для вопросов об оплате укажите номер заказа, "
             "но не отправляйте пароли или платёжные данные.",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=buttons),
         )
@@ -167,7 +167,22 @@ async def confirm(query: CallbackQuery) -> None:
     success = await approve(
         code[6:], TelegramIdentity(id=user.id, first_name=user.first_name, username=user.username)
     )
-    await query.answer(
-        "Вход подтверждён. Вернитесь на сайт." if success else "Запрос истёк или уже использован.",
-        show_alert=True,
-    )
+    if not success:
+        await query.answer("Запрос истёк или уже использован.", show_alert=True)
+        return
+    await query.answer("Вход подтверждён.")
+    url = app_url(base_url(), "/account", "telegram=return")
+    miniapp = app_url(base_url(), "/account")
+    if url and miniapp:
+        await query.message.answer(
+            "✅ Вход подтверждён! Вернитесь в браузер, из которого начали вход. "
+            "Если Telegram открыл другой браузер, откройте кабинет внутри Telegram.",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="🌐 Перейти на сайт", url=url)],
+                    [app_button("Открыть кабинет в Telegram", miniapp)],
+                ]
+            ),
+        )
+    else:
+        await query.message.answer("Вход подтверждён. Вернитесь на сайт в исходном браузере.")

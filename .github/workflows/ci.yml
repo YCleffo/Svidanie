@@ -103,7 +103,7 @@ jobs:
           python-version: '3.13'
       - name: Verify disposable project ownership
         run: |
-          python scripts/ops/local_acceptance.py --r3-only --preflight
+          python scripts/ops/local_acceptance.py --preflight
           echo 'CI_STACK_OWNED=true' >> "$GITHUB_ENV"
       - name: Validate and build stack
         run: |
@@ -154,9 +154,9 @@ jobs:
             docker compose exec -T nginx nginx -s reload
           }
           trap restore_seo EXIT
-          SITE_ORIGIN=https://loventra.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
+          SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
-          (cd apps/frontend && E2E_SITE_ORIGIN=https://loventra.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts)
+          (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts)
           restore_seo
           trap - EXIT
       - name: Invitation expiry enforcement (isolated)
@@ -175,7 +175,7 @@ jobs:
         run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
       - name: Custom scenario lifecycle smoke
         run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
-      - name: Legal, Metrica, support and Stars acceptance (isolated databases)
+      - name: Legal, Metrica, support and Stars checks (isolated databases)
         run: |
           set -euo pipefail
           for stage in 7 8 9 10 10b 11; do
@@ -187,7 +187,7 @@ jobs:
               10b) script=stars-lifecycle-smoke.py ;;
               11) script=r11-smoke.py ;;
             esac
-            db="loventra_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+            db="lovrenta_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
             docker compose exec -T postgres createdb -U svidanie "$db"
             trap 'docker compose exec -T postgres dropdb --if-exists -U svidanie "$db"' EXIT
             docker compose run --rm --no-deps -T \
@@ -208,13 +208,13 @@ jobs:
           docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py
           docker compose stop backend
           trap 'docker compose up -d --no-build --wait backend' EXIT
-          python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/loventra-backup"
-          backup=("$RUNNER_TEMP/loventra-backup"/svidanie-ci-*)
+          python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/lovrenta-backup"
+          backup=("$RUNNER_TEMP/lovrenta-backup"/svidanie-ci-*)
           python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-ci-python:local --upgrade
           docker compose up -d --no-build --wait backend
           docker compose exec -T nginx nginx -s reload
           trap - EXIT
-          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/loventra-backup" --project svidanie-ci
+          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci
       - name: Privacy quota smoke
         run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
       - if: always()

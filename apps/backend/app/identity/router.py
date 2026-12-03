@@ -20,6 +20,8 @@ from app.identity.service import upsert_creator
 router = APIRouter(prefix="/api/identity", tags=["identity"])
 COOKIE = "creator_session"
 CHALLENGE = "creator_login"
+SESSION_DAYS = 90
+SESSION_SECONDS = SESSION_DAYS * 86400
 
 
 class CreatorView(BaseModel):
@@ -89,7 +91,7 @@ async def issue(
             token_hash=token_digest(token),
             creator_id=creator_id,
             miniapp=miniapp,
-            expires_at=now + timedelta(days=7),
+            expires_at=now + timedelta(days=SESSION_DAYS),
         )
     )
     return token
@@ -121,7 +123,7 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
                 payload.init_data,
                 settings.telegram_bot_token,
                 int(now.timestamp()),
-                max_age=7 * 86400,
+                max_age=SESSION_SECONDS,
             )
         except (ValueError, KeyError) as exc:
             raise HTTPException(401, "Invalid Telegram data") from exc
@@ -158,7 +160,7 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
             raise HTTPException(409, "Telegram data already used")
         creator_id = await upsert_creator(db, identity)
         token = await issue(db, creator_id, request, miniapp=True)
-    cookie(response, COOKIE, token, 7 * 86400)
+    cookie(response, COOKIE, token, SESSION_SECONDS)
 
 
 @router.post("/challenge", dependencies=[Depends(same_origin)])
@@ -209,7 +211,7 @@ async def poll(request: Request, response: Response) -> PollView:
             return PollView(status="expired")
         token = await issue(db, creator.id, request)
         await db.delete(row)
-    cookie(response, COOKIE, token, 7 * 86400)
+    cookie(response, COOKIE, token, SESSION_SECONDS)
     response.delete_cookie(CHALLENGE, path="/")
     return PollView(status="authenticated")
 

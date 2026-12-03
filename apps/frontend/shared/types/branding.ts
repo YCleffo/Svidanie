@@ -15,5 +15,5 @@ export interface BrandingView extends PublicBranding {
 }
 
 export function neutralBranding(): PublicBranding {
-  return { name: 'Loventra', logoUrl: '/brand/loventra.svg', faviconUrl: '/brand/loventra.svg', primaryColor: '#a43b54', description: 'Интерактивные открытки и приглашения', seoTitle: 'Loventra', contactEmail: null, supportTelegram: null, mediaEnabled: true }
+  return { name: 'Lovrenta', logoUrl: '/brand/lovrenta.svg', faviconUrl: '/brand/lovrenta.svg', primaryColor: '#a43b54', description: 'Интерактивные открытки и приглашения', seoTitle: 'Lovrenta', contactEmail: null, supportTelegram: null, mediaEnabled: true }
 }

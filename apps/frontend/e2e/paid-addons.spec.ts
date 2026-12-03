@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation, InvitationMedia } from '../shared/types/invitations'
@@ -30,7 +31,7 @@ test('paid addons: snapshots, concurrent credit consumption, extension, refund a
     expect(upload.status()).toBe(201)
     const { id: photoId } = await upload.json() as InvitationMedia
     const content = { recipient: 'Addon test', message: 'Original text', theme: 'rose', scenario: { photos: { message: photoId } } }
-    const draftResponse = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, media_ids: [photoId] } })
+    const draftResponse = await page.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content, media_ids: [photoId] } })
     expect(draftResponse.status()).toBe(201)
     const draft = await draftResponse.json() as Invitation
     const read = async () => ((await (await page.request.get('/api/invitations')).json()) as Invitation[]).find(r => r.id === draft.id)!

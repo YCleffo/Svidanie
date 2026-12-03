@@ -14,7 +14,7 @@ from app.invitations.models import Invitation
 logger = logging.getLogger(__name__)
 
 MESSAGES = {
-    "stars_refund": "Возврат Telegram Stars подтверждён. Проверьте историю платежей в Loventra.",
+    "stars_refund": "Возврат Telegram Stars подтверждён. Проверьте историю платежей в Lovrenta.",
     "published": "💌 Оплата подтверждена. Ваша открытка опубликована!",
     "opened": "💌 Вашу открытку открыли.",
     "extended": "✅ Оплата подтверждена. Срок действия открытки продлён.",

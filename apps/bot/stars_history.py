@@ -6,6 +6,7 @@ import logging
 from aiogram import Bot
 from aiogram.types import StarTransaction, TransactionPartnerUser
 
+from app.payments.stars_provider import CURRENCY, INVOICE_PAYLOAD_PREFIX
 from app.payments.stars_receipts import store_receipt
 
 logger = logging.getLogger(__name__)
@@ -19,7 +20,7 @@ async def recover_transaction(transaction: StarTransaction) -> bool:
     ):
         return False
     payload = partner.invoice_payload
-    if not payload or not payload.startswith("loventra:xtr:"):
+    if not payload or not payload.startswith(INVOICE_PAYLOAD_PREFIX):
         return False
     if transaction.nanostar_amount not in (None, 0) or transaction.amount == 0:
         logger.warning("Non-integer Stars invoice requires manual reconciliation")
@@ -37,7 +38,7 @@ async def recover_transaction(transaction: StarTransaction) -> bool:
         charge_id=transaction.id,
         payload=payload,
         user_id=user_id,
-        currency="XTR",
+        currency=CURRENCY,
         amount=abs(transaction.amount),
     )
     return True

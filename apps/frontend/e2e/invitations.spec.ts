@@ -1,4 +1,4 @@
-import { fillMeetingTime } from './meeting-time'
+import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -28,7 +28,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   await page.getByRole('button', { name: 'Редактировать открытку' }).click()
   await page.getByLabel('Послание', { exact: true }).fill('Обновлённое послание')
   await page.getByRole('button', { name: 'Снег', exact: true }).click()
-  await page.locator('.ambient-editor select').selectOption('cool')
+  await page.locator('.ambient-editor').getByRole('button', { name: 'Холодная', exact: true }).click()
   await page.getByRole('button', { name: 'Сохранить изменения' }).click()
   await expect(page.getByText('Черновик сохранён.')).toBeVisible()
   const draft = ((await (await page.request.get('/api/invitations')).json()) as Invitation[])[0]!
@@ -77,8 +77,9 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
     await receiver.getByRole('button', { name: 'Продолжить' }).click()
     await receiver.getByRole('button', { name: 'Да, с удовольствием' }).click()
     await fillMeetingTime(receiver.locator('.recipient-experience'))
+    await goToPreference(receiver.locator('.recipient-experience'), 'place')
     await receiver.getByLabel('Место').fill('Парк')
-    await receiver.getByRole('button', { name: 'Готово' }).click()
+    await finishPreferences(receiver.locator('.recipient-experience'))
     await expect(receiver.getByText('Ответ сохранён.')).toBeVisible()
     expect((await stranger.request.post(baseURL + publicPath + '/reply', { headers: { Origin: baseURL }, data: { decision: 'declined', answers: {} } })).status()).toBe(409)
   } finally { await stranger.close() }

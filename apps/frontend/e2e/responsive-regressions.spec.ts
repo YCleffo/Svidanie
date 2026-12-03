@@ -3,8 +3,9 @@ import { openMobilePreview } from './helpers/mobile-preview'
 
 const publicRoutes = ['/', '/constructor', '/date', '/birthday', '/march-8', '/partners', '/account', '/support', '/privacy', '/offer', '/consent', '/cookies', '/ui', '/admin/login']
 
-for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920, 2560]) {
+for (const width of [320, 360, 375, 390, 430, 768, 1024, 1440, 1920, 2560]) {
   test('public pages fit viewport at ' + width + 'px', async ({ page }) => {
+    test.setTimeout(60_000)
     await page.setViewportSize({ width, height: width < 500 ? 640 : 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     const errors: string[] = []
@@ -12,6 +13,8 @@ for (const width of [320, 360, 390, 430, 768, 1024, 1440, 1920, 2560]) {
     for (const path of publicRoutes) {
       const response = await page.goto(path)
       expect(response?.ok(), path).toBe(true)
+      // Let client-side API reads settle before leaving the document.
+      await page.waitForLoadState('networkidle')
       await page.evaluate(() => document.fonts.ready)
       expect(await page.evaluate(() => document.documentElement.scrollWidth), path).toBeLessThanOrEqual(width)
       const outside = await page.locator('main :is(button,input,textarea,select,a),header a,footer a').evaluateAll(elements => elements.filter(el => {

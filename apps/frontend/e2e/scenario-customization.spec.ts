@@ -1,3 +1,4 @@
+import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 test('custom meeting choices are edited beside each field and the final constructor step stays simple', async ({ page }) => {
@@ -26,11 +27,11 @@ test('custom meeting choices are edited beside each field and the final construc
   await experience.getByRole('button', { name: 'Открыть', exact: true }).click()
   await experience.getByRole('button', { name: 'Продолжить' }).click()
   await experience.getByRole('button', { name: 'Да, с удовольствием' }).click()
+  await goToPreference(experience, 'food')
   const meal = experience.getByRole('group', { name: 'Выбор: Еда', exact: true })
-  await meal.getByRole('button', { name: 'Варианты: Еда' }).click()
   await expect(meal.getByRole('button', { name: 'Пицца', exact: true })).toHaveCount(0)
   await expect(meal.getByRole('button', { name: 'Рамен', exact: true })).toBeVisible()
   await meal.getByRole('button', { name: 'Суши', exact: true }).click()
-  await experience.getByRole('button', { name: 'Готово' }).click()
+  await finishPreferences(experience)
   await expect(experience.getByText('Суши', { exact: true })).toBeVisible()
 })

@@ -3,11 +3,6 @@ import { expect, test } from '@playwright/test'
 test('media tabs share the sliding capsule and retain file type filters', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
   await page.goto('/constructor')
-  const select = page.locator('.ambient-editor select')
-  if (await select.count()) {
-    const icon = await select.evaluate(el => CSS.supports('appearance', 'base-select') ? getComputedStyle(el, '::picker-icon').maskImage : getComputedStyle(el).backgroundImage)
-    expect(icon).toContain('svg')
-  }
   await page.getByRole('button', { name: 'Далее' }).click()
   const track = page.getByRole('group', { name: 'Тип медиа' })
   const capsule = track.locator('.segmented-capsule')

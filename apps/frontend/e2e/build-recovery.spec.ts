@@ -41,7 +41,7 @@ test('HTML is fresh and referenced assets use correct MIME types', async ({ requ
 })
 
 test('unknown page offers safe navigation instead of framework details', async ({ page }) => {
-  const response = await page.goto('/nonexistent-loventra-page')
+  const response = await page.goto('/nonexistent-lovrenta-page')
   expect(response?.status()).toBe(404)
   await expect(page.getByRole('heading', { name: 'Страница не найдена' })).toBeVisible()
   await page.getByRole('button', { name: 'На главную' }).click()

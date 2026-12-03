@@ -1,4 +1,4 @@
-import { openMobilePreview } from './helpers/mobile-preview'
+import { closeMobilePreview, openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [390, 1280]) {
@@ -13,10 +13,16 @@ for (const width of [390, 1280]) {
     await page.getByLabel('Послание', { exact: true }).fill('Прекрасного дня!')
     await page.getByRole('button', { name: 'Далее' }).click()
     await openMobilePreview(page)
-    await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
-    await expect(page.getByRole('heading', { name: 'Саша, с днём рождения!' })).toBeVisible()
-    await expect(page.getByText('Прекрасного дня!')).toBeVisible()
-    await expect(page.locator('.invitation-card')).toHaveAttribute('data-theme', 'sage')
+    const livePreview = page.getByRole('region', { name: 'Содержимое предпросмотра' })
+    await livePreview.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
+    await expect(livePreview.getByRole('heading', { name: 'Саша, с днём рождения!' })).toBeVisible()
+    await expect(livePreview.getByText('Прекрасного дня!')).toBeVisible()
+    await expect(livePreview.locator('.invitation-card')).toHaveAttribute('data-theme', 'sage')
+    await closeMobilePreview(page)
+    const finalPreview = page.getByRole('region', { name: 'Готовая открытка' })
+    await expect(finalPreview.getByRole('heading', { name: 'Саша, с днём рождения!' })).toBeVisible()
+    await expect(finalPreview.getByText('Прекрасного дня!')).toBeVisible()
+    await expect(finalPreview.locator('.invitation-card')).toHaveAttribute('data-theme', 'sage')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }

@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { expect, test } from '@playwright/test'
 import type { AdminAnalytics, AdminPage, CreatorSummary } from '../shared/types/admin'
 import type { Invitation, AdminInvitation } from '../shared/types/invitations'
@@ -21,7 +22,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     await loginMiniApp(creator.request, headers, token, { id: Date.now(), first_name: 'Analytics test' })
     const id = (await (await creator.request.get('/api/identity/me')).json()).id as string
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
-    const created = await creator.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content: { recipient: 'Analytics', message: 'Test', theme: 'rose' }, media_ids: [] } })
+    const created = await creator.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content: { recipient: 'Analytics', message: 'Test', theme: 'rose' }, media_ids: [] } })
     expect(created.status()).toBe(201)
     const draft = await created.json() as Invitation
     const checkout = await creator.request.post('/api/payments/checkout', { headers, data: { invitation_id: draft.id, revision: draft.revision, tariff_revision: config.tariff.revision } })

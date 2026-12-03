@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import QRCode from 'qrcode'
@@ -30,7 +31,7 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     expect(config.tariff.amount_minor).toBeGreaterThan(0)
     expect(config.validity_days).toBe(30)
     const content = { recipient: 'Payment test', message: 'Test', theme: 'rose' }
-    const created = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, media_ids: [] } })
+    const created = await page.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content, media_ids: [] } })
     expect(created.status()).toBe(201)
     const draft = await created.json() as Invitation
     expect((await page.request.post('/api/invitations/' + draft.id + '/publish', { headers, data: { revision: draft.revision } })).status()).toBe(404)
@@ -114,9 +115,9 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
       })
     }, modules.size)
     expect(actual).toEqual(expected)
-    await expect(page.getByRole('link', { name: 'Скачать PNG' })).toHaveAttribute('download', 'loventra-qr.png')
-    await expect(page.getByRole('link', { name: 'Скачать SVG' })).toHaveAttribute('download', 'loventra-qr.svg')
-    await expect(page.getByRole('link', { name: 'Скачать открытку с QR' })).toHaveAttribute('download', 'loventra-invitation.png')
+    await expect(page.getByRole('link', { name: 'Скачать PNG' })).toHaveAttribute('download', 'lovrenta-qr.png')
+    await expect(page.getByRole('link', { name: 'Скачать SVG' })).toHaveAttribute('download', 'lovrenta-qr.svg')
+    await expect(page.getByRole('link', { name: 'Скачать открытку с QR' })).toHaveAttribute('download', 'lovrenta-invitation.png')
     await page.getByRole('button', { name: 'Закрыть окно' }).click()
     const history = await (await page.request.get('/api/payments/orders')).json() as PaymentOrder[]
     expect(history.map(item => item.status).sort()).toEqual(['canceled', 'succeeded'])

@@ -35,9 +35,6 @@ services:
     environment:
       <<: *telegram_test
       TELEGRAM_WEBAPP_URL: ${TELEGRAM_TEST_ORIGIN:-}
-    depends_on:
-      backend:
-        condition: service_healthy
   frontend:
     image: svidanie-telegram-test-frontend:local
     environment:

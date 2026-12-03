@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -37,7 +38,7 @@ test('account deletion removes personal content but preserves payment history', 
     expect(upload.status()).toBe(201)
     const asset = await upload.json()
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
-    const created = await creator.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content: { recipient: 'Privacy', message: 'Private message', theme: 'rose' }, media_ids: [asset.id] } })
+    const created = await creator.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content: { recipient: 'Privacy', message: 'Private message', theme: 'rose' }, media_ids: [asset.id] } })
     expect(created.status()).toBe(201)
     const draft = await created.json() as Invitation
     const checkout = await creator.request.post('/api/payments/checkout', { headers, data: { invitation_id: draft.id, revision: draft.revision, tariff_revision: config.tariff.revision } })

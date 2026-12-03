@@ -287,8 +287,6 @@ def main() -> None:
     create = sub.add_parser("create")
     create.add_argument("--project", required=True)
     create.add_argument("--destination", required=True, type=Path)
-    create.add_argument("--override", action="append", type=Path, default=[])
-    create.add_argument("--env-file", type=Path)
     create.add_argument(
         "--media-image",
         help="Existing trusted image containing tar, matching media volume permissions",

@@ -1,3 +1,4 @@
+import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 test('author and recipient can independently plan a meeting', async ({ page }) => {
@@ -20,15 +21,14 @@ test('author and recipient can independently plan a meeting', async ({ page }) =
   await expect(preview.locator('.meeting-fixed').getByText('Пицца')).toBeVisible()
   await expect(preview.locator('.meeting-fixed').getByText('19:30')).toBeVisible()
   await expect(preview.getByLabel('Место', { exact: true })).toHaveCount(0)
-  const drinks = preview.locator('.meeting-choice').filter({ has: page.getByText('Напитки', { exact: true }) })
+  await goToPreference(preview, 'drinks')
+  const drinks = preview.getByRole('group', { name: 'Выбор: Напитки', exact: true })
   await drinks.getByRole('textbox', { name: 'Напитки', exact: true }).fill('Авторский лимонад')
-  await drinks.getByRole('button', { name: 'Варианты: Напитки' }).click()
   await expect(drinks.getByRole('button', { name: 'Чай', exact: true })).toBeVisible()
-  await page.keyboard.press('Escape')
   await expect(drinks.getByRole('textbox', { name: 'Напитки', exact: true })).toHaveValue('Авторский лимонад')
-  await preview.getByRole('button', { name: 'Варианты: Занятие' }).click()
+  await goToPreference(preview, 'activity')
   await preview.getByRole('button', { name: 'Боулинг', exact: true }).click()
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByText('Авторский лимонад', { exact: true })).toBeVisible()
   await expect(preview.getByText('Пицца', { exact: true })).toBeVisible()
   await expect(preview.getByText('Боулинг', { exact: true })).toBeVisible()

@@ -18,13 +18,12 @@ import type { Theme } from '#shared/types/catalog'
 import MessageMedia from '~/components/preview/MessageMedia.vue'
 import MediaLayoutEditor from '~/components/preview/MediaLayoutEditor.vue'
 import MediaPicker from '~/components/ui/MediaPicker.vue'
-import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import OpeningEditor from '~/components/preview/OpeningEditor.vue'
 import AttachmentPicker from '~/components/preview/AttachmentPicker.vue'
 import { utcDateTime } from '#shared/utils/invitation-access'
 import GiftPlanEditor from '~/components/preview/GiftPlanEditor.vue'
 import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
-import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, type GiftPlan } from '#shared/utils/recipient-flow'
+import { choiceFields, defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, type GiftPlan } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
@@ -47,6 +46,8 @@ if (route.query.recipient === 'him' || route.query.recipient === 'her') applyAud
 watch(audience, applyAudience)
 // Category changes select a recipient-appropriate default; explicit template selection preserves its authored theme.
 watch(() => draft.category, applyAudience)
+const backgroundView = ref<'effects' | 'palette'>('effects')
+watch(() => draft.templateId, () => { backgroundView.value = 'effects' })
 const hydrated = ref(false)
 const mobile = ref(false)
 const previewOpen = ref(false)
@@ -220,6 +221,7 @@ const previews = computed<LocalMedia[]>(() => [
 ])
 const mediaLayout = computed<MediaLayout>({ get: () => custom.value.media_layout ?? {}, set: value => { custom.value.media_layout = value } })
 const allPreviews = computed(() => [...previews.value, ...(media.value ? [media.value] : [])])
+const visiblePreviews = computed(() => branding.value.mediaEnabled ? allPreviews.value : [])
 function defaultPlacement(key: string, kind: MediaKind) {
   const next = Object.fromEntries(Object.entries(mediaLayout.value).filter(([id]) => id !== key))
   if (kind !== 'audio') next[key] = kind === 'image' && !allPreviews.value.some(item => mediaKey(item) !== key && next[mediaKey(item)] === 'background') ? 'background' : 'below'
@@ -367,6 +369,7 @@ interface RecoveryDraft {
   version: number
   theme: Theme
   background: Background
+  backgroundView?: 'effects' | 'palette'
   recipient: string
   message: string
   audience: 'her' | 'him'
@@ -390,7 +393,7 @@ interface RecoveryEnvelope {
 function snapshot(): RecoveryDraft {
   const ids = authenticated.value ? assetIds.value : []
   return {
-    templateId: draft.templateId, version: draft.version, theme: draft.theme, background: draft.background,
+    templateId: draft.templateId, version: draft.version, theme: draft.theme, background: draft.background, backgroundView: backgroundView.value,
     recipient: draft.recipient, message: draft.message, audience: audience.value, step: step.value,
     previewMode: previewMode.value, custom: {
       ...custom.value,
@@ -498,6 +501,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     if (disposed) return
     if (template.content.themes.includes(v.theme)) draft.theme = v.theme
     draft.background = v.background
+    backgroundView.value = v.backgroundView === 'palette' && v.background.effect !== 'none' ? 'palette' : 'effects'
     draft.recipient = v.recipient.slice(0, 40)
     draft.message = v.message.slice(0, 240)
     unverifiedMedia.value = authenticated.value && !mediaLoaded && v.assetIds.length > 0
@@ -579,6 +583,7 @@ async function restartDraft() {
   opensAt.value = ''
   pin.value = ''
   step.value = 0
+  backgroundView.value = 'effects'
   previewMode.value = 'scenario'
   experience.value?.reset()
   await nextTick()
@@ -624,7 +629,7 @@ async function restartDraft() {
             <h2>Шаблон</h2>
             <div class="template-style-grid">
               <button v-for="item in matching" :key="item.id" type="button" class="template-style" :disabled="!hydrated" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
-                <span class="template-style-art" :data-theme="item.content.default_theme" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
+                <span class="template-style-art" :data-theme="item.content.default_theme" :data-style-effect="item.content.background?.default.effect" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
                 <strong>{{ item.content.label }}</strong>
                 <small>{{ animationLabels[item.content.animation] }}</small>
                 <Check v-if="draft.templateId === item.id" class="template-style-check" :size="17" aria-hidden="true" />
@@ -635,7 +640,7 @@ async function restartDraft() {
           <div class="theme-list">
             <button v-for="theme in selected?.content.themes ?? []" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
           </div>
-          <BackgroundEditor v-model="draft.background" :policy="selected?.content.background ?? defaultPolicy()" />
+          <BackgroundEditor v-model="draft.background" v-model:view="backgroundView" :policy="selected?.content.background ?? defaultPolicy()" />
 
         </div>
         <div v-else-if="step === 1" class="editor-content">
@@ -662,8 +667,23 @@ async function restartDraft() {
           <p v-else-if="gift">Получатель увидит послание и сюрприз, а затем сможет выбрать подарок или оставить пожелание.</p>
           <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
+          <section class="constructor-final-preview" aria-label="Готовая открытка">
+            <MessageMedia :draft="draft" :items="visiblePreviews" :layout="mediaLayout" :active="!previewOpen" show-separate show-audio />
+            <dl v-if="scenario.mode === 'invitation' && custom.meeting" class="constructor-final-details">
+              <template v-for="field in choiceFields" :key="field.id">
+                <div v-if="custom.meeting.owners[field.id] !== 'omitted'">
+                  <dt>{{ field.label }}</dt>
+                  <dd>{{ custom.meeting.owners[field.id] !== 'author' ? 'Выберет получатель' : (field.id === 'date' ? custom.meeting.values.date?.split('-').reverse().join('.') : custom.meeting.values[field.id]) || (field.id === 'place' && custom.meeting.location ? 'Точка на карте' : 'Не указано') }}</dd>
+                </div>
+              </template>
+            </dl>
+            <dl v-else-if="gift" class="constructor-final-details">
+              <div v-if="gift.surprise"><dt>Сюрприз</dt><dd>{{ gift.surprise }}</dd></div>
+              <div v-if="gift.handover"><dt>Вручение</dt><dd>{{ gift.handover }}</dd></div>
+            </dl>
+          </section>
           <BaseButton :disabled="!!openingIssue" @click="showRecipient">Посмотреть глазами получателя</BaseButton>
-          <p class="demo-note publication-price" aria-live="polite">
+          <p class="publication-price constructor-final-price" aria-live="polite">
             Создание и предпросмотр бесплатны.
             <template v-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available"> Оплата Telegram Stars пока недоступна.</template><template v-else-if="payment"> Публикация — {{ paymentAmount(payment.tariff.amount_minor, payment.mode) }}, ссылка на {{ payment.validity_days }} дней.</template>
             <template v-else-if="paymentStatus === 'pending'"> Уточняем стоимость публикации…</template>
@@ -698,8 +718,7 @@ async function restartDraft() {
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
         <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? media : null" :attachments="branding.mediaEnabled ? previews : []" :active="previewAvailable && previewMode === 'scenario'" embedded />
         <template v-if="previewMode === 'card'">
-          <MessageMedia :draft="draft" :items="branding.mediaEnabled ? allPreviews : []" :layout="mediaLayout" :active="previewAvailable" show-separate />
-          <LocalMediaPreview v-for="item in branding.mediaEnabled ? allPreviews.filter(item => item.kind === 'audio') : []" :key="item.url" :media="item" :active="previewAvailable" />
+          <MessageMedia :draft="draft" :items="visiblePreviews" :layout="mediaLayout" :active="previewAvailable" show-separate show-audio />
         </template>
         <p class="demo-note preview-disclaimer">Изменения видны сразу. Ответы в предпросмотре не отправляются.</p>
         </div>
@@ -755,4 +774,15 @@ async function restartDraft() {
 }
 @keyframes preview-sheet-in{from{translate:0 24px;opacity:0}to{translate:0 0;opacity:1}}
 @media(prefers-reduced-motion:reduce){.mobile-preview-dialog[open],.mobile-preview-dialog[open]::backdrop{animation:none;transition:none}}
+</style>
+
+
+<style scoped>
+.constructor-final-preview { display: grid; gap: 12px; min-width: 0; }
+.constructor-final-details { display: grid; gap: 0; margin: 0; min-width: 0; }
+.constructor-final-details > div { display: grid; gap: 4px; padding: 10px 0; min-width: 0; }
+.constructor-final-details > div:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
+.constructor-final-details dt { font-weight: 700; }
+.constructor-final-details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.constructor-final-price { margin: 0; padding-block: 12px; border-block-start: 1px solid color-mix(in srgb, currentColor 12%, transparent); font-weight: 650; }
 </style>

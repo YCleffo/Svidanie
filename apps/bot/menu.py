@@ -57,6 +57,7 @@ def menu_keyboard(base: str) -> InlineKeyboardMarkup | None:
             [app_button("🗂 Мои открытки", account)],
             [app_button("🤝 Партнёрская программа", partners)],
             [InlineKeyboardButton(text="💬 Поддержка", callback_data="menu_support")],
+            [InlineKeyboardButton(text="🌐 Перейти на сайт", url=app_url(base, "/"))],
         ]
     )
 
@@ -67,7 +68,7 @@ async def configure_menu(bot: Bot, base: str) -> None:
     if url:
         await bot.set_chat_menu_button(
             menu_button=MenuButtonWebApp(
-                text="Открыть Loventra",
+                text="Открыть Lovrenta",
                 web_app=WebAppInfo(url=url),
             )
         )

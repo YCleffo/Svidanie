@@ -8,6 +8,7 @@ from uuid import uuid4
 from fastapi import Request
 
 from app.auth.router import sessions
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
@@ -49,11 +50,16 @@ async def main():
         {"type": "http", "headers": [(b"content-type", b"application/octet-stream")]}, receive
     )
     asset = await upload("image", req, creator)
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    version = template.published_version
+
     draft = await create(
         InvitationCreate.model_validate(
             {
                 "template_id": "meeting",
-                "template_version": 1,
+                "template_version": version,
                 "content": {
                     "recipient": "Backup fixture",
                     "message": "Synthetic recovery data",

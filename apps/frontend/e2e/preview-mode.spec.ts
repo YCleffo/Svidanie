@@ -1,5 +1,5 @@
 import { openMobilePreview } from './helpers/mobile-preview'
-import { fillMeetingTime } from './meeting-time'
+import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 for (const width of [390, 1280]) {
@@ -16,9 +16,7 @@ for (const width of [390, 1280]) {
     await preview.getByRole('button', { name: 'Продолжить' }).click()
     await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
     await fillMeetingTime(preview)
-    await preview.getByLabel('Место', { exact: true }).fill('Наше место')
-    await preview.getByLabel('Время', { exact: true }).fill('18:30')
-    await preview.getByRole('button', { name: 'Варианты: Еда' }).click()
+    await goToPreference(preview, 'food')
     await preview.getByRole('button', { name: 'Пицца', exact: true }).click()
     for (let i = 0; i < 2; i++) {
       await card.check()
@@ -26,11 +24,13 @@ for (const width of [390, 1280]) {
       await expect(sidebar.locator('.invitation-card:visible')).toBeVisible()
       await scenario.check()
       await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')
-      await expect(preview.getByLabel('Место', { exact: true })).toHaveValue('Наше место')
-      await expect(preview.getByLabel('Время', { exact: true })).toHaveValue('18:30')
       await expect(preview.getByLabel('Еда', { exact: true })).toHaveValue('Пицца')
     }
-    await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+    await goToPreference(preview, 'place')
+    await preview.getByLabel('Место', { exact: true }).fill('Наше место')
+    await finishPreferences(preview)
+    await expect(preview.getByText('Наше место', { exact: true })).toBeVisible()
+    await expect(preview.getByText('18:30', { exact: true })).toBeVisible()
     await expect(preview.getByRole('heading', { name: 'До встречи!' })).toBeVisible()
     await card.check()
     await scenario.check()

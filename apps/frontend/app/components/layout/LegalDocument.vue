@@ -33,6 +33,7 @@ const body = computed(() => (document.value?.body ?? '').replace(/\[\[(brand|tar
       </div>
       <template v-else>
         <h1>{{ document.title }}</h1>
+        <p class="legal-meta">{{ displayName }} · <a href="https://lovrenta.ru">lovrenta.ru</a></p>
         <p class="legal-meta">Дата редакции: {{ document.effective_on.split('-').reverse().join('.') }}</p>
         <div v-if="document.notice" class="legal-warning">{{ document.notice }}</div>
         <!-- The backend permits only a restricted set of HTML elements and link protocols. -->

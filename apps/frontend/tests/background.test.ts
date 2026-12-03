@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { defaultBackground, effects } from '../shared/types/background'
-import { particles } from '../shared/utils/background-particles'
+import { particles, spaceTwinkles } from '../shared/utils/background-particles'
 
 describe('ambient particles', () => {
   it('implements every declared effect with deterministic bounded data', () => {
@@ -10,8 +10,8 @@ describe('ambient particles', () => {
       const result = particles(config)
       expect(result).toEqual(particles(config))
       const large = ['hearts', 'flowers', 'petals', 'autumn', 'balloons'].includes(effect)
-      expect(result).toHaveLength(effect === 'none' ? 0 : large ? 9 : 30)
-      expect(particles(config, true)).toHaveLength(effect === 'none' ? 0 : large ? 6 : 18)
+      expect(result).toHaveLength(effect === 'none' ? 0 : effect === 'sparkles' ? 54 : large ? 9 : 30)
+      expect(particles(config, true)).toHaveLength(effect === 'none' ? 0 : effect === 'sparkles' ? 36 : large ? 6 : 18)
       for (const item of result) expect(Number.parseFloat(item.style['--alpha'])).toBeLessThanOrEqual(.8)
     }
   })
@@ -59,5 +59,34 @@ it('keeps stars and sparkles distributed independently of motion phase and layer
     expect(result.every(item => parseFloat(item.style['--size']) >= 10)).toBe(true)
     expect(result).toEqual(particles(config, false, 54, 53))
     expect(particles({ ...config, speed: 3 }, false, 844, 53)[0]?.style['--duration']).not.toBe(result[0]?.style['--duration'])
+  }
+})
+it('sparkles use larger depth bands and increased density without exceeding limits', () => {
+  const config = { ...defaultBackground(), effect: 'sparkles' as const, density: 3 }
+  const desktop = particles(config)
+  expect(desktop).toHaveLength(54)
+  expect(particles(config, true)).toHaveLength(36)
+  expect(Math.min(...desktop.map(item => parseFloat(item.style['--size'])))).toBeGreaterThanOrEqual(14)
+  expect(Math.max(...desktop.map(item => parseFloat(item.style['--size'])))).toBeGreaterThan(30)
+})
+
+
+it('reserves nonintersecting animation envelopes and edge safe zones for twinkles', () => {
+  for (const effect of ['sparkles', 'stars'] as const) for (const [width, height] of [[78,54],[240,180],[320,320],[390,844],[1280,900]] as const) {
+    for (const seed of [0, 17, 53, 142]) {
+      const input = particles({ ...defaultBackground(), effect, density: 3 }, width < 640, height, seed)
+      const positioned = spaceTwinkles(input, width, height)
+      expect(positioned.length).toBeGreaterThan(0)
+      const bounds = positioned.map(({ style }) => ({
+        x: parseFloat(style['--x']), y: parseFloat(style['--y']), r: parseFloat(style['--size']) * .82 + 10,
+      }))
+      for (const [i, a] of bounds.entries()) {
+        expect(a.x - a.r).toBeGreaterThanOrEqual(1.99)
+        expect(a.y - a.r).toBeGreaterThanOrEqual(1.99)
+        expect(a.x + a.r).toBeLessThanOrEqual(width - 1.99)
+        expect(a.y + a.r).toBeLessThanOrEqual(height - 1.99)
+        for (const b of bounds.slice(i + 1)) expect(Math.hypot(a.x - b.x, a.y - b.y)).toBeGreaterThanOrEqual(a.r + b.r + 3.99)
+      }
+    }
   }
 })

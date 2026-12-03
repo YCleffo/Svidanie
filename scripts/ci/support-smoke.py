@@ -39,7 +39,7 @@ async def seed_creator(telegram_id: int) -> str:
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r9_test_"), "Use a disposable database"
+    assert settings.postgres_db.startswith("lovrenta_r9_test_"), "Use a disposable database"
     await create("support-test-admin", "test-only-support-password")
     await create("support-other-admin", "test-only-support-password")
     first = await seed_creator(900001)

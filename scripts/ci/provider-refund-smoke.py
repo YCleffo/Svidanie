@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from app.auth.models import Account, Session
 from app.auth.router import COOKIE, sessions
 from app.auth.security import new_token, token_digest
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
@@ -50,11 +51,16 @@ async def fixture():
                 expires_at=now + timedelta(hours=1),
             )
         )
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    version = template.published_version
+
     draft = await create(
         InvitationCreate.model_validate(
             {
                 "template_id": "meeting",
-                "template_version": 1,
+                "template_version": version,
                 "content": {"recipient": "Refund fixture", "message": "Synthetic", "theme": "rose"},
             }
         ),

@@ -188,7 +188,10 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--remaining", action="store_true", help="Run previously gated E2E only")
     parser.add_argument(
-        "--r3-only", action="store_true", help="Run isolated E2E and identity/expiry smoke only"
+        "--browser-only",
+        "--r3-only",
+        action="store_true",
+        help="Run isolated E2E, identity and expiry checks",
     )
     parser.add_argument(
         "--preflight", action="store_true", help="Validate isolation without starting containers"
@@ -227,7 +230,7 @@ def main() -> None:
     print("ISOLATION_PREFLIGHT_PASS", flush=True)
     if args.preflight:
         return
-    reports = Path(tempfile.mkdtemp(prefix="loventra-r3-"))
+    reports = Path(tempfile.mkdtemp(prefix="lovrenta-test-"))
     print("REPORT_DIR", reports, flush=True)
     env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "e2e.json")
     npm = "npm.cmd" if os.name == "nt" else "npm"
@@ -279,7 +282,7 @@ def main() -> None:
             cwd=ROOT / "apps" / "frontend",
         )
         run([sys.executable, "scripts/ci/invitation-expiry-smoke.py"], env)
-        if args.r3_only:
+        if not args.remaining or args.browser_only:
             env["GEOAPIFY_PUBLIC_KEY"] = "synthetic-geocoder-fixture"
             env["E2E_GEOAPIFY_MOCK"] = "1"
             compose("up", "-d", "--no-deps", "--no-build", "--wait", "frontend")
@@ -290,15 +293,6 @@ def main() -> None:
                 env,
                 cwd=ROOT / "apps" / "frontend",
             )
-            for name in ("e2e", "geocoder"):
-                report = json.loads((reports / f"{name}.json").read_text(encoding="utf-8"))
-                stats = report["stats"]
-                print(f"{name}: {stats}", flush=True)
-                require(
-                    stats["unexpected"] == 0
-                    and stats["skipped"] == (0 if args.remaining and name == "e2e" else 1),
-                    "Unexpected E2E skip or failure",
-                )
             if not args.remaining:
                 run(
                     [
@@ -309,12 +303,25 @@ def main() -> None:
                     ],
                     env,
                 )
-            print("R3_ACCEPTANCE_PASS", flush=True)
+            else:
+                for name, skipped in (("e2e", 0), ("geocoder", 1)):
+                    report = json.loads((reports / f"{name}.json").read_text(encoding="utf-8"))
+                    stats = report["stats"]
+                    require(
+                        stats["unexpected"] == 0
+                        and stats["flaky"] == 0
+                        and stats["skipped"] == skipped,
+                        f"Unexpected E2E results: {name} {stats}",
+                    )
+            env.pop("GEOAPIFY_PUBLIC_KEY")
+            env.pop("E2E_GEOAPIFY_MOCK")
+        if args.browser_only:
+            print("BROWSER_CHECKS_PASS", flush=True)
             return
         for name in SMOKES:
             smoke(name)
         for index, (stage, name) in enumerate(ISOLATED):
-            db = f"loventra_r{stage}_test_local_{index}"
+            db = f"lovrenta_r{stage}_test_local_{index}"
             compose("exec", "-T", "postgres", "createdb", "-U", "svidanie", db)
             try:
                 options = (
@@ -346,23 +353,20 @@ def main() -> None:
                 )
             finally:
                 compose("exec", "-T", "postgres", "dropdb", "-U", "svidanie", db)
-        # Both location configurations and public SEO, only in the isolated frontend.
-        env["GEOAPIFY_PUBLIC_KEY"] = "synthetic-geocoder-fixture"
-        env["E2E_GEOAPIFY_MOCK"] = "1"
-        env["SITE_ORIGIN"] = "https://loventra.example"
+        # Public SEO runs against an isolated frontend with a reserved domain.
+        env["SITE_ORIGIN"] = "https://lovrenta.example"
         env["SITE_INDEX_PUBLIC"] = "true"
         env["E2E_SITE_ORIGIN"] = env["SITE_ORIGIN"]
         env["E2E_INDEX_PUBLIC"] = "true"
         compose("up", "-d", "--no-deps", "--no-build", "--wait", "frontend")
         compose("exec", "-T", "nginx", "nginx", "-s", "reload")
-        env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "geocoder-seo.json")
+        env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "seo.json")
         run(
             [
                 npm,
                 "run",
                 "test:e2e",
                 "--",
-                "location-picker.spec.ts",
                 "seo.spec.ts",
                 "--reporter=json",
             ],

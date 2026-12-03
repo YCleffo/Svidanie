@@ -1,3 +1,4 @@
+import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 test('recipient can accept, choose preferences, restart and decline', async ({ page }) => {
@@ -17,18 +18,36 @@ test('recipient can accept, choose preferences, restart and decline', async ({ p
   })
   await preview.getByLabel('Дата', { exact: true }).fill(futureDate)
   await preview.getByLabel('Время', { exact: true }).fill('18:30')
-  await preview.getByLabel('Место').fill('Парк')
-  await preview.getByRole('button', { name: 'Варианты: Еда' }).click()
-  await preview.getByRole('button', { name: 'Пицца', exact: true }).click()
-  await preview.getByRole('button', { name: 'Готово' }).click()
+  await goToPreference(preview, 'food')
+  await expect(preview.getByLabel('Место', { exact: true })).toHaveCount(0)
+  const pizza = preview.getByRole('button', { name: 'Пицца', exact: true })
+  await pizza.locator('.meeting-tile-picture').click()
+  await expect(pizza).toHaveAttribute('aria-pressed', 'true')
+  await goToPreference(preview, 'drinks')
+  await preview.getByRole('button', { name: 'Чай', exact: true }).locator('.meeting-tile-picture').click()
+  await goToPreference(preview, 'place')
+  await preview.getByRole('button', { name: 'Парк', exact: true }).locator('.meeting-tile-picture').click()
+  await expect(preview.getByLabel('Место', { exact: true })).toHaveValue('Парк')
+  await finishPreferences(preview)
   await expect(preview.getByRole('heading', { name: 'До встречи!' })).toBeVisible()
   await expect(preview.getByText('Парк')).toBeVisible()
   await expect(preview.getByText('Пицца')).toBeVisible()
   await preview.getByRole('button', { name: 'Начать заново' }).click()
   await preview.getByRole('button', { name: 'Открыть' }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()
-  await preview.getByRole('button', { name: 'Нет, спасибо' }).click()
+  const decline = preview.locator('.recipient-decline-button')
+  await decline.evaluate(button => {
+    button.addEventListener('click', () => {
+      button.closest('.recipient-experience')?.setAttribute('data-decline-animation-observed',
+        String(button.getAnimations().some(animation => animation.id === 'recipient-decline')))
+    }, { once: true })
+  })
+  await decline.click()
+  await expect(preview).toHaveAttribute('data-decline-animation-observed', 'true')
   await expect(preview.getByRole('heading', { name: 'Спасибо за ответ' })).toBeVisible()
+  await expect(preview.locator('[data-step="declined"]')).toBeVisible()
+  await expect(decline).toHaveCount(0)
+  await expect(preview.locator('[data-step="preferences"], [data-step="accepted"]')).toHaveCount(0)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 

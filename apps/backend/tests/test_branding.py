@@ -9,7 +9,8 @@ def test_branding_validation() -> None:
     assert PublicBranding(name="   ", primaryColor="#ABCDEF").name is None
     assert PublicBranding(primaryColor="#ABCDEF").primaryColor == "#abcdef"
     assert PublicBranding(logoUrl="https://example.com/logo.png").logoUrl is not None
-    assert PublicBranding(logoUrl="/brand/loventra.svg").logoUrl == "/brand/loventra.svg"
+    assert PublicBranding(logoUrl="/brand/lovrenta.svg").logoUrl == "/brand/lovrenta.svg"
+    assert PublicBranding(faviconUrl="/brand/loventra.svg").faviconUrl == "/brand/lovrenta.svg"
 
 
 @pytest.mark.parametrize(
@@ -19,8 +20,8 @@ def test_branding_validation() -> None:
         "http://example.com",
         "//example.com/a",
         "/brand/other.svg",
-        "/brand/loventra.svg?x=1",
-        "/brand/../loventra.svg",
+        "/brand/lovrenta.svg?x=1",
+        "/brand/../lovrenta.svg",
         "https://user:pass@example.com/a",
     ],
 )
@@ -42,7 +43,7 @@ async def test_anonymous_admin_settings(asgi_client: httpx.AsyncClient) -> None:
 
 
 def test_telegram_support_username() -> None:
-    assert PublicBranding(supportTelegram="@Loventra_support").supportTelegram == "Loventra_support"
+    assert PublicBranding(supportTelegram="@Lovrenta_support").supportTelegram == "Lovrenta_support"
     assert PublicBranding(supportTelegram="  ").supportTelegram is None
     assert PublicBranding().supportTelegram is None
 

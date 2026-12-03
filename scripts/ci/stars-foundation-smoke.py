@@ -36,7 +36,7 @@ class FakeBot:
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r10_test_")
+    assert settings.postgres_db.startswith("lovrenta_r10_test_")
     await create("stars-smoke-admin", "test-only-stars-password")
     headers = {"Origin": "http://test"}
     async with httpx.AsyncClient(

@@ -58,6 +58,8 @@ function parse(value: string) {
 }
 const raw = ref(format(props.modelValue ?? ''))
 const invalid = ref(false)
+const editing = ref(false)
+const visibleInvalid = computed(() => invalid.value && (!editing.value || raw.value.length >= (props.mode === 'date' ? 10 : props.mode === 'time' ? 5 : 16)))
 const chosenDate = ref('')
 const chosenTime = ref('')
 const month = ref('')
@@ -84,8 +86,46 @@ function publish(value: string) {
   lastPublished = value
   emit('update:modelValue', value)
 }
+function mask(value: string) {
+  const digits = value.replace(/\D/g, '').slice(0, props.mode === 'time' ? 4 : props.mode === 'date' ? 8 : 12)
+  const groups = props.mode === 'time' ? [2, 2] : props.mode === 'date' ? [2, 2, 4] : [2, 2, 4, 2, 2]
+  const separators = props.mode === 'time' ? [':'] : ['.', '.', ' ', ':']
+  let result = '', offset = 0
+  for (const [index, length] of groups.entries()) {
+    const part = digits.slice(offset, offset + length)
+    if (!part) break
+    result += (index ? separators[index - 1] : '') + part
+    offset += length
+  }
+  return result
+}
 function edit(event: Event) {
-  raw.value = (event.target as HTMLInputElement).value
+  const field = event.target as HTMLInputElement
+  const entered = field.value
+  const position = field.selectionStart ?? entered.length
+  let digitPosition = entered.slice(0, position).replace(/\D/g, '').length
+  let digits = entered.replace(/\D/g, '')
+  const inputType = (event as InputEvent).inputType
+  if (digits === raw.value.replace(/\D/g, '') && entered.length < raw.value.length) {
+    if (inputType === 'deleteContentBackward' && digitPosition > 0) {
+      digits = digits.slice(0, digitPosition - 1) + digits.slice(digitPosition)
+      digitPosition--
+    } else if (inputType === 'deleteContentForward') {
+      digits = digits.slice(0, digitPosition) + digits.slice(digitPosition + 1)
+    }
+  }
+  const iso = props.mode !== 'time' && /^\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2})?$/.test(entered)
+  raw.value = iso ? format(entered.replace(' ', 'T')) : mask(digits)
+  if (field.value !== raw.value) {
+    field.value = raw.value
+    let caret = 0, count = 0
+    while (caret < raw.value.length && count < digitPosition) {
+      if (/\d/.test(raw.value[caret]!)) count++
+      caret++
+    }
+    if (iso) caret = raw.value.length
+    field.setSelectionRange(caret, caret)
+  }
   const value = parse(raw.value)
   refreshNow()
   invalid.value = value === null || !allowed(value)
@@ -204,12 +244,12 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
   <div ref="root" class="temporal-field" @keydown.esc.stop.prevent="close(true)">
     <label :for="id" class="field-label" :class="{ 'sr-only': hideLabel }">{{ label }}</label>
     <div class="temporal-input-wrap">
-      <input :id="id" ref="input" class="ui-input temporal-input" type="text" :value="raw" :required="required" :aria-invalid="invalid" :placeholder="mode === 'date' ? 'дд.мм.гггг' : mode === 'time' ? 'чч:мм' : 'дд.мм.гггг чч:мм'" autocomplete="off" :maxlength="mode === 'datetime-local' ? 16 : mode === 'date' ? 10 : 5" @input="edit" @blur="!invalid && (raw = format(modelValue ?? ''))" @keydown.alt.down.prevent="toggle">
+      <input :id="id" ref="input" class="ui-input temporal-input" type="text" inputmode="numeric" :value="raw" :required="required" :aria-invalid="visibleInvalid" :placeholder="mode === 'date' ? 'дд.мм.гггг' : mode === 'time' ? 'чч:мм' : 'дд.мм.гггг чч:мм'" autocomplete="off" @input="edit" @focus="editing = true" @blur="editing = false; !invalid && (raw = format(modelValue ?? ''))" @keydown.alt.down.prevent="toggle">
       <button v-if="raw" type="button" class="temporal-icon temporal-clear" :aria-label="'Очистить: ' + label" @click="clear"><X :size="17" aria-hidden="true"/></button>
       <button ref="trigger" type="button" class="temporal-icon temporal-trigger" :aria-label="'Выбрать: ' + label" :aria-expanded="expanded" :aria-controls="id + '-panel'" @click="toggle"><Clock v-if="mode === 'time'" :size="20" :stroke-width="1.8" aria-hidden="true"/><CalendarDays v-else :size="20" :stroke-width="1.8" aria-hidden="true"/></button>
 
     </div>
-    <p v-if="invalid" class="temporal-note" role="alert">Введите корректную дату и время в будущем.</p>
+    <p v-if="visibleInvalid" class="temporal-note" role="alert">Введите корректную дату и время в будущем.</p>
 
     <div v-if="expanded" :id="id + '-panel'" class="temporal-panel" role="group" :aria-label="'Выбор: ' + label">
       <template v-if="mode !== 'time'">

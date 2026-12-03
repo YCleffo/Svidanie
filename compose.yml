@@ -75,6 +75,9 @@ services:
       TELEGRAM_AUTH_ENABLED: ${TELEGRAM_AUTH_ENABLED:-false}
       BOT_ENABLED: ${BOT_ENABLED:-false}
       TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+    depends_on:
+      backend:
+        condition: service_healthy
     restart: unless-stopped
   frontend:
     build:

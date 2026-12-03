@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
-import MeetingChoice from './MeetingChoice.vue'
+import MeetingTiles from './MeetingTiles.vue'
 import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
 import { Gift, Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
@@ -17,7 +17,7 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type OptionField, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
@@ -57,6 +57,11 @@ function openEnvelope() {
   if (busy.value || envelopeMoving.value) return
   if (motionPaused.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) { void go('open'); return }
   envelopeMoving.value = true
+  const host = root.value?.getBoundingClientRect()
+  const envelope = stageElement.value?.querySelector('.opening-envelope')?.getBoundingClientRect()
+  burstOrigin.value = host && envelope ? { x: envelope.left + envelope.width / 2 - host.left, y: envelope.top + envelope.height * .32 - host.top } : undefined
+  envelopeBurst.value = true
+  burst.value++
   envelopeTimer = setTimeout(() => { envelopeMoving.value = false; void go('open') }, 360)
 }
 function checkPreviewPin() {
@@ -66,7 +71,16 @@ function checkPreviewPin() {
 onMounted(startOpening)
 onBeforeUnmount(stopOpeningTimers)
 const burst = ref(0)
-watch(step, value => { if (['message', 'wish', 'accepted', 'finished'].includes(value) && !props.answered) burst.value++ })
+const envelopeBurst = ref(false)
+const burstOrigin = ref<{ x: number, y: number }>()
+watch(step, (value, previous) => {
+  if (['message', 'wish', 'accepted', 'finished'].includes(value) && !props.answered) {
+    if (previous === 'opening' && value === 'message' && opening.value?.mode === 'envelope' && envelopeBurst.value) return
+    envelopeBurst.value = previous === 'opening' && value === 'message' && (!opening.value || opening.value.mode === 'envelope')
+    burstOrigin.value = undefined
+    burst.value++
+  }
+})
 const stageElement = useTemplateRef<HTMLElement>('stageElement')
 const root = useTemplateRef<HTMLElement>('root')
 let focusNext = false
@@ -75,9 +89,10 @@ const progressSteps = computed<ExperienceStep[]>(() => {
   if (mediaLayout.value.separate.length) steps.splice(2, 0, 'media')
   return steps
 })
+const progressTotal = computed(() => progressSteps.value.length + (progressSteps.value.includes('preferences') ? preferenceCount.value - 1 : 0))
 const progress = computed(() => {
-  if (['accepted', 'declined', 'finished'].includes(step.value)) return progressSteps.value.length
-  return Math.max(1, progressSteps.value.indexOf(step.value) + 1)
+  if (['accepted', 'declined', 'finished'].includes(step.value)) return progressTotal.value
+  return Math.max(1, progressSteps.value.indexOf(step.value) + 1) + (step.value === 'preferences' ? preferenceIndex.value : 0)
 })
 watch(step, async () => {
   if (props.embedded && !focusNext) return
@@ -87,6 +102,7 @@ watch(step, async () => {
   if (heading) {
     heading.setAttribute('tabindex', '-1')
     heading.focus({ preventScroll: true })
+    if (step.value === 'declined' && !props.embedded) heading.scrollIntoView({ block: 'center', behavior: 'instant' })
   }
 })
 const answers = ref<RecipientAnswer>({})
@@ -103,7 +119,6 @@ function chooseGift(choice: string) {
 }
 function title(fallback: string) { return (step.value === 'media' ? undefined : customization.value?.titles[step.value]?.trim()) || fallback }
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
-function options(field: string) { return customization.value?.options[field as OptionField]?.map(item => item.trim()).filter(Boolean) ?? [] }
 const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media ? [props.media] : [])])
 const stagePhoto = computed(() => step.value === 'media' ? undefined : mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value as RecipientStep]))
 const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
@@ -118,25 +133,76 @@ const finalLocation = computed(() => {
   return plan.value?.owners.place === 'author' ? plan.value.location ?? null : location.value
 })
 function fixed(field: ChoiceKey) { return plan.value?.owners[field] === 'author' }
+const preferenceOrder: ChoiceKey[][] = [['date', 'time'], ['food'], ['drinks'], ['place'], ['activity']]
+const preferenceFields = computed(() => preferenceOrder.map(keys => keys.flatMap(key => fields.value.filter(field => field.id === key && !fixed(key)))).filter(group => group.length))
+const preferenceIndex = ref(0)
+const preferenceCount = computed(() => Math.max(1, preferenceFields.value.length))
+const currentFields = computed(() => preferenceFields.value[preferenceIndex.value] ?? [])
+const currentField = computed(() => currentFields.value[0])
+const lastPreference = computed(() => preferenceIndex.value >= preferenceCount.value - 1)
+const displayValue = (key: ChoiceKey) => key === 'date' ? summary.value.date?.split('-').reverse().join('.') : summary.value[key]
+watch(preferenceCount, count => { preferenceIndex.value = Math.min(preferenceIndex.value, count - 1) })
+function focusPreference() {
+  void nextTick(() => {
+    const heading = stageElement.value?.querySelector<HTMLElement>('h2')
+    heading?.setAttribute('tabindex', '-1')
+    heading?.focus({ preventScroll: true })
+    heading?.scrollIntoView({ block: 'nearest', behavior: 'instant' })
+  })
+}
+function previousPreference() {
+  if (busy.value || !preferenceIndex.value) return
+  preferenceIndex.value--
+  focusPreference()
+}
+function submitPreference() {
+  if (busy.value || refreshRequired.value) return
+  const field = currentField.value
+  if (!plan.value && field?.id === 'place' && !answers.value.place?.trim() && !location.value) return
+  if (!lastPreference.value) {
+    preferenceIndex.value++
+    focusPreference()
+    return
+  }
+  void go('finish')
+}
+function selectPlace(value: string) {
+  if (answers.value.place !== value) location.value = null
+  answers.value.place = value
+}
 const busy = ref(false)
 const error = ref('')
 const refreshRequired = ref(false)
 const retryEvent = ref<FlowEvent | null>(null)
 function reloadInvitation() { window.location.reload() }
+function animateDecline() {
+  if (motionPaused.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  const button = stageElement.value?.querySelector<HTMLButtonElement>('.recipient-decline-button')
+  if (!button?.animate) return
+  const animation = button.animate(
+    [{ scale: '1', opacity: 1 }, { scale: '0', opacity: 0 }],
+    { duration: 320, easing: 'cubic-bezier(.4, 0, .7, 1)', fill: 'forwards' },
+  )
+  animation.id = 'recipient-decline'
+  return animation
+}
 async function go(event: FlowEvent) {
   if (busy.value || refreshRequired.value) return
   const logicalStep = step.value === 'media' ? 'message' : step.value
   const next: ExperienceStep = step.value === 'message' && event === 'continue' && mediaLayout.value.separate.length ? 'media' : props.live && props.answered && props.settings.mode === 'invitation' && logicalStep === 'message' && event === 'continue' ? 'finished' : transition(logicalStep, event, props.settings)
   if (next === step.value) return
   if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
-  if (!props.live) {
-    focusNext = !!root.value?.contains(document.activeElement)
-    stopOpeningTimers()
-    step.value = next
-    return
-  }
   busy.value = true; error.value = ''; retryEvent.value = null
+  const declineAnimation = next === 'declined' ? animateDecline() : undefined
+  const declineDone = declineAnimation?.finished.catch(() => {})
   try {
+    if (!props.live) {
+      focusNext = !!root.value?.contains(document.activeElement)
+      stopOpeningTimers()
+      if (declineDone) await declineDone
+      step.value = next
+      return
+    }
     if (event === 'open') await props.openRequest?.()
     if (!props.answered && (next === 'accepted' || next === 'declined' || next === 'finished')) {
       const reply: RecipientReply = { decision: next, answers: next === 'accepted' ? summary.value : {} }
@@ -148,6 +214,7 @@ async function go(event: FlowEvent) {
       }
       await props.replyRequest?.(reply)
     }
+    if (declineDone) await declineDone
     step.value = next
   } catch (caught) {
     const err = caught as { statusCode?: number, status?: number, response?: { status?: number } } | null
@@ -161,13 +228,20 @@ async function go(event: FlowEvent) {
     else error.value = 'Не удалось сохранить действие. Проверьте подключение и повторите попытку.'
     if (!refreshRequired.value) retryEvent.value = event
   }
-  finally { busy.value = false }
+  finally {
+    declineAnimation?.cancel()
+    busy.value = false
+  }
 }
 function reset() {
+  burst.value = 0
+  envelopeBurst.value = false
+  burstOrigin.value = undefined
   error.value = ''; refreshRequired.value = false; retryEvent.value = null
   focusNext = false
   previewRun.value++
   step.value = 'opening'
+  preferenceIndex.value = 0
   answers.value = {}
   location.value = null
   giftChoice.value = ''
@@ -186,10 +260,10 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 <template>
   <section ref="root" class="recipient-experience" :data-theme="draft.theme" :data-occasion="draft.icon" :data-mood="mood" aria-label="Сценарий получателя">
     <DecorativeBackground :config="draft.background" />
-    <CelebrationBurst :trigger="burst" :fountain="step === 'accepted' || step === 'finished'" />
+    <CelebrationBurst :trigger="burst" :envelope="envelopeBurst" :origin="burstOrigin" :fountain="step === 'accepted' || step === 'finished'" />
     <MotionToggle v-if="!embedded" />
-    <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
-    <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressSteps.length }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressSteps.length" :key="index" :data-complete="index <= progress" /></div></div>
+    <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" :disabled="busy" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
+    <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressTotal }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressTotal" :key="index" :data-complete="index <= progress" /></div></div>
     <div ref="stageElement" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton><BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
         <template v-if="opening?.mode === 'scratch'">
@@ -255,33 +329,38 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <div class="recipient-symbol"><Heart :size="48" :stroke-width="1.5" /></div>
         <h2>{{ title('Пойдём на свидание?') }}</h2><p>Выбирай то, что действительно хочется.</p>
         <BaseButton :disabled="busy || refreshRequired" @click="go('accept')">{{ button('accept') }}</BaseButton>
-        <BaseButton :disabled="busy || refreshRequired" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
+        <BaseButton class="recipient-decline-button" :disabled="busy || refreshRequired" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
       </template>
-      <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
-        <h2>{{ title('Как тебе будет удобно?') }}</h2>
-        <p v-if="!fields.length">Детали встречи можно обсудить позже.</p>
-        <template v-for="field in fields" :key="field.id">
-            <div v-if="fixed(field.id)" class="meeting-fixed">
-              <span class="field-label">{{ field.label }} · уже выбрано</span>
-              <strong v-if="summary[field.id]">{{ summary[field.id] }}</strong>
-              <LocationLinks v-if="field.id === 'place' && finalLocation" :location="finalLocation" :place="summary.place" />
-            </div>
-            <BaseTemporalPicker v-else-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
-            <BaseLocationPicker v-else-if="field.id === 'place'" v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :suggestions="options(field.id)" :required="!plan" />
-            <MeetingChoice v-else-if="field.id === 'food' || field.id === 'drinks' || field.id === 'activity'" v-model="answers[field.id]" :legacy="!plan" :field="field.id" :label="field.label" :placeholder="field.placeholder" :options="customization?.options[field.id]" />
-            <label v-else class="field">
-              <span class="field-label">{{ field.label }}</span>
-              <select v-if="options(field.id).length" v-model="answers[field.id]" class="ui-input"><option value="">Не выбирать</option><option v-for="option in options(field.id)" :key="option" :value="option">{{ option }}</option></select>
-              <input v-else v-model="answers[field.id]" class="ui-input" type="text" :placeholder="field.placeholder" maxlength="120">
-            </label>
+      <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="submitPreference">
+        <h2>{{ preferenceIndex === 0 ? title('Как тебе будет удобно?') : currentField?.label }}</h2>
+        <template v-if="preferenceIndex === 0">
+          <div v-for="field in fields.filter(item => fixed(item.id))" :key="field.id" class="meeting-fixed">
+            <span class="field-label">{{ field.label }} · уже выбрано</span>
+            <strong v-if="displayValue(field.id)">{{ displayValue(field.id) }}</strong>
+            <LocationLinks v-if="field.id === 'place' && finalLocation" :location="finalLocation" :place="summary.place" />
+          </div>
+        </template>
+        <p v-if="!currentField && !fields.length">Детали встречи можно обсудить позже.</p>
+        <div v-if="currentFields.length" :key="currentFields[0]?.id" class="recipient-preference" :data-preference="currentFields[0]?.id">
+          <template v-for="field in currentFields" :key="field.id">
+          <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
+          <template v-else-if="field.id === 'place'">
+            <MeetingTiles field="place" :options="customization?.options.place" :model-value="answers.place" :legacy="!plan" @update:model-value="selectPlace" />
+            <BaseLocationPicker v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :required="!plan && !location" />
           </template>
-        <BaseButton type="submit" :disabled="busy || refreshRequired">{{ button('finish') }}</BaseButton>
+          <MeetingTiles v-else-if="field.id === 'food' || field.id === 'drinks' || field.id === 'activity'" v-model="answers[field.id]" :field="field.id" :options="customization?.options[field.id]" :legacy="!plan" :label="field.label" :placeholder="field.placeholder" />
+          </template>
+        </div>
+        <div class="recipient-preference-actions">
+          <BaseButton v-if="preferenceIndex > 0" type="button" variant="secondary" :disabled="busy || refreshRequired" @click="previousPreference">Назад</BaseButton>
+          <BaseButton type="submit" :disabled="busy || refreshRequired">{{ lastPreference ? button('finish') : 'Далее' }}</BaseButton>
+        </div>
       </form>
       <template v-else-if="step === 'accepted'">
         <div class="recipient-symbol"><Heart :size="48" /></div>
         <h2>{{ title('До встречи!') }}</h2><p>Вот что получилось выбрать.</p>
         <dl v-if="Object.keys(summary).length" class="recipient-summary">
-          <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ summary[field.id] }}</dd></template></template>
+          <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ displayValue(field.id) }}</dd></template></template>
         </dl>
         <LocationLinks v-if="finalLocation || summary.place" :location="finalLocation" :place="summary.place" />
       </template>
@@ -296,6 +375,9 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.recipient-preference { display: grid; gap: 12px; min-width: 0; }
+.recipient-preference-actions { display: flex; gap: 8px; }
+.recipient-preference-actions > button { flex: 1; min-width: 0; }
 .recipient-music{display:grid;gap:8px;margin-top:12px;min-width:0}
 .gift-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gift-options { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; padding: 0; border: 0; }

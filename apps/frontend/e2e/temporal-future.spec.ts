@@ -1,3 +1,4 @@
+import { goToPreference, finishPreferences } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
@@ -44,7 +45,7 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         const time = preview.getByLabel('Время', { exact: true })
         await date.fill(yesterday)
         await expect(date).toHaveAttribute('aria-invalid', 'true')
-        await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+        await preview.locator('.recipient-form button[type=submit]').click()
         await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')
         await date.fill(today)
         await time.fill(h + ':45')
@@ -96,8 +97,9 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         await time.fill('00:01')
         await expect(time).toHaveAttribute('aria-invalid', 'false')
         await date.fill(tomorrow)
+        await goToPreference(preview, 'place')
         await preview.getByLabel('Место', { exact: true }).fill('Парк')
-        await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+        await finishPreferences(preview)
         await expect(preview.getByText('00:01', { exact: true })).toBeVisible()
         expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
       })

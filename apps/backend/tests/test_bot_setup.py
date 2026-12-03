@@ -7,24 +7,24 @@ from bot.main import validate_bot_setup, verify_bot_username
 def config() -> Settings:
     return Settings(
         deployment_mode="production",
-        auth_origins="https://loventra.example",
+        auth_origins="https://lovrenta.example",
         telegram_auth_enabled=True,
-        telegram_bot_username="LoventraBot",
+        telegram_bot_username="LovrentaBot",
     )
 
 
 def test_valid_setup() -> None:
-    validate_bot_setup(config(), "https://loventra.example/account")
-    verify_bot_username("LoventraBot", "loventrabot")
+    validate_bot_setup(config(), "https://lovrenta.example/account")
+    verify_bot_username("LovrentaBot", "lovrentabot")
 
 
 @pytest.mark.parametrize(
     "url",
     [
-        "http://loventra.example/account",
+        "http://lovrenta.example/account",
         "https://other.example/account",
-        "https://loventra.example/account?x=1",
-        "https://user@loventra.example/account",
+        "https://lovrenta.example/account?x=1",
+        "https://user@lovrenta.example/account",
     ],
 )
 def test_invalid_url(url: str) -> None:
@@ -34,6 +34,6 @@ def test_invalid_url(url: str) -> None:
 
 def test_wrong_identity() -> None:
     with pytest.raises(RuntimeError):
-        verify_bot_username("LoventraBot", "OtherBot")
+        verify_bot_username("LovrentaBot", "OtherBot")
     with pytest.raises(RuntimeError):
-        verify_bot_username("LoventraBot", None)
+        verify_bot_username("LovrentaBot", None)

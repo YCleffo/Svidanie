@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 
 from app.auth.router import sessions
 from app.auth.security import new_token, token_digest
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator, CreatorSession, LoginChallenge
@@ -32,7 +33,6 @@ PNG = base64.b64decode(
 )
 DRAFT = {
     "template_id": "meeting",
-    "template_version": 1,
     "content": {"recipient": "Concurrency fixture", "message": "Synthetic", "theme": "rose"},
 }
 ORIGIN = settings.auth_origins.split(",")[0].strip()
@@ -122,7 +122,7 @@ async def gone(owner: UUID) -> None:
         )
 
 
-async def race(kind: str, lead: int) -> tuple[int, int]:
+async def race(kind: str, lead: int, version: int) -> tuple[int, int]:
     async def stagger(operation: Awaitable[httpx.Response], delay: float) -> httpx.Response:
         if delay:
             await asyncio.sleep(delay)
@@ -173,7 +173,10 @@ async def race(kind: str, lead: int) -> tuple[int, int]:
             if b.status_code == 201:
                 assert not (Path(settings.media_root) / UUID(b.json()["id"]).hex).exists()
         elif kind == "checkout":
-            draft = check(await first.post("/api/invitations", json=DRAFT), 201).json()
+            draft = check(
+                await first.post("/api/invitations", json={**DRAFT, "template_version": version}),
+                201,
+            ).json()
             tariff = check(await first.get("/api/payments/config"), 200).json()["tariff"]
             a, b = await pair(
                 remove_fixture(first),
@@ -201,7 +204,10 @@ async def race(kind: str, lead: int) -> tuple[int, int]:
             else:
                 assert b.status_code in (401, 404)
         elif kind == "draft":
-            a, b = await pair(remove_fixture(first), second.post("/api/invitations", json=DRAFT))
+            a, b = await pair(
+                remove_fixture(first),
+                second.post("/api/invitations", json={**DRAFT, "template_version": version}),
+            )
             check(a, 204)
             check(b, 201, 401)
         elif kind == "double":
@@ -220,9 +226,16 @@ async def main():
         "synthetic-test-token",
     ):
         raise SystemExit("Isolated synthetic stack required")
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    version = template.published_version
     for kind in ("poll", "login", "upload", "checkout", "draft", "double"):
         results = Counter(
-            [await asyncio.wait_for(race(kind, index % 3), timeout=20) for index in range(6)]
+            [
+                await asyncio.wait_for(race(kind, index % 3, version), timeout=20)
+                for index in range(6)
+            ]
         )
         print("PRIVACY_RACE_PASS", kind, dict(results), flush=True)
     await engine.dispose()

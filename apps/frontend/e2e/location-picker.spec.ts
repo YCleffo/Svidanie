@@ -1,16 +1,21 @@
 import { openMobilePreview } from './helpers/mobile-preview'
-import { fillMeetingTime } from './meeting-time'
+import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 async function preferences(page: Page) {
   await page.goto('/constructor?category=meeting')
+  // The editor restores its draft asynchronously after mounting. Wait for
+  // its public readiness contract before opening the recipient scenario.
+  await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
   await fillMeetingTime(preview)
+  await goToPreference(preview, 'place')
   return preview
 }
 async function mockTiles(page: Page) {
@@ -39,7 +44,7 @@ for (const width of [320, 1280]) {
     await preview.getByRole('button', { name: 'Очистить место' }).click()
     await expect(place).toHaveValue('')
     await place.fill('наше место ❤️')
-    await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+    await finishPreferences(preview)
     await expect(preview.getByText('наше место ❤️', { exact: true })).toBeVisible()
     await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', 'https://www.google.com/maps/search/?api=1&query=' + encodeURIComponent('наше место ❤️'))
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
@@ -60,10 +65,11 @@ test('creator suggestions do not restrict free-text location', async ({ page }) 
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
   const place = preview.getByLabel('Место', { exact: true })
   await fillMeetingTime(preview)
+  await goToPreference(preview, 'place')
   await preview.getByRole('button', { name: 'Кафе', exact: true }).click()
   await expect(place).toHaveValue('Кафе')
   await place.fill('У нашего дерева')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByText('У нашего дерева', { exact: true })).toBeVisible()
 })
 
@@ -80,7 +86,7 @@ test('point confirmation, cancellation and attribution', async ({ page }) => {
   await expect(map.locator('.leaflet-control-attribution')).not.toContainText('Leaflet')
   await expect(map.locator('.leaflet-control-attribution svg')).toHaveCount(0)
   await map.click({ position: { x: 110, y: 100 } })
-  await expect(map.locator('.loventra-map-pin')).toBeAttached()
+  await expect(map.locator('.lovrenta-map-pin')).toBeAttached()
   await expect(panel.getByText('Метка установлена')).toBeVisible()
   await panel.getByRole('button', { name: 'Координаты', exact: true }).click()
   const coordinates = panel.getByLabel('Координаты (широта, долгота)')
@@ -99,7 +105,7 @@ test('point confirmation, cancellation and attribution', async ({ page }) => {
   await panel.getByRole('button', { name: 'Установить точку' }).click()
   await panel.getByRole('button', { name: 'Отменить выбор места' }).click()
   await preview.getByLabel('Место', { exact: true }).fill('Наше место')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByText('Наше место', { exact: true })).toBeVisible()
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=55.75%2C37.61$/)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
@@ -135,7 +141,7 @@ test('configured geocoder: suggestions, missing results and reverse lookup', asy
   await expect(preview.getByRole('button', { name: 'Подставить найденный адрес' })).toBeVisible()
   await preview.getByRole('button', { name: 'Выбрать это место' }).click()
   await expect(place).toHaveValue('Наше место')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByText('Наше место', { exact: true })).toBeVisible()
   await expect(preview.getByText('Москва, Тверская улица', { exact: true })).toBeVisible()
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=55.76%2C37.62$/)
@@ -158,7 +164,7 @@ test('geolocation is opt-in and coordinates are only saved on confirmation', asy
   await panel.getByRole('button', { name: 'Выбрать это место' }).click()
   await expect(preview.getByText('Точка на карте выбрана')).toBeVisible()
   await expect(preview.getByLabel('Место', { exact: true })).toHaveValue('')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=55.75%2C37.61$/)
 })
 
@@ -175,7 +181,7 @@ test('denied geolocation allows a free-text place', async ({ page }) => {
   await expect(preview.getByText('Нет доступа к геолокации. Выберите точку вручную.')).toBeVisible()
   await preview.getByRole('button', { name: 'Отменить выбор места' }).click()
   await preview.getByLabel('Место', { exact: true }).fill('Наше место')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.locator('.recipient-form')).toHaveCount(0)
   await expect(preview.locator('.recipient-summary dt')).toHaveCount(3)
   await expect(preview.getByText('Наше место', { exact: true })).toBeVisible()
@@ -217,7 +223,7 @@ test('automatic reverse fills empty field, updates previous address and preserve
   await expect(panel.getByText('Адрес не найден. Точку всё равно можно выбрать.')).toBeVisible()
   await panel.getByRole('button', { name: 'Выбрать это место' }).click()
   await expect(place).toHaveValue('Наше место')
-  await preview.getByRole('button', { name: 'Готово', exact: true }).click()
+  await finishPreferences(preview)
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=10%2C20$/)
 })
 

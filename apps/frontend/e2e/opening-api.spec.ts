@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -16,7 +17,7 @@ test('new timer and PIN protect public API, survive reloads and keep legacy comp
   expect((await page.request.post('/api/identity/miniapp', { headers, data: { init_data: params.toString() } })).status()).toBe(204)
   const config = await (await page.request.get('/api/payments/config')).json() as PaymentConfig
   async function publish(opening: ReturnType<typeof defaultOpening>, extra = {}) {
-    const result = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content: { recipient: '', message: 'Private test', theme: 'rose', scenario: { opening } }, ...extra } })
+    const result = await page.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content: { recipient: '', message: 'Private test', theme: 'rose', scenario: { opening } }, ...extra } })
     expect(result.status()).toBe(201)
     const draft = await result.json() as Invitation
     const orderResponse = await page.request.post('/api/payments/checkout', { headers, data: { invitation_id: draft.id, revision: draft.revision, tariff_revision: config.tariff.revision } })

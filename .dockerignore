@@ -8,6 +8,22 @@
 **/.venv
 **/.pytest_cache
 **/.ruff_cache
+**/.cache
+**/.env
+**/.env.*
+**/coverage
+**/test-results*
+**/playwright-report
+**/*.log
+**/*.dump
+**/*.sql.gz
+**/*.bak
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+backups
+screenshots
 
 wheelhouse/.parts*
 wheelhouse/*.tmp

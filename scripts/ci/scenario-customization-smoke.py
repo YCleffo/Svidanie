@@ -10,6 +10,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import select
 
 from app.auth.router import sessions
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
@@ -89,9 +90,19 @@ async def main():
         "scenario": custom,
     }
 
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    version = template.published_version
+
     def body(value: Mapping[str, object], media: list[UUID]) -> InvitationCreate:
         return InvitationCreate.model_validate(
-            {"template_id": "meeting", "template_version": 1, "content": value, "media_ids": media}
+            {
+                "template_id": "meeting",
+                "template_version": version,
+                "content": value,
+                "media_ids": media,
+            }
         )
 
     assert await outcome(create(body(content, []), owner)) == 422

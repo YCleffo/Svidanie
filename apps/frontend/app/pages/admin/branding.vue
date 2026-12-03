@@ -53,8 +53,8 @@ async function save() {
     <p v-if="pending" role="status">Загрузка настроек…</p>
     <form v-if="form" class="editor-panel editor-content" @submit.prevent="save">
       <label class="field"><span class="field-label">Название сервиса</span><input v-model="form.name" class="ui-input" maxlength="100" placeholder="Не задано"></label>
-      <label class="field"><span class="field-label">Логотип (HTTPS URL или /brand/loventra.svg)</span><input v-model="form.logoUrl" class="ui-input" type="text" maxlength="500"></label>
-      <label class="field"><span class="field-label">Favicon (HTTPS URL или /brand/loventra.svg)</span><input v-model="form.faviconUrl" class="ui-input" type="text" maxlength="500"></label>
+      <label class="field"><span class="field-label">Логотип (HTTPS URL или /brand/lovrenta.svg)</span><input v-model="form.logoUrl" class="ui-input" type="text" maxlength="500"></label>
+      <label class="field"><span class="field-label">Favicon (HTTPS URL или /brand/lovrenta.svg)</span><input v-model="form.faviconUrl" class="ui-input" type="text" maxlength="500"></label>
       <label class="color-field">Акцентный цвет <input v-model="form.primaryColor" type="color" aria-label="Акцентный цвет"></label>
       <label class="field"><span class="field-label">SEO-заголовок</span><input v-model="form.seoTitle" class="ui-input" maxlength="120"></label>
       <label class="field"><span class="field-label">Описание</span><textarea v-model="form.description" class="ui-input" maxlength="300" required rows="3" /></label>

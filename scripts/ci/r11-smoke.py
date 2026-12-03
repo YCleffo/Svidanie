@@ -32,7 +32,7 @@ class ReceiptInput(TypedDict):
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r11_test_")
+    assert settings.postgres_db.startswith("lovrenta_r11_test_")
     receipt = ReceiptInput(
         kind="payment",
         charge_id="synthetic-charge",

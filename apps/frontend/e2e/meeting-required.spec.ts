@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { fillMeetingTime } from './meeting-time'
+import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { defaultBackground } from '../shared/types/background'
 import { futureIsoTimestamp } from './helpers/dates'
 
@@ -26,10 +26,9 @@ for (const width of [390, 1280]) {
     const time = form.getByLabel('Время', { exact: true })
     const place = form.getByLabel('Место', { exact: true })
     const finish = form.locator('button[type=submit]')
-    await expect(form.locator(':required')).toHaveCount(3)
+    await expect(form.locator(':required')).toHaveCount(2)
     await expect(date).toHaveJSProperty('required', true)
     await expect(time).toHaveJSProperty('required', true)
-    await expect(place).toHaveJSProperty('required', true)
     await finish.click()
     await expect(form).toBeVisible()
     await expect(date).toBeFocused()
@@ -43,6 +42,8 @@ for (const width of [390, 1280]) {
     await finish.click()
     await expect(form).toBeVisible()
     await fillMeetingTime(preview)
+    await goToPreference(preview, 'place')
+    await expect(place).toHaveJSProperty('required', true)
     await finish.click()
     await expect(form).toBeVisible()
     await expect(place).toBeFocused()
@@ -50,7 +51,7 @@ for (const width of [390, 1280]) {
     await finish.click()
     await expect(form).toBeVisible()
     await place.fill('Наше место')
-    await finish.click()
+    await finishPreferences(preview)
     await expect(preview.getByRole('heading', { name: 'До встречи!' })).toBeVisible()
     await expect(preview.locator('.recipient-summary dt')).toHaveCount(3)
   })

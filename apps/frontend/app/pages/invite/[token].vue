@@ -56,7 +56,7 @@ useHead(() => {
       { name: 'referrer', content: 'no-referrer' },
       ...(meta ? [
         { property: 'og:type', content: 'website' },
-        { property: 'og:site_name', content: 'Loventra' },
+        { property: 'og:site_name', content: 'Lovrenta' },
         { property: 'og:locale', content: 'ru_RU' },
         { property: 'og:title', content: meta.title },
         { property: 'og:description', content: meta.description },

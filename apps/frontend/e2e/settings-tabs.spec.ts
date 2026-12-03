@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1280]) {
-  test('background settings use compact presets and styled native selects at ' + width, async ({ page }) => {
+  test('background settings use compact presets and persistent palette cards at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/constructor')
     const editor = page.locator('.ambient-editor')
@@ -12,11 +12,42 @@ for (const width of [320, 1280]) {
       await button.check()
       await expect(button).toBeChecked()
     }
-    const select = editor.getByRole('combobox', { name: 'Палитра' })
-    await select.selectOption('cool')
-    await expect(select).toHaveValue('cool')
-    const styled = await select.evaluate(el => CSS.supports('appearance', 'base-select') ? getComputedStyle(el, '::picker(select)').borderRadius : getComputedStyle(el).appearance)
-    expect(['14px', 'none']).toContain(styled)
+    const palette = editor.getByRole('group', { name: 'Палитра' })
+    await expect(palette.locator('button').first()).toHaveAccessibleName('Назад к эффектам')
+    await expect(editor.locator('select')).toHaveCount(0)
+    await expect(palette.locator('[data-palette]')).toHaveCount(6)
+    const cool = palette.getByRole('button', { name: 'Холодная' })
+    await cool.locator('.ambient-palette-sample').click()
+    await expect(cool).toHaveAttribute('aria-pressed', 'true')
+    await expect(editor.locator('[data-effect-option]')).toHaveCount(0)
+    const grid = editor.locator('.ambient-option-grid')
+    const measure = () => editor.evaluate(el => {
+      const grid = el.querySelector('.ambient-option-grid')!.getBoundingClientRect()
+      const level = el.querySelector('.ambient-level')!.getBoundingClientRect()
+      return { gridHeight: grid.height, levelOffset: level.top - el.getBoundingClientRect().top }
+    })
+    const before = await measure()
+    await expect(palette.locator('button').first()).toContainText('Снег')
+    await palette.getByRole('button', { name: 'Назад к эффектам' }).click()
+    expect(await measure()).toEqual(before)
+    await expect(grid).toHaveAttribute('data-view', 'effects')
+    const snow = editor.getByRole('button', { name: 'Снег', exact: true })
+    await expect(snow).toHaveAttribute('aria-pressed', 'true')
+    await snow.click()
+    expect(await measure()).toEqual(before)
+    await expect(cool).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(async () => page.evaluate(() => JSON.parse(sessionStorage.getItem('loventra:constructor-draft:v1') || '{}').value?.backgroundView)).toBe('palette')
+    await page.reload()
+    await expect(cool).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.locator('.ambient-layer--page')).toHaveAttribute('data-effect', 'snow')
+    await palette.getByRole('button', { name: 'Тёплая' }).click()
+    await expect(palette.getByRole('button', { name: 'Тёплая' })).toHaveAttribute('aria-pressed', 'true')
+    await palette.getByRole('button', { name: 'Назад к эффектам' }).click()
+    await expect(snow).toBeVisible()
+    await page.reload()
+    await expect(snow).toHaveAttribute('aria-pressed', 'true')
+    await snow.click()
+    await expect(palette.getByRole('button', { name: 'Тёплая' })).toHaveAttribute('aria-pressed', 'true')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }

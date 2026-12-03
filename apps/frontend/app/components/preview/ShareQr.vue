@@ -30,7 +30,7 @@ async function makeCard(raw: string): Promise<Blob> {
   ctx.fillStyle = '#faeff3'; ctx.fillRect(0, 0, 760, 860)
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(26, 26, 708, 808, 40); ctx.fill()
   ctx.textAlign = 'center'; ctx.fillStyle = '#a8295e'; ctx.font = '700 42px Fredoka Variable, sans-serif'
-  ctx.fillText('Loventra', 380, 95)
+  ctx.fillText('Lovrenta', 380, 95)
   ctx.fillStyle = '#352630'; ctx.font = '800 40px Nunito Variable, sans-serif'
   ctx.fillText('Псс… это для тебя!', 380, 168)
   ctx.imageSmoothingEnabled = false
@@ -59,7 +59,7 @@ async function show() {
     const blob = await makeCard(raw)
     if (version !== generation) return
     card.value = URL.createObjectURL(blob)
-    file.value = new File([blob], 'loventra-invitation.png', { type: 'image/png' })
+    file.value = new File([blob], 'lovrenta-invitation.png', { type: 'image/png' })
     canShareFile.value = !!navigator.share && !!navigator.canShare?.({ files: [file.value] })
   } catch {
     if (version === generation) {
@@ -91,9 +91,9 @@ onBeforeUnmount(() => { generation++; clear() })
     <div v-if="image" class="qr-actions">
       <BaseButton v-if="telegramShare" :disabled="sharing" @click="emit('telegram')"><Send :size="17" /> Отправить QR в Telegram</BaseButton>
       <BaseButton v-if="canShareFile" variant="secondary" @click="shareFile"><Share2 :size="17" /> Поделиться картинкой</BaseButton>
-      <a v-if="card" :href="card" download="loventra-invitation.png" class="ui-button ui-button--primary"><Download :size="17" /> Скачать открытку с QR</a>
-      <a :href="image" download="loventra-qr.png" class="ui-button ui-button--secondary">Скачать PNG</a>
-      <a v-if="svg" :href="svg" download="loventra-qr.svg" class="ui-button ui-button--secondary">Скачать SVG</a>
+      <a v-if="card" :href="card" download="lovrenta-invitation.png" class="ui-button ui-button--primary"><Download :size="17" /> Скачать открытку с QR</a>
+      <a :href="image" download="lovrenta-qr.png" class="ui-button ui-button--secondary">Скачать PNG</a>
+      <a v-if="svg" :href="svg" download="lovrenta-qr.svg" class="ui-button ui-button--secondary">Скачать SVG</a>
     </div>
     <BaseButton variant="ghost" @click="open = false">Закрыть окно</BaseButton>
   </BaseDialog>

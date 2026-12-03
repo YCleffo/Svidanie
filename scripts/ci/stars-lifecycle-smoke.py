@@ -94,7 +94,7 @@ async def seed(user_id: int) -> tuple[str, Invitation]:
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r10_test_")
+    assert settings.postgres_db.startswith("lovrenta_r10_test_")
     settings.telegram_auth_enabled = True
     settings.telegram_bot_token = "synthetic-test-token"
     settings.payment_mode = "disabled"

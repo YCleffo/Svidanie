@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('proxy serves SSR, frontend health and connected backend', async ({ request }) => {
   const home = await request.get('/')
   expect(home.ok()).toBeTruthy()
-  expect(await home.text()).toContain('Loventra')
+  expect(await home.text()).toContain('Lovrenta')
   const constructor = await request.get('/constructor')
   expect(constructor.ok()).toBeTruthy()
   const frontend = await request.get('/healthz')

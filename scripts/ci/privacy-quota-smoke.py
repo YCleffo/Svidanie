@@ -11,6 +11,7 @@ from fastapi import HTTPException, Request
 from sqlalchemy import delete, func, select
 
 from app.auth.router import sessions
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
@@ -23,13 +24,6 @@ from app.media.router import QUOTA, upload
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII="
-)
-DRAFT = InvitationCreate.model_validate(
-    {
-        "template_id": "meeting",
-        "template_version": 1,
-        "content": {"recipient": "Quota fixture", "message": "Synthetic", "theme": "rose"},
-    }
 )
 
 
@@ -71,10 +65,20 @@ async def main():
         "synthetic-test-token",
     ):
         raise SystemExit("Isolated synthetic stack required")
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    draft = InvitationCreate.model_validate(
+        {
+            "template_id": "meeting",
+            "template_version": template.published_version,
+            "content": {"recipient": "Quota fixture", "message": "Synthetic", "theme": "rose"},
+        }
+    )
     owner = await fixture()
     for _ in range(12):
-        assert await asyncio.gather(*(outcome(create(DRAFT, owner)) for _ in range(8))) == [201] * 8
-    results = Counter(await asyncio.gather(*(outcome(create(DRAFT, owner)) for _ in range(8))))
+        assert await asyncio.gather(*(outcome(create(draft, owner)) for _ in range(8))) == [201] * 8
+    results = Counter(await asyncio.gather(*(outcome(create(draft, owner)) for _ in range(8))))
     assert results == {201: 4, 409: 4}, results
     assert await count(Invitation, owner) == 100
     print("INVITATION_QUOTA_PASS", dict(results), flush=True)

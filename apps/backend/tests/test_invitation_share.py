@@ -9,7 +9,7 @@ from app.invitations.telegram_share import qr_jpeg, share_article
 
 
 def test_clickable_prepared_article() -> None:
-    url = "https://loventra.example/invite/" + "a" * 43
+    url = "https://lovrenta.example/invite/" + "a" * 43
     result = share_article(uuid4(), url, "date")
     content = result.input_message_content
     assert content is not None
@@ -25,7 +25,7 @@ def test_clickable_prepared_article() -> None:
 
 
 def test_qr_jpeg_preserves_every_module() -> None:
-    url = "https://loventra.example/invite/" + "a" * 43
+    url = "https://lovrenta.example/invite/" + "a" * 43
     qr = QRCode(error_correction=ERROR_CORRECT_M, box_size=10, border=4)
     qr.add_data(url)
     qr.make(fit=True)

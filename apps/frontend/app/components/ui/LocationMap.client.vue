@@ -58,7 +58,7 @@ function sync() {
   coordinates.value = value.latitude + ', ' + value.longitude
   const position = L.latLng(value.latitude, value.longitude)
   if (!marker) {
-    marker = L.marker(position, { draggable: true, icon: L.divIcon({ className: 'loventra-map-pin', html: '<span></span>', iconSize: [30, 36], iconAnchor: [15, 36] }) }).addTo(map)
+    marker = L.marker(position, { draggable: true, icon: L.divIcon({ className: 'lovrenta-map-pin', html: '<span></span>', iconSize: [30, 36], iconAnchor: [15, 36] }) }).addTo(map)
     marker.on('dragend', () => { const p = marker?.getLatLng(); if (p) selected(p.lat, p.lng) })
   } else marker.setLatLng(position)
   if (value.source === 'geoapify' && map.getZoom() < 15) map.setView(position, 15)
@@ -131,7 +131,7 @@ onBeforeUnmount(() => { observer?.disconnect(); observer = undefined; cancelLoca
 .meeting-map-caption{display:flex;justify-content:space-between;gap:8px;align-items:center}
 .meeting-map-caption button{text-decoration:underline;text-underline-offset:3px;padding:4px 0}
 .meeting-map-apply{padding:9px;border-radius:10px;background:var(--occasion-soft,#f0e9ed);color:var(--brand-primary);font-weight:650;font-size:.82rem}
-.meeting-map-surface :deep(.loventra-map-pin span){display:block;width:28px;height:28px;border:3px solid white;border-radius:50% 50% 50% 0;background:var(--brand-primary,#a7466d);transform:rotate(-45deg);box-shadow:0 2px 8px #0005}
+.meeting-map-surface :deep(.lovrenta-map-pin span){display:block;width:28px;height:28px;border:3px solid white;border-radius:50% 50% 50% 0;background:var(--brand-primary,#a7466d);transform:rotate(-45deg);box-shadow:0 2px 8px #0005}
 .meeting-map-surface :deep(.leaflet-control-attribution){font-size:11px;background:#ffffffe8;color:#444;border-radius:5px 0 0 0;padding:1px 5px}
 .meeting-map-surface :deep(.leaflet-control-attribution a){color:#444}
 .meeting-map-zoom .meeting-map-locate{margin-bottom:5px}

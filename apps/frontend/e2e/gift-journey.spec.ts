@@ -71,7 +71,7 @@ test('a published birthday gift plays both attachments and lets its recipient se
     await expect(card.getByText('Этап 2 из 5')).toBeVisible()
 
     for (const kind of ['audio', 'video']) {
-      const player = card.locator('.loventra-player[data-kind="' + kind + '"]')
+      const player = card.locator('.lovrenta-player[data-kind="' + kind + '"]')
       const media = player.locator(kind)
       await expect(media).toHaveJSProperty('controls', false)
       const timeline = player.getByRole('slider', { name: 'Перемотка' })

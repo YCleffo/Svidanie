@@ -1,3 +1,4 @@
+import { goToPreference } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import { openMobilePreview } from './helpers/mobile-preview'
 
@@ -16,6 +17,7 @@ test.describe('mobile preview sheet header and drag', () => {
     await sheet.getByRole('button', { name: 'Продолжить' }).tap()
     await sheet.getByRole('button', { name: 'Да, с удовольствием' }).tap()
     await expect(sheet.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')
+    await goToPreference(sheet.locator('.recipient-experience'), 'food')
     await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
     const initial = (await header.boundingBox())!
     await body.evaluate(el => { el.scrollTop = el.scrollHeight })

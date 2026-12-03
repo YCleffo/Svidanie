@@ -103,7 +103,7 @@ async function exchange() {
     status.value = await $fetch<MetricaStatus>(api + '/exchange', { method: 'POST', body: { code: entered } })
     oauthUrl.value = ''; report.value = null; trend.value = null
     await loadCounters()
-    info.value = 'Яндекс подключён. Выберите счётчик Loventra.'
+    info.value = 'Яндекс подключён. Выберите счётчик Lovrenta.'
   })
 }
 async function disconnect() {
@@ -164,7 +164,7 @@ onMounted(initialize)
 
 <template>
   <main class="admin-page metrica-page">
-    <div class="section-heading"><h1>Яндекс Метрика</h1><p>Посещаемость, аудитория, источники и конверсии Loventra.</p></div>
+    <div class="section-heading"><h1>Яндекс Метрика</h1><p>Посещаемость, аудитория, источники и конверсии Lovrenta.</p></div>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="info" kind="success">{{ info }}</BaseNotice>
     <section class="editor-panel editor-content metrica-connection">

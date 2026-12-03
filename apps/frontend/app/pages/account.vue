@@ -43,6 +43,19 @@ async function toggleNotifications() {
 const { branding } = useBranding()
 const enabled = ref(false)
 const link = ref('')
+const waiting = ref(false)
+const pendingKey = 'loventra:telegram-login-until'
+function rememberLogin(seconds: number) {
+  try { localStorage.setItem(pendingKey, String(Date.now() + seconds * 1000)) } catch { /* optional storage */ }
+}
+function forgetLogin() {
+  waiting.value = false; link.value = ''
+  try { localStorage.removeItem(pendingKey) } catch { /* optional storage */ }
+}
+function hasPendingLogin() {
+  try { return Number(localStorage.getItem(pendingKey)) > Date.now() } catch { return false }
+}
+const route = useRoute()
 const busy = ref(true)
 const error = ref('')
 const deleting = ref(false)
@@ -84,15 +97,17 @@ async function poll() {
   try {
     const result = await $fetch<{ status: 'pending' | 'expired' | 'authenticated' }>('/api/identity/poll', { ...identityRequest, method: 'POST' })
     if (result.status !== 'pending') {
-      stop(); link.value = ''
-      if (result.status === 'authenticated') { await load(); if (creator.value) error.value = '' }
-      else error.value = 'Запрос истёк. Начните вход заново.'
+      stop(); forgetLogin()
+      await load()
+      if (creator.value) error.value = ''
+      else if (result.status === 'expired') error.value = 'Запрос истёк или открыт другой браузер. Вернитесь в исходный браузер или начните вход заново.'
+      else error.value = 'Не удалось проверить вход. Повторите проверку.'
     }
   } catch {
     stop()
     // A successful poll may have set the session cookie before its response was lost.
     await load()
-    if (creator.value) { link.value = ''; error.value = '' }
+    if (creator.value) { forgetLogin(); error.value = '' }
     else error.value = 'Не удалось проверить вход. Вернитесь из Telegram и повторите проверку.'
   }
   finally { polling = false }
@@ -100,15 +115,25 @@ async function poll() {
 async function begin() {
   if (busy.value || polling || disposed) return
   stop(); error.value = ''; busy.value = true
+  // Open synchronously during the user gesture. If popups are blocked,
+  // the ordinary Telegram link remains available.
+  const popup = window.open('about:blank', '_blank')
+  if (popup) popup.opener = null
   try {
-    const result = await $fetch<{ url: string }>('/api/identity/challenge', { ...identityRequest, method: 'POST' })
-    link.value = result.url
-    if (!disposed) timer = setInterval(poll, 2500)
-  } catch { error.value = 'Не удалось начать вход.' }
+    const result = await $fetch<{ url: string, expires_in?: number }>('/api/identity/challenge', { ...identityRequest, method: 'POST' })
+    const url = new URL(result.url)
+    if (url.origin !== 'https://t.me' || !/^\/[A-Za-z0-9_]+$/.test(url.pathname)) throw new Error('Invalid bot URL')
+    link.value = url.href
+    waiting.value = true
+    rememberLogin(result.expires_in ?? 300)
+    if (disposed) { popup?.close(); return }
+    if (popup && !popup.closed) popup.location.replace(url.href)
+    timer = setInterval(poll, 2500)
+  } catch { popup?.close(); error.value = 'Не удалось начать вход.' }
   finally { busy.value = false }
 }
 async function logout() {
-  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); creator.value = null; if (telegram.active.value) telegram.status.value = 'error' }
+  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); creator.value = null; stop(); forgetLogin(); if (telegram.active.value) telegram.status.value = 'error' }
   catch { error.value = 'Не удалось выйти.' }
 }
 onMounted(async () => {
@@ -119,6 +144,12 @@ onMounted(async () => {
       return
     }
     await load()
+    if (creator.value) forgetLogin()
+    else if (!telegram.active.value && enabled.value && !identityUnavailable.value && (hasPendingLogin() || route.query.telegram === 'return')) {
+      waiting.value = true
+      await poll()
+      if (waiting.value && !disposed && !error.value) timer = setInterval(poll, 2500)
+    }
   } catch {
     error.value = 'Не удалось выполнить автоматический вход.'
     if (telegram.active.value) telegram.status.value = 'error'
@@ -147,15 +178,15 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
           <p>Не удалось подтвердить вход в Telegram. Закройте Mini App и откройте её заново.</p>
           <BaseButton variant="secondary" @click="reloadMiniApp">Повторить загрузку</BaseButton>
         </template>
-        <template v-else-if="identityUnavailable && !link">
+        <template v-else-if="identityUnavailable && !waiting">
           <BaseButton variant="secondary" @click="reloadMiniApp">Повторить проверку входа</BaseButton>
         </template>
         <template v-else-if="enabled && !telegram.active.value">
-          <p>Войдите через Telegram. Подтвердите запрос в боте и вернитесь в этот браузер.</p>
+          <p>Войдите через Telegram. Нажмите Start, подтвердите вход в боте и вернитесь на сайт.</p>
           <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--primary">Открыть бота</a>
-          <p v-if="link" role="status">Ожидаем подтверждения…</p>
-          <BaseButton v-if="link" variant="secondary" @click="poll">Проверить вход</BaseButton>
-          <BaseButton :variant="link ? 'secondary' : 'primary'" @click="begin">{{ link ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
+          <p v-if="waiting" role="status">Ожидаем подтверждения в Telegram…</p>
+          <BaseButton v-if="waiting" variant="secondary" @click="poll">Проверить вход</BaseButton>
+          <BaseButton :variant="waiting ? 'secondary' : 'primary'" @click="begin">{{ waiting ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
         </template>
         <BaseNotice v-else kind="info">Telegram-вход пока не настроен. Конструктор доступен без регистрации.</BaseNotice>
         <NuxtLink to="/constructor" class="back-link">К конструктору</NuxtLink>

@@ -30,7 +30,7 @@ async def checkout(query: PreCheckoutQuery) -> None:
         approved = False
     await query.answer(
         ok=approved,
-        error_message=None if approved else "Заказ недоступен. Проверьте его в Loventra.",
+        error_message=None if approved else "Заказ недоступен. Проверьте его в Lovrenta.",
     )
 
 

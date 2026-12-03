@@ -39,7 +39,7 @@ test('photo placement is shared with the card and separate scenario step', async
   await expect(stage.locator('[data-media-placement="below"] img')).toBeVisible()
   await settings.getByRole('radio', { name: 'Отдельно', exact: true }).check()
   await expect(stage.locator('.local-media-preview')).toHaveCount(0)
-  await expect(preview.getByText('Этап 2 из 6')).toBeVisible()
+  await expect(preview.getByText('Этап 2 из 10')).toBeVisible()
   await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
   await expect(stage).toHaveAttribute('data-step', 'media')
   await expect(stage.locator('[data-media-placement="step"] img')).toBeVisible()
@@ -56,7 +56,7 @@ test('music has theme controls and continues across the scenario', async ({ page
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
-  const player = preview.locator('.recipient-music .loventra-player')
+  const player = preview.locator('.recipient-music .lovrenta-player')
   const audio = player.locator('audio')
   await expect(player.getByRole('slider')).toHaveCount(1)
   await expect(player.getByRole('slider', { name: 'Перемотка' })).toBeEnabled()
@@ -69,8 +69,14 @@ test('music has theme controls and continues across the scenario', async ({ page
   await expect(audio).toHaveJSProperty('muted', true)
   await player.getByRole('button', { name: 'Включить звук' }).click()
   await expect(audio).toHaveJSProperty('muted', false)
-  const colors = await player.evaluate(el => ({ icon: getComputedStyle(el.querySelector('.player-controls button:last-child')!).color, accent: getComputedStyle(el.querySelector('.player-play .player-face')!).backgroundColor }))
-  expect(colors.icon).toBe(colors.accent)
+  // CSS transitions can report intermediate colors in oklab on Chromium.
+  // Compare the real resting colors after the pointer leaves the controls.
+  await page.mouse.move(0, 0)
+  await expect.poll(() => player.evaluate(el => {
+    const icon = getComputedStyle(el.querySelector('.player-mute')!).color
+    const accent = getComputedStyle(el.querySelector('.player-play .player-face')!).backgroundColor
+    return icon === accent
+  })).toBe(true)
   await player.getByRole('button', { name: 'Пауза' }).click()
 })
 
@@ -101,7 +107,7 @@ test('background video is muted, loops, and respects motion settings', async ({ 
   await openMobilePreview(page)
   await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
   await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
-  await expect(preview.locator('.loventra-player video')).toBeVisible()
+  await expect(preview.locator('.lovrenta-player video')).toBeVisible()
 })
 
 test('player timeline uses a slim themed rail and animated stationary controls', async ({ page }) => {
@@ -114,7 +120,7 @@ test('player timeline uses a slim themed rail and animated stationary controls',
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
-  const player = preview.locator('.recipient-music .loventra-player')
+  const player = preview.locator('.recipient-music .lovrenta-player')
   const seek = player.getByRole('slider', { name: 'Перемотка' })
   const rail = player.locator('.player-rail')
   const thumb = player.locator('.player-thumb')

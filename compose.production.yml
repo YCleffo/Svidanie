@@ -41,9 +41,6 @@ services:
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
-    depends_on:
-      backend:
-        condition: service_healthy
   frontend:
     environment:
       NUXT_PUBLIC_SITE_ORIGIN: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}

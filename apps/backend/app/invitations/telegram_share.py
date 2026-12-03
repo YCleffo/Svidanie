@@ -125,7 +125,7 @@ def qr_jpeg(url: str) -> bytes:
     draw.rounded_rectangle((24, 24, width - 25, width - 25), radius=38, fill="#ffffff")
     image.paste(code, ((width - code.width) // 2, (width - code.height) // 2 + 12))
     font = ImageFont.load_default(size=30)
-    draw.text((width / 2, 55), "Loventra", fill="#a8295e", font=font, anchor="mm")
+    draw.text((width / 2, 55), "Lovrenta", fill="#a8295e", font=font, anchor="mm")
     draw.text(
         (width / 2, width - 49),
         "SCAN ME",
@@ -164,7 +164,7 @@ def share_article(invitation_id: UUID, url: str, kind: Kind) -> InlineQueryResul
     message = f'{escape(lead)}\n\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>'
     return InlineQueryResultArticle(
         id=str(invitation_id),
-        title="Loventra",
+        title="Lovrenta",
         description=lead,
         input_message_content=InputTextMessageContent(
             message_text=message,
@@ -204,7 +204,7 @@ async def prepare_share(
             id=str(invitation_id) + "-qr",
             photo_url=photo_url,
             thumbnail_url=photo_url,
-            title="Loventra · QR",
+            title="Lovrenta · QR",
             caption=f'{escape(lead)}\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>',
             parse_mode="HTML",
         )

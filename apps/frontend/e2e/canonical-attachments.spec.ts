@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -29,7 +30,7 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     const first = await upload(page.request), second = await upload(page.request)
     const foreign = await upload(other.request)
     const content = { recipient: 'Test', message: 'Canonical', theme: 'rose', background: { effect: 'hearts', density: 3, speed: 1, opacity: 60, palette: 'warm' } }
-    const base = { template_id: 'meeting', template_version: 1, content }
+    const base = { ...await publishedMeeting(page.request), content }
     for (const media of [{ media_id: first }, { media_ids: [first, first] }, { media_ids: null }, { media_ids: Array.from({ length: 6 }, () => crypto.randomUUID()) }]) {
       expect((await page.request.post('/api/invitations', { headers, data: { ...base, ...media } })).status()).toBe(422)
     }

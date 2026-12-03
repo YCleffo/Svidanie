@@ -10,9 +10,18 @@ import time
 from collections.abc import Mapping
 from pathlib import Path
 from typing import BinaryIO, cast
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from backup import CRITICAL_TABLES, database_fingerprints, ordering_key, verify
+
+BRAND_UPGRADE_COLUMNS = {
+    "name": "CASE WHEN name IS NULL OR lower(name) = 'loventra' THEN 'Lovrenta' ELSE name END",
+    "seo_title": "coalesce(regexp_replace(seo_title, 'loventra', 'Lovrenta', 'gi'), 'Lovrenta')",
+    "description": "regexp_replace(description, 'loventra', 'Lovrenta', 'gi')",
+    "logo_url": "CASE WHEN logo_url IS NULL OR logo_url = '/brand/loventra.svg' THEN '/brand/lovrenta.svg' ELSE logo_url END",
+    "favicon_url": "CASE WHEN favicon_url IS NULL OR favicon_url = '/brand/loventra.svg' THEN '/brand/lovrenta.svg' ELSE favicon_url END",
+    "revision": "revision + 1",
+}
 
 
 def docker(
@@ -264,9 +273,10 @@ def drill(folder: Path, backend_image: str, postgres_image: str, upgrade: bool =
                     sql,
                 )
 
-            # Compare the old columns and existing rows only; new default fields
-            # and the four seeded add-on tariffs are intentional changes.
+            revision_sql = "SELECT version_num FROM alembic_version"
+            previous_revision = query(revision_sql).decode().strip()
             stable: dict[str, tuple[str, str]] = {}
+            brand_upgrade: dict[str, tuple[str, str]] = {}
             for table in CRITICAL_TABLES:
                 columns = (
                     query(
@@ -289,6 +299,34 @@ def drill(folder: Path, backend_image: str, postgres_image: str, upgrade: bool =
                 key = ordering_key(table)
                 sql = f"SELECT row_to_json(t)::text FROM (SELECT {fields} FROM public.{table}{where} ORDER BY {key}) t"
                 stable[table] = (sql, hashlib.sha256(query(sql)).hexdigest())
+                if previous_revision < "0031" and table == "platform_branding":
+                    # Check all deterministic values, including the complete custom branding.
+                    retained = [col for col in columns if col != "updated_at"]
+                    actual_fields = ", ".join(f'"{col}"' for col in retained)
+                    expected_fields = ", ".join(
+                        f'{BRAND_UPGRADE_COLUMNS.get(col, col)} AS "{col}"' for col in retained
+                    )
+                    snapshot = "SELECT row_to_json(t)::text FROM (SELECT {} FROM public.platform_branding ORDER BY id) t"
+                    brand_upgrade[table] = (
+                        snapshot.format(actual_fields),
+                        hashlib.sha256(query(snapshot.format(expected_fields))).hexdigest(),
+                    )
+                if previous_revision < "0031" and table == "legal_revisions":
+                    # Publishing a new legal revision must keep each existing revision intact.
+                    ids = [
+                        UUID(value)
+                        for value in query("SELECT id FROM legal_revisions").decode().splitlines()
+                    ]
+                    history = (
+                        "id IN (" + ", ".join(f"'{value}'" for value in ids) + ")"
+                        if ids
+                        else "false"
+                    )
+                    history_sql = f"SELECT row_to_json(t)::text FROM (SELECT {fields} FROM public.legal_revisions WHERE {history} ORDER BY id) t"
+                    brand_upgrade[table] = (
+                        history_sql,
+                        hashlib.sha256(query(history_sql)).hexdigest(),
+                    )
             upgrade_env = dict(
                 env,
                 POSTGRES_HOST="127.0.0.1",
@@ -328,12 +366,15 @@ def drill(folder: Path, backend_image: str, postgres_image: str, upgrade: bool =
             ]
             docker(*common, "upgrade", "head", env=upgrade_env)
             docker(*common, "check", env=upgrade_env)
+            current_revision = query(revision_sql).decode().strip()
+            if current_revision >= "0031":
+                stable.update(brand_upgrade)
             for table, (sql, expected_hash) in stable.items():
                 if hashlib.sha256(query(sql)).hexdigest() != expected_hash:
                     raise SystemExit("Upgrade changed existing rows: " + table)
             print(
                 "RESTORE_UPGRADE_PASS",
-                query("SELECT version_num FROM alembic_version").decode().strip(),
+                current_revision,
                 "preserved_tables=" + str(len(stable)),
             )
         print(

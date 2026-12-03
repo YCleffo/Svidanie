@@ -1,4 +1,4 @@
-import { fillMeetingTime } from './meeting-time'
+import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 for (const width of [1280]) {
@@ -31,11 +31,12 @@ for (const width of [1280]) {
     await experience.getByRole('button', { name: 'Продолжить' }).click()
     await experience.getByRole('button', { name: 'Да, с удовольствием' }).click()
     await fillMeetingTime(experience)
+    await goToPreference(experience, 'place')
     await experience.getByLabel('Место', { exact: true }).fill('Парк')
     await field.fill('Изменение после выбора')
     await expect(stage).toHaveAttribute('data-step', 'preferences')
     await expect(experience.getByLabel('Место', { exact: true })).toHaveValue('Парк')
-    await experience.getByRole('button', { name: 'Готово' }).click()
+    await finishPreferences(experience)
     await expect(experience.getByText('Парк', { exact: true })).toBeVisible()
     await experience.getByRole('button', { name: 'Начать заново' }).click()
     await expect(stage).toHaveAttribute('data-step', 'opening')

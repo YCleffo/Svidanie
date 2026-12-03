@@ -1,3 +1,4 @@
+import { goToPreference } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
@@ -22,12 +23,13 @@ for (const width of [390, 1280]) {
     await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
     const sticky = page.locator('#recipient-preview')
     const growing = preview.locator('.recipient-stage')
-    const finish = preview.locator('.recipient-form > button[type=submit]')
+    const finish = preview.locator('.recipient-form button[type=submit]')
     for (const [name, panelName] of [
       ['Выбрать: Дата', 'Выбор: Дата'],
       ['Выбрать: Время', 'Выбор: Время'],
       ['Открыть карту', 'Выбор карты'],
     ]) {
+      if (name === 'Открыть карту') await goToPreference(preview, 'place')
       const trigger = preview.getByRole('button', { name, exact: true })
       await trigger.scrollIntoViewIfNeeded()
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))

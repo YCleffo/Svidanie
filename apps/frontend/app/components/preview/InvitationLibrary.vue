@@ -276,7 +276,7 @@ function openStarsInvoice(order: PaymentOrder) {
   const sdk = webapp()
   if (paymentLocked.value) return
   if (!telegram.active.value || !sdk?.openInvoice || !order.confirmation_url) {
-    error.value = 'Откройте Loventra в актуальной версии Telegram.'
+    error.value = 'Откройте Lovrenta в актуальной версии Telegram.'
     return
   }
   if (!['creating', 'pending'].includes(order.status)) return
@@ -342,7 +342,7 @@ async function copy(row: Invitation) {
       <template v-if="shareRow && shareDesign && shareable(shareRow)">
         <div class="share-social-preview">
           <img :src="'/og/' + shareDesign.image + '.png'" :alt="shareDesign.title" width="1200" height="630">
-          <div><small>Loventra</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
+          <div><small>Lovrenta</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
         </div>
         <div class="share-message-preview">
           <p>{{ shareDesign.lead }}</p>

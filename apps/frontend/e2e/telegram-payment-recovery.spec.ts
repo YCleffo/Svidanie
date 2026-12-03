@@ -145,3 +145,31 @@ test('missing invoice callback unlocks controls after timeout without creating a
   await expect(page.getByText(/Telegram не вернул статус счёта/)).toBeVisible()
   expect(posts).toBe(0)
 })
+
+test('browser login returns from Telegram after a full page reload', async ({ page, context }) => {
+  let confirmed = false
+  let polls = 0
+  await context.route('https://t.me/**', route => route.fulfill({ body: 'Telegram fixture' }))
+  await page.route('**/api/identity/status', route => route.fulfill({ json: { telegram_enabled: true } }))
+  await page.route('**/api/identity/me', route => route.fulfill(confirmed && polls ? { json: { id: 'creator-1', display_name: 'Тест', username: null } } : { status: 401, json: {} }))
+  await page.route('**/api/identity/notifications', route => route.fulfill({ json: { enabled: true } }))
+  await page.route('**/api/identity/challenge', route => route.fulfill({ json: { url: 'https://t.me/synthetic_bot?start=test', expires_in: 300 } }))
+  await page.route('**/api/identity/poll', route => { if (confirmed) polls++; return route.fulfill({ json: { status: confirmed ? 'authenticated' : 'pending' } }) })
+  await page.route('**/api/invitations', route => route.fulfill({ json: [] }))
+  await page.route('**/api/payments/orders', route => route.fulfill({ json: [] }))
+  await page.route('**/api/media', route => route.fulfill({ json: [] }))
+  await page.goto('/account')
+  const opened = context.waitForEvent('page')
+  await page.getByRole('button', { name: 'Войти через Telegram', exact: true }).click()
+  const popup = await opened
+  await popup.waitForURL('https://t.me/synthetic_bot?start=test')
+  await expect(page.getByRole('link', { name: 'Открыть бота' })).toBeVisible()
+  await popup.close()
+  await page.reload()
+  await expect(page.getByRole('button', { name: 'Проверить вход', exact: true })).toBeVisible()
+  confirmed = true
+  await page.goto('/account?telegram=return')
+  await expect(page.getByText('Здравствуйте, Тест!')).toBeVisible()
+  expect(polls).toBeGreaterThan(0)
+  await expect.poll(() => page.evaluate(() => localStorage.getItem('loventra:telegram-login-until'))).toBeNull()
+})

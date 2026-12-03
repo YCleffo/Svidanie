@@ -20,7 +20,7 @@ useHead(() => ({
   title: title.value,
   titleTemplate: value => !value || value === displayName.value || value === branding.value.seoTitle ? (value || displayName.value) : value + ' — ' + displayName.value,
   meta: [
-    { name: 'description', content: seo.value ? description.value : 'Loventra' },
+    { name: 'description', content: seo.value ? description.value : 'Lovrenta' },
     { name: 'application-name', content: displayName.value },
     { name: 'apple-mobile-web-app-title', content: displayName.value },
     { name: 'robots', content: seo.value && indexEnabled(config.indexPublic, origin.value) ? 'index, follow' : 'noindex, nofollow, noarchive' },

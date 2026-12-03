@@ -37,6 +37,16 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await page.mouse.move(box.x + box.width - 12, box.y + 80, { steps: 5 })
   await page.mouse.move(box.x + 12, box.y + 80, { steps: 12 })
   await page.mouse.up()
+  await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'opening')
+  expect(Number(await scratch.getAttribute('data-coverage'))).toBeLessThan(88)
+  for (const y of [15, 45, 75, 105, 135, 165]) {
+    if (!await scratch.count()) break
+    await page.mouse.move(box.x + 5, box.y + y)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width - 5, box.y + y, { steps: 16 })
+    await page.mouse.up()
+    if (await scratch.getAttribute('data-finishing').catch(() => null) === 'true') break
+  }
   await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
   await edit()
   await editor.getByRole('button', { name: 'Код из цифр' }).click()

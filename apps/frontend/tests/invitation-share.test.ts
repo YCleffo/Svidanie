@@ -14,7 +14,7 @@ describe('invitation sharing', () => {
     expect(isShareKind('date')).toBe(true)
   })
   it('writes plain and rich messages with exactly the same safe destination', () => {
-    const url = 'https://loventra.example/invite/' + 'a'.repeat(43)
+    const url = 'https://lovrenta.example/invite/' + 'a'.repeat(43)
     const text = shareText('date', url)
     const html = shareHtml('date', url)
     expect(text).toContain(url)

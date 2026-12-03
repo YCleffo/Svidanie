@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 
 from app.auth.router import sessions
+from app.catalog.models import Template
 from app.config import settings
 from app.db import engine
 from app.identity.models import Creator
@@ -41,9 +42,14 @@ async def main():
     tariffs = {a.product: a for a in prices.addons}
     assert set(tariffs) == {"edit", "extend30", "extend90", "extend365"}
     content = {"recipient": "Fixture", "message": "Original", "theme": "rose"}
+    async with sessions() as db:
+        template = await db.get(Template, "meeting")
+        assert template is not None and template.published_version is not None
+    version = template.published_version
+
     draft = await create(
         InvitationCreate.model_validate(
-            {"template_id": "meeting", "template_version": 1, "content": content}
+            {"template_id": "meeting", "template_version": version, "content": content}
         ),
         owner,
     )

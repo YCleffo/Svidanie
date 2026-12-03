@@ -1,3 +1,4 @@
+import { goToPreference } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 import { defaultBackground } from '../shared/types/background'
@@ -36,6 +37,7 @@ test('constructor preview uses the selected theme instead of the audience palett
   await page.mouse.move(0, 0)
   await checkAccent(preview, color)
   await expect(preview.locator('.temporal-trigger').first()).toHaveCSS('color', color)
+  await goToPreference(preview, 'place')
   await expect(preview.locator('.location-trigger')).toHaveCSS('color', color)
 })
 

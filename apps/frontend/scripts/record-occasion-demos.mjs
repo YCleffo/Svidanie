@@ -9,7 +9,7 @@ const origin = process.env.DEMO_BASE_URL || 'http://127.0.0.1:8079'
 if (!['127.0.0.1', 'localhost'].includes(new URL(origin).hostname)) throw new Error('Use a local preview stack')
 const dest = resolve('public/demos')
 mkdirSync(dest, { recursive: true })
-const tmp = mkdtempSync(join(tmpdir(), 'loventra-demos-'))
+const tmp = mkdtempSync(join(tmpdir(), 'lovrenta-demos-'))
 const browser = await chromium.launch({ channel: process.env.E2E_USE_SYSTEM_CHROME === '1' ? 'chrome' : undefined })
 try {
   for (const category of ['meeting', 'birthday', 'spring']) {

@@ -27,7 +27,7 @@ for (const variant of [
     await expect(page).toHaveURL(/\/constructor$/)
     await expect(page.locator('html')).toHaveAttribute('data-telegram', 'true')
     await expect.poll(() => page.evaluate(() => (window as unknown as { telegramTestState: { fullscreen: number } }).telegramTestState.fullscreen)).toBe(variant.fullscreen)
-    await expect.poll(() => page.locator('html').evaluate(el => (el as HTMLElement).style.getPropertyValue('--loventra-tg-top'))).toBe('50px')
+    await expect.poll(() => page.locator('html').evaluate(el => (el as HTMLElement).style.getPropertyValue('--lovrenta-tg-top'))).toBe('50px')
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(variant.width)
   })
 }

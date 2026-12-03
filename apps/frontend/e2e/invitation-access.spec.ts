@@ -1,3 +1,4 @@
+import { publishedMeeting } from './helpers/catalog'
 import { createHmac } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
@@ -16,7 +17,7 @@ test('scheduled and PIN protected invitations enforce all public routes', async 
   const config = await (await page.request.get('/api/payments/config')).json() as PaymentConfig
   const content = { recipient: 'Access test', message: 'Private message', theme: 'rose' }
   async function publish(opens_at: string | null) {
-    const result = await page.request.post('/api/invitations', { headers, data: { template_id: 'meeting', template_version: 1, content, pin: '001234', opens_at } })
+    const result = await page.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content, pin: '001234', opens_at } })
     expect(result.status()).toBe(201)
     const draft = await result.json() as Invitation
     expect(draft.pin_enabled).toBe(true)

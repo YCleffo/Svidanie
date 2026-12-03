@@ -22,7 +22,7 @@ test('admin configures and publishes ambient policy', async ({ page, request, ba
   await page.getByRole('checkbox', { name: 'Лепестки', exact: true }).check()
   await page.getByRole('button', { name: 'Снег', exact: true }).click()
   await page.getByLabel('Максимальная плотность').fill('2')
-  await page.locator('.ambient-editor select').selectOption('cool')
+  await page.locator('.ambient-editor').getByRole('button', { name: 'Холодная', exact: true }).click()
   await page.getByRole('button', { name: 'Сохранить черновик' }).click()
   await expect(page.getByText('Черновик сохранён.')).toBeVisible()
   await page.getByRole('button', { name: 'Опубликовать сохранённый черновик' }).click()

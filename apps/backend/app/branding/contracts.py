@@ -31,11 +31,11 @@ class PublicBranding(BaseModel):
             return None
         if any(char.isspace() or ord(char) < 32 for char in value) or "\\" in value:
             raise ValueError("Invalid asset URL")
-        if value == "/brand/loventra.svg":
-            return value
+        if value in {"/brand/lovrenta.svg", "/brand/loventra.svg"}:
+            return "/brand/lovrenta.svg"
         parsed = urlsplit(value)
         if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password:
-            raise ValueError("Use an HTTPS asset URL or the bundled Loventra logo")
+            raise ValueError("Use an HTTPS asset URL or the bundled Lovrenta logo")
         return value
 
     @field_validator("supportTelegram")

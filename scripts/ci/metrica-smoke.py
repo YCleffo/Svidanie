@@ -19,7 +19,7 @@ from app.main import app
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r8_test_"), "Use a disposable database"
+    assert settings.postgres_db.startswith("lovrenta_r8_test_"), "Use a disposable database"
     settings.metrica_client_id = "synthetic-client"
     settings.metrica_client_secret = SecretStr("synthetic-secret")
     settings.metrica_encryption_key = SecretStr(Fernet.generate_key().decode())

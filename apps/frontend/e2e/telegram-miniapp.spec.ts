@@ -32,7 +32,7 @@ test('Telegram SDK launch authenticates globally, navigates and survives reload'
   await page.goto('/')
   await expect(page).toHaveURL(/\/constructor$/)
   await expect(page.locator('html')).toHaveAttribute('data-telegram', 'true')
-  await expect.poll(() => page.locator('html').evaluate(el => (el as HTMLElement).style.getPropertyValue('--loventra-tg-top'))).toBe('50px')
+  await expect.poll(() => page.locator('html').evaluate(el => (el as HTMLElement).style.getPropertyValue('--lovrenta-tg-top'))).toBe('50px')
   expect((await page.request.get('/api/identity/me')).status()).toBe(200)
   await page.goto('/account')
   await expect(page.getByText('Здравствуйте, Mini App Test!')).toBeVisible()

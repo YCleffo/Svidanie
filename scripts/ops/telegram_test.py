@@ -1,18 +1,19 @@
 # ruff: noqa: RUF001 -- Russian terminal messages.
 import argparse
 import json
-import os
 import re
 import secrets
+import shutil
 import socket
 import subprocess
 import time
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from dotenv import dotenv_values
+from local_acceptance import clean_environment
 
 ROOT = Path(__file__).resolve().parents[2]
 PROJECT = "svidanie-telegram-test"
@@ -49,11 +50,133 @@ def required(values: dict[str, str], name: str) -> str:
 
 def test_token(values: dict[str, str]) -> str:
     token = required(values, "TELEGRAM_TEST_BOT_TOKEN")
-    if token == values.get("TELEGRAM_BOT_TOKEN"):
+    # Rotating a token does not create a different bot.
+    if token.split(":", 1)[0] == values.get("TELEGRAM_BOT_TOKEN", "").split(":", 1)[0]:
         raise SetupError(
             "Для стенда нужен отдельный бот. Этот токен уже указан в TELEGRAM_BOT_TOKEN."
         )
+    if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
+        raise SetupError("Проверьте формат TELEGRAM_TEST_BOT_TOKEN.")
     return token
+
+
+def validate_details(values: dict[str, str]) -> tuple[str, str]:
+    user_id = required(values, "TELEGRAM_TEST_USER_ID")
+    origin = required(values, "TELEGRAM_TEST_ORIGIN").rstrip("/")
+    if not re.fullmatch(r"[0-9]{1,16}", user_id) or not 0 < int(user_id) < 2**52:
+        raise SetupError("TELEGRAM_TEST_USER_ID должен содержать числовой ID вашего аккаунта.")
+    if not re.fullmatch(
+        r"https://[a-z0-9.-]+\.(?:ngrok-free\.(?:app|dev)|ngrok\.(?:app|dev|io))", origin
+    ):
+        raise SetupError("Укажите в TELEGRAM_TEST_ORIGIN адрес HTTPS от ngrok без пути.")
+    return user_id, origin
+
+
+def isolated_environment(
+    token: str, username: str, user_id: str, origin: str, password: str
+) -> dict[str, str]:
+    return dict(
+        clean_environment(),
+        COMPOSE_PROJECT_NAME=PROJECT,
+        POSTGRES_PASSWORD=password,
+        TELEGRAM_TEST_BOT_TOKEN=token,
+        TELEGRAM_TEST_BOT_USERNAME=username,
+        TELEGRAM_TEST_USER_ID=user_id,
+        TELEGRAM_TEST_ORIGIN=origin,
+    )
+
+
+def verify_compose_config(env: dict[str, str]) -> None:
+    # Never print the resolved config: it contains test credentials.
+    result = subprocess.run(
+        [*COMPOSE, "config", "--format", "json"],
+        cwd=ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise SetupError("Не удалось проверить конфигурацию тестового Compose.")
+    config: dict[str, Any] = json.loads(result.stdout)
+    services = config["services"]
+    if (
+        config["name"] != PROJECT
+        or any(
+            not v["name"].startswith(PROJECT + "_") or v.get("external")
+            for v in config["volumes"].values()
+        )
+        or any(
+            not n["name"].startswith(PROJECT + "_") or n.get("external")
+            for n in config["networks"].values()
+        )
+        or any(s.get("network_mode") or s.get("privileged") for s in services.values())
+        or any(s.get("ports") for name, s in services.items() if name != "nginx")
+    ):
+        raise SetupError("Нарушена изоляция ресурсов тестового стенда.")
+    ports = services["nginx"]["ports"]
+    if len(ports) != 1 or ports[0]["published"] != str(PORT) or ports[0]["host_ip"] != "127.0.0.1":
+        raise SetupError("Тестовый HTTP-порт должен быть доступен только локально.")
+    for name in ("backend", "bot"):
+        service = services[name]
+        settings = service["environment"]
+        expected = {
+            "POSTGRES_HOST": "postgres",
+            "POSTGRES_DB": "svidanie_telegram_test",
+            "POSTGRES_PASSWORD": env["POSTGRES_PASSWORD"],
+            "TELEGRAM_BOT_TOKEN": env["TELEGRAM_TEST_BOT_TOKEN"],
+            "TELEGRAM_TEST_USER_ID": env["TELEGRAM_TEST_USER_ID"],
+            "AUTH_ORIGINS": env["TELEGRAM_TEST_ORIGIN"],
+            "AUTH_COOKIE_SECURE": "true",
+            "PAYMENT_MODE": "mock",
+            "PAYMENT_TEST_GUARD": "telegram-ngrok-only",
+            "TELEGRAM_STARS_ENABLED": "false",
+            "TELEGRAM_STARS_REFUNDS_ENABLED": "false",
+            "PAYMENT_TEST_REFUNDS_ENABLED": "false",
+            "PAYMENT_LIVE_APPROVED": "false",
+            "YOOKASSA_SHOP_ID": "",
+            "YOOKASSA_SECRET_KEY": "",
+            "METRICA_CLIENT_SECRET": "",
+        }
+        if service["image"] != "svidanie-telegram-test-python:local" or any(
+            settings.get(key) != value for key, value in expected.items()
+        ):
+            raise SetupError("Небезопасная конфигурация тестового backend/bot.")
+    if services["postgres"]["environment"]["POSTGRES_DB"] != "svidanie_telegram_test":
+        raise SetupError("Тестовый PostgreSQL должен использовать отдельную базу.")
+    for name in ("backend", "postgres"):
+        if any(m.get("type") != "volume" for m in services[name].get("volumes", [])):
+            raise SetupError("Тестовые данные не должны монтироваться из рабочих каталогов.")
+    if services["frontend"]["image"] != "svidanie-telegram-test-frontend:local":
+        raise SetupError("Ожидается отдельный frontend-образ.")
+
+
+def doctor(values: dict[str, str]) -> None:
+    # Read-only: no credentials are printed, no bot API or tunnel is contacted,
+    # no containers, volumes or password files are created.
+    fixture = isolated_environment(
+        "123456:fictional-fixture",
+        "fixture_bot",
+        "42",
+        "https://fixture.ngrok-free.dev",
+        "0" * 48,
+    )
+    verify_compose_config(fixture)
+    check_tunnel_port()
+    print("TELEGRAM_TEST_ISOLATION_PASS")
+    if not shutil.which("ngrok"):
+        raise SetupError("ngrok не найден в PATH.")
+    print("NGROK_INSTALLED")
+    missing = [
+        name
+        for name in ("TELEGRAM_TEST_BOT_TOKEN", "TELEGRAM_TEST_USER_ID", "TELEGRAM_TEST_ORIGIN")
+        if not values.get(name)
+    ]
+    if missing:
+        raise SetupError("Не настроен тестовый стенд: " + ", ".join(missing))
+    test_token(values)
+    validate_details(values)
+    print("TELEGRAM_TEST_CONFIG_PASS (локально; реальные клиент и HTTPS ещё не проверены)")
 
 
 def json_request(url: str) -> object:
@@ -127,7 +250,12 @@ def database_password() -> str:
 
 
 def compose(*arguments: str, env: dict[str, str] | None = None) -> None:
-    subprocess.run([*COMPOSE, *arguments], cwd=ROOT, env=env, check=True)
+    subprocess.run(
+        [*COMPOSE, *arguments],
+        cwd=ROOT,
+        env=env if env is not None else clean_environment(),
+        check=True,
+    )
 
 
 def check_tunnel_port() -> None:
@@ -137,7 +265,12 @@ def check_tunnel_port() -> None:
     except OSError:
         return
     result = subprocess.run(
-        [*COMPOSE, "port", "nginx", "80"], cwd=ROOT, capture_output=True, text=True, check=False
+        [*COMPOSE, "port", "nginx", "80"],
+        cwd=ROOT,
+        env=clean_environment(),
+        capture_output=True,
+        text=True,
+        check=False,
     )
     if result.returncode or result.stdout.strip() != f"127.0.0.1:{PORT}":
         raise SetupError(f"Порт {PORT} занят другим приложением.")
@@ -145,7 +278,7 @@ def check_tunnel_port() -> None:
 
 def tunnel(values: dict[str, str]) -> None:
     check_tunnel_port()
-    env = dict(os.environ)
+    env = clean_environment()
     if token := values.get("NGROK_AUTHTOKEN"):
         env["NGROK_AUTHTOKEN"] = token
     subprocess.run(
@@ -158,29 +291,15 @@ def tunnel(values: dict[str, str]) -> None:
 
 def start(values: dict[str, str]) -> None:
     token = test_token(values)
-    user_id = required(values, "TELEGRAM_TEST_USER_ID")
-    origin = required(values, "TELEGRAM_TEST_ORIGIN").rstrip("/")
-    if not re.fullmatch(r"[0-9]{1,16}", user_id) or not 0 < int(user_id) < 2**52:
-        raise SetupError("TELEGRAM_TEST_USER_ID должен содержать числовой ID вашего аккаунта.")
-    if not re.fullmatch(
-        r"https://[a-z0-9.-]+\.(?:ngrok-free\.(?:app|dev)|ngrok\.(?:app|dev|io))", origin
-    ):
-        raise SetupError("Укажите в TELEGRAM_TEST_ORIGIN адрес HTTPS от ngrok без пути.")
+    user_id, origin = validate_details(values)
     check_tunnel_port()
     info = cast(dict[str, object], telegram(token, "getMe"))
     username = info.get("username")
     if not isinstance(username, str) or not re.fullmatch(r"[A-Za-z0-9_]{5,32}", username):
         raise SetupError("Telegram не вернул имя тестового бота.")
     check_webhook(token)
-    env = dict(
-        os.environ,
-        POSTGRES_PASSWORD=database_password(),
-        TELEGRAM_TEST_BOT_TOKEN=token,
-        TELEGRAM_TEST_BOT_USERNAME=username,
-        TELEGRAM_TEST_USER_ID=user_id,
-        TELEGRAM_TEST_ORIGIN=origin,
-    )
-    compose("config", "--quiet", env=env)
+    env = isolated_environment(token, username, user_id, origin, database_password())
+    verify_compose_config(env)
     compose(
         "up",
         "-d",
@@ -214,12 +333,14 @@ def start(values: dict[str, str]) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Отдельный тестовый стенд Loventra")
-    parser.add_argument("action", choices=("tunnel", "identify", "start", "logs", "stop"))
+    parser = argparse.ArgumentParser(description="Отдельный тестовый стенд Lovrenta")
+    parser.add_argument("action", choices=("doctor", "tunnel", "identify", "start", "logs", "stop"))
     action = str(parser.parse_args().action)
     values = configuration()
     try:
-        if action == "tunnel":
+        if action == "doctor":
+            doctor(values)
+        elif action == "tunnel":
             tunnel(values)
         elif action == "identify":
             identify(test_token(values))

@@ -22,7 +22,13 @@ from app.payments.ledger import capture, record_refund, recorded_refunds
 from app.payments.models import PaymentOrder, RefundOperation
 from app.payments.refund_service import locked_order
 from app.payments.stars_models import StarsPayment
-from app.payments.stars_provider import STARS_MODE, create_invoice, invoice_payload, matches_payment
+from app.payments.stars_provider import (
+    INVOICE_PAYLOAD_PREFIX,
+    STARS_MODE,
+    create_invoice,
+    invoice_payload,
+    matches_payment,
+)
 
 INVOICE_TTL = timedelta(minutes=30)
 
@@ -42,7 +48,7 @@ def enabled() -> bool:
 
 def order_from_payload(payload: str) -> UUID:
     try:
-        order_id = UUID(hex=payload.removeprefix("loventra:xtr:"))
+        order_id = UUID(hex=payload.removeprefix(INVOICE_PAYLOAD_PREFIX))
         if payload == invoice_payload(order_id):
             return order_id
     except ValueError:

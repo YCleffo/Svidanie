@@ -42,11 +42,11 @@ export default defineNuxtPlugin(async (nuxtApp) => {
   const supported = (version: string) => webapp.isVersionAtLeast?.(version) === true
   function syncViewport() {
     const app = webapp!
-    if (app.viewportHeight && Number.isFinite(app.viewportHeight)) root.style.setProperty('--loventra-tg-height', app.viewportHeight + 'px')
+    if (app.viewportHeight && Number.isFinite(app.viewportHeight)) root.style.setProperty('--lovrenta-tg-height', app.viewportHeight + 'px')
     for (const side of ['top', 'right', 'bottom', 'left'] as const) {
       const safe = (value: number | undefined) => Number.isFinite(value) ? Math.min(200, Math.max(0, value ?? 0)) : 0
       const value = safe(app.safeAreaInset?.[side]) + safe(app.contentSafeAreaInset?.[side])
-      root.style.setProperty('--loventra-tg-' + side, value + 'px')
+      root.style.setProperty('--lovrenta-tg-' + side, value + 'px')
     }
   }
   const initialPosition = Number(history.state?.position ?? 0)

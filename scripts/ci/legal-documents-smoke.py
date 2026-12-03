@@ -16,7 +16,7 @@ from app.main import app
 
 
 async def main() -> None:
-    assert settings.postgres_db.startswith("loventra_r7_test_"), "Use a disposable database"
+    assert settings.postgres_db.startswith("lovrenta_r7_test_"), "Use a disposable database"
     await create("legal-smoke-admin", "test-only-legal-password")
     async with httpx.AsyncClient(
         transport=httpx.ASGITransport(app=app),

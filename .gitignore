@@ -8,6 +8,10 @@ __pycache__/
 .pytest_cache/
 .ruff_cache/
 .coverage
+.coverage.*
+coverage/
+htmlcov/
+.cache/
 .env
 .env.*
 !.env.example
@@ -15,6 +19,16 @@ playwright-report/
 test-results/
 test-results-*/
 *.log
+*.dump
+*.sql.gz
+*.bak
+*.tmp
+*.pem
+*.key
+*.p12
+*.pfx
+/backups/
+/screenshots/
 
 /wheelhouse/*
 !/wheelhouse/.gitkeep

@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 390, 560, 800, 1024, 1350]) {
-  test('Loventra landing layout at ' + width + 'px', async ({ page }) => {
+  test('Lovrenta landing layout at ' + width + 'px', async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/')
     await expect(page.locator('.landing-copy')).toHaveCSS('text-align', 'center')

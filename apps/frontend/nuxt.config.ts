@@ -8,7 +8,10 @@ export default defineNuxtConfig({
   devtools: { enabled: false },
   // Keep existing tabs in control of when to reload (PINs, local files and forms).
   experimental: { emitRouteChunkError: 'manual' },
-  routeRules: { '/_nuxt/builds/latest.json': { headers: { 'cache-control': 'no-store' } } },
+  routeRules: {
+    '/_nuxt/builds/latest.json': { headers: { 'cache-control': 'no-store' } },
+    '/brand/loventra.svg': { redirect: { to: '/brand/lovrenta.svg', statusCode: 308 } },
+  },
   typescript: {
     strict: true,
     nodeTsConfig: {

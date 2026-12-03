@@ -8,8 +8,8 @@ from app.core.telegram_test import creator_allowed, manual_test_payments
 def production(**overrides: object) -> Settings:
     values: dict[str, object] = {
         "deployment_mode": "production",
-        "auth_origins": "https://loventra.example",
-        "payment_return_origin": "https://loventra.example",
+        "auth_origins": "https://lovrenta.example",
+        "payment_return_origin": "https://lovrenta.example",
         "auth_cookie_secure": True,
         "postgres_password": "fixture-long-password-not-a-real-secret",
         "payment_mode": "disabled",
@@ -30,11 +30,11 @@ def test_local_and_production() -> None:
     [
         {"deployment_mode": "unknown"},
         {"auth_cookie_secure": False},
-        {"auth_origins": "http://loventra.example"},
+        {"auth_origins": "http://lovrenta.example"},
         {"auth_origins": "https://a.example,https://b.example"},
-        {"auth_origins": "https://user@loventra.example"},
-        {"auth_origins": "https://loventra.example/path"},
-        {"auth_origins": "https://loventra.example:invalid"},
+        {"auth_origins": "https://user@lovrenta.example"},
+        {"auth_origins": "https://lovrenta.example/path"},
+        {"auth_origins": "https://lovrenta.example:invalid"},
         {"payment_return_origin": "https://other.example"},
         {"postgres_password": "short"},
         {"postgres_password": "replace-with-random-local-password"},

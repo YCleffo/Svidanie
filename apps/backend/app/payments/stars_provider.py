@@ -10,6 +10,7 @@ from app.payments.stars_models import StarsPayment
 
 STARS_MODE = "telegram_stars"
 CURRENCY = "XTR"
+INVOICE_PAYLOAD_PREFIX = "loventra:xtr:"
 
 
 class InvoiceBot(Protocol):
@@ -26,7 +27,7 @@ class InvoiceBot(Protocol):
 
 
 def invoice_payload(order_id: UUID) -> str:
-    return "loventra:xtr:" + order_id.hex
+    return INVOICE_PAYLOAD_PREFIX + order_id.hex
 
 
 def matches_payment(
