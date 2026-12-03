@@ -2,6 +2,8 @@
 
 Lovrenta использует Telegram для входа авторов, запуска Mini App, отправки открыток и уведомлений об ответах. Для сайта и Mini App используйте один бот в пределах каждого окружения. Для polling запускайте одну копию бота и отключите webhook.
 
+Контейнер `bot` запускает обработчики Lovrenta на aiogram. Он получает обновления через исходящие HTTPS-запросы к облачному Bot API Telegram, читает и обновляет записи Lovrenta в PostgreSQL и отправляет ответы через тот же API. Mini App открывает публичный HTTPS-адрес Lovrenta. Для polling контейнеру достаточно исходящего доступа к Telegram. [Документация Telegram Bot API](https://core.telegram.org/bots/api#getting-updates)
+
 Настройте приложение и кнопку меню в [BotFather](https://t.me/BotFather). На сервере задайте `TELEGRAM_WEBAPP_URL=https://lovrenta.ru/account`, `TELEGRAM_BOT_USERNAME` без `@`, токен в файле секрета и включите `TELEGRAM_AUTH_ENABLED` и `BOT_ENABLED`. После запуска проверьте фактический профиль, главное Mini App, меню, команды и webhook.
 
 ```bash
