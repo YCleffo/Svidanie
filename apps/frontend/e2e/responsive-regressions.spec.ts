@@ -95,5 +95,11 @@ test('navigation and footer targets are comfortably tappable at 320px', async ({
   for (const target of await page.locator('.header-action,.back-link,.legal-footer nav a,.legal-footer nav button').all()) {
     if (await target.isVisible()) expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44)
   }
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const width = await page.evaluate(() => ({
+    viewport: window.innerWidth,
+    content: document.documentElement.clientWidth,
+    scroll: document.documentElement.scrollWidth,
+  }))
+  expect(width.viewport).toBe(320)
+  expect(width.scroll).toBe(width.content)
 })

@@ -1,5 +1,5 @@
 import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
-import { createHmac } from 'node:crypto'
+import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation } from '../shared/types/invitations'
 
@@ -15,7 +15,8 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
     params.set('hash', createHmac('sha256', secret).update(data).digest('hex'))
     expect((await client.post('/api/identity/miniapp', { headers: { Origin: baseURL! }, data: { init_data: params.toString() } })).status()).toBe(204)
   }
-  await authenticate(712345679, page.request)
+  const creatorId = randomInt(900_000_000, 999_000_000)
+  await authenticate(creatorId, page.request)
   await page.goto('/constructor')
   await page.getByRole('button', { name: 'Сердечки', exact: true }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
@@ -65,7 +66,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   expect((await request.post(publicPath + '/reply', { headers: { Origin: baseURL }, data: { decision: 'finished', answers: {} } })).status()).toBe(422)
   const stranger = await browser.newContext({ baseURL })
   try {
-    await authenticate(712345680, stranger.request)
+    await authenticate(creatorId + 1, stranger.request)
     expect(await (await stranger.request.get(baseURL + '/api/invitations')).json()).toEqual([])
     expect((await stranger.request.put(baseURL + '/api/invitations/' + draft.id, { headers: { Origin: baseURL }, data: { revision: published.revision, content, media_ids: [] } })).status()).toBe(404)
     expect((await stranger.request.post(baseURL + '/api/identity/logout', { headers: { Origin: baseURL } })).status()).toBe(204)
@@ -78,7 +79,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
     await receiver.getByRole('button', { name: 'Да, с удовольствием' }).click()
     await fillMeetingTime(receiver.locator('.recipient-experience'))
     await goToPreference(receiver.locator('.recipient-experience'), 'place')
-    await receiver.getByLabel('Место').fill('Парк')
+    await receiver.getByRole('textbox', { name: 'Место', exact: true }).fill('Парк')
     await finishPreferences(receiver.locator('.recipient-experience'))
     await expect(receiver.getByText('Ответ сохранён.')).toBeVisible()
     expect((await stranger.request.post(baseURL + publicPath + '/reply', { headers: { Origin: baseURL }, data: { decision: 'declined', answers: {} } })).status()).toBe(409)
