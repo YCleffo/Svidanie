@@ -4,7 +4,7 @@ import type { AccountView, AdminAccount, AdminPage, AuditEvent } from '../shared
 test('admin dashboard manages accounts, revokes sessions and records changes', async ({ page, request, baseURL }) => {
   const login = process.env.E2E_ADMIN_LOGIN
   const password = process.env.E2E_ADMIN_PASSWORD
-  test.skip(!login || !password, 'Requires isolated test account')
+  test.skip(!['svidanie-ci', 'svidanie-identity-test', 'svidanie-catalog-test', 'svidanie-ambient-visual'].includes(process.env.IDENTITY_TEST_PROJECT ?? '') || !login || !password, 'Requires isolated test account and project')
   if (!login || !password || !baseURL) throw new Error('Missing isolated test settings')
   const newLogin = `secondary-admin-${crypto.randomUUID().slice(0, 8)}`
   const newPassword = password + '-secondary'

@@ -13,7 +13,8 @@ import { validateMedia, persistMediaLayout, mediaKey, type LocalMedia, type Medi
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import DecorativeBackground from '~/components/preview/DecorativeBackground.vue'
 import MotionToggle from '~/components/preview/MotionToggle.vue'
-import { defaultPolicy } from '#shared/types/background'
+import { defaultPolicy, type Background } from '#shared/types/background'
+import type { Theme } from '#shared/types/catalog'
 import MessageMedia from '~/components/preview/MessageMedia.vue'
 import MediaLayoutEditor from '~/components/preview/MediaLayoutEditor.vue'
 import MediaPicker from '~/components/ui/MediaPicker.vue'
@@ -29,7 +30,7 @@ import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
 definePageMeta({ themedFooter: true })
 
-const { categories, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
+const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
 const { branding } = useBranding()
 const route = useRoute()
 const audience = ref<'her' | 'him'>(route.query.recipient === 'him' ? 'him' : 'her')
@@ -102,7 +103,6 @@ onMounted(() => {
   viewportQuery = window.matchMedia('(max-width: 759px)')
   updateViewport()
   viewportQuery.addEventListener('change', updateViewport)
-  hydrated.value = true
 })
 onBeforeUnmount(() => {
   viewportQuery?.removeEventListener('change', updateViewport)
@@ -155,10 +155,38 @@ async function openPreview() {
   await nextTick()
   if (mobile.value && previewOpen.value && previewDialog.value && !previewDialog.value.open) previewDialog.value.showModal()
 }
-const constructorGrid = useTemplateRef<HTMLElement>('constructorGrid')
-const editorPanel = useTemplateRef<HTMLElement>('editorPanel')
+const previewBody = useTemplateRef<HTMLElement>('previewBody')
 const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
 const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
+// Before reaching the sticky inset, the grid can sit much lower in the
+// viewport. Reserve that space as well so the entire panel fits on screen.
+watch([previewPanel, mobile], ([panel, isMobile], _, onCleanup) => {
+  if (!import.meta.client || !panel || isMobile) return
+  const grid = panel.closest<HTMLElement>('.constructor-grid')
+  if (!grid) return
+  let frame = 0
+  function update() {
+    frame = 0
+    const top = Math.max(18, Math.ceil(grid!.getBoundingClientRect().top))
+    panel!.style.setProperty('--preview-viewport-top', top + 'px')
+  }
+  function schedule() {
+    if (!frame) frame = requestAnimationFrame(update)
+  }
+  const observer = new ResizeObserver(schedule)
+  observer.observe(grid)
+  if (grid.parentElement) observer.observe(grid.parentElement)
+  window.addEventListener('scroll', schedule, { passive: true })
+  window.addEventListener('resize', schedule)
+  update()
+  onCleanup(() => {
+    cancelAnimationFrame(frame)
+    observer.disconnect()
+    window.removeEventListener('scroll', schedule)
+    window.removeEventListener('resize', schedule)
+    panel.style.removeProperty('--preview-viewport-top')
+  })
+}, { immediate: true, flush: 'post' })
 const previewMode = ref<'scenario' | 'card'>('scenario')
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
@@ -204,6 +232,29 @@ function removePending(index: number) {
 }
 onBeforeUnmount(() => { for (const item of pending.value) if (item.preview) URL.revokeObjectURL(item.preview.url) })
 const saving = ref(false)
+const creationKey = ref('')
+const checkingCreation = ref(false)
+function requestStatus(caught: unknown) {
+  const err = caught as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return err?.statusCode ?? err?.status ?? err?.response?.status ?? 0
+}
+async function recoverCreation() {
+  if (!creationKey.value || checkingCreation.value || saved.value) return
+  checkingCreation.value = true
+  saveError.value = ''
+  try {
+    saved.value = await $fetch<Invitation>('/api/invitations/creation/' + creationKey.value, { timeout: 10000, retry: 0 })
+    step.value = steps.length - 1
+    draftNotice.value = ''
+    pin.value = ''
+    forgetDraft()
+  } catch (caught) {
+    const status = requestStatus(caught)
+    saveError.value = status === 404 ? 'Открытка пока не найдена. Повторите сохранение: повторный запрос не создаст дубликат.'
+      : status === 401 ? 'Сессия истекла. Войдите в личный кабинет и вернитесь к черновику.'
+      : 'Не удалось проверить сохранение. Попробуйте ещё раз.'
+  } finally { checkingCreation.value = false }
+}
 const saveError = ref('')
 const saved = ref<Invitation | null>(null)
 const opensAt = ref('')
@@ -213,12 +264,26 @@ const openingIssue = computed(() => openingError(opening.value, opensAt.value, p
 watch(opening, value => { custom.value.opening = { ...value } }, { deep: true, immediate: true })
 
 onMounted(async () => {
+  let scope: string | null = null
+  let mediaLoaded = false
   try {
     if (telegram.active.value && telegram.status.value !== 'authenticated') return
-    await $fetch('/api/identity/me')
+    const creator = await $fetch<{ id: string }>('/api/identity/me', { timeout: 5000, retry: 0 })
     authenticated.value = true
-    assets.value = await $fetch<InvitationMedia[]>('/api/media')
-  } catch { /* Anonymous preview remains available. */ }
+    scope = typeof creator.id === 'string' && creator.id ? 'creator:' + creator.id : null
+    try {
+      assets.value = await $fetch<InvitationMedia[]>('/api/media', { timeout: 5000, retry: 0 })
+      mediaLoaded = true
+    } catch { /* Do not mistake a failed library request for an empty library. */ }
+  } catch (caught) {
+    if ((caught as { statusCode?: number }).statusCode === 401) scope = 'guest'
+  } finally {
+    if (!disposed) {
+      await initializeDraft(scope, mediaLoaded)
+      hydrated.value = true
+      if (creationKey.value && authenticated.value) void recoverCreation()
+    }
+  }
 })
 function pick(file: File, kind: MediaKind) {
   if (saving.value || saved.value) return
@@ -234,13 +299,13 @@ function pick(file: File, kind: MediaKind) {
 }
 function clearPicked() { clear(); const next = { ...mediaLayout.value }; delete next.local; mediaLayout.value = next }
 async function saveInvitation() {
-  if (!authenticated.value || saving.value || saved.value) return
+  if (!authenticated.value || saving.value || checkingCreation.value || saved.value || lostMedia.value) return
   if (openingIssue.value) { saveError.value = openingIssue.value; return }
   saving.value = true; saveError.value = ''
   try {
     while (pending.value.length && branding.value.mediaEnabled) {
       const item = pending.value[0]!
-      const asset = await $fetch<InvitationMedia>('/api/media/' + item.kind, { method: 'POST', body: item.file, headers: { 'Content-Type': 'application/octet-stream' } })
+      const asset = await $fetch<InvitationMedia>('/api/media/' + item.kind, { method: 'POST', retry: 0, timeout: 60000, body: item.file, headers: { 'Content-Type': 'application/octet-stream', 'Idempotency-Key': item.id.slice('pending-'.length) } })
       assets.value = [asset, ...assets.value]
       assetIds.value = [...assetIds.value, asset.id]
       const next = { ...mediaLayout.value }
@@ -248,14 +313,29 @@ async function saveInvitation() {
       mediaLayout.value = Object.fromEntries(Object.entries(next).filter(([id]) => id !== item.id))
       removePending(0)
     }
-    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization({ ...customSettings.value.scenario, media_layout: persistMediaLayout(mediaLayout.value, assetIds.value) }, []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
+    if (!creationKey.value) creationKey.value = crypto.randomUUID()
+    saveRecovery()
+    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', retry: 0, timeout: 15000, headers: { 'Idempotency-Key': creationKey.value }, body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization({ ...customSettings.value.scenario, media_layout: persistMediaLayout(mediaLayout.value, assetIds.value) }, []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
     pin.value = ''
-  } catch { saveError.value = 'Не удалось сохранить открытку. Проверьте авторизацию, шаблон и файл.' }
+    forgetDraft()
+  } catch (caught) {
+    const status = requestStatus(caught)
+    if (status === 401) saveError.value = 'Сессия истекла. Войдите в личный кабинет и вернитесь к черновику.'
+    else if (status === 413) saveError.value = 'Файл слишком большой. Замените его и повторите сохранение.'
+    else if (status === 422) saveError.value = 'Проверьте настройки и файлы открытки. Черновик сохранён.'
+    else if (status === 409) saveError.value = 'Не удалось сохранить открытку: шаблон, вложения или лимит изменились. Проверьте данные.'
+    else if (creationKey.value) saveError.value = 'Сервер не подтвердил сохранение. Проверьте результат перед повторной попыткой.'
+    else saveError.value = 'Не удалось загрузить вложение. Уже загруженные файлы сохранены; повторите попытку.'
+  }
   finally { saving.value = false }
 }
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
-useStableStickyPreview(constructorGrid, editorPanel, previewPanel, step, stageAnchor)
+watch(step, () => {
+  if (!import.meta.client) return
+  stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+}, { flush: 'post' })
+watch(previewMode, () => { if (previewBody.value) previewBody.value.scrollTop = 0 }, { flush: 'post' })
 const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncData<PaymentConfig>('constructor-payment', async () => {
   const base = await $fetch<PaymentConfig>('/api/payments/config')
   return telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
@@ -263,6 +343,251 @@ const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncD
 watch(step, value => { if (value === steps.length - 1) void loadPayment() })
 function next() { if (step.value < steps.length - 1) step.value++ }
 function previous() { if (step.value > 0) step.value-- }
+
+// Recovery is tab-local and expires after 24 hours. Never serialize PIN answers,
+// credentials, Blob URLs or local file contents.
+const draftKey = 'loventra:constructor-draft:v1'
+const initialTemplate = draft.templateId
+const initialAudience = audience.value
+const entry = JSON.stringify([route.query.category ?? null, route.query.template ?? null, route.query.recipient ?? null])
+const explicitEntry = route.query.category !== undefined || route.query.template !== undefined || route.query.recipient !== undefined
+const draftNotice = ref('')
+const draftStored = ref(false)
+const lostMedia = ref(false)
+const unverifiedMedia = ref(false)
+let draftScope: string | null = null
+let baseline = ''
+let disposed = false
+let restoring = false
+const storageAvailable = ref(true)
+let claimGuest = false
+const hasVolatile = computed(() => !!media.value || pending.value.length > 0 || (opening.value.mode === 'pin' && !!pin.value))
+interface RecoveryDraft {
+  templateId: string
+  version: number
+  theme: Theme
+  background: Background
+  recipient: string
+  message: string
+  audience: 'her' | 'him'
+  step: number
+  previewMode: 'scenario' | 'card'
+  custom: ReturnType<typeof emptyCustomization>
+  gift: GiftPlan | null
+  opening: ReturnType<typeof defaultOpening>
+  opensAt: string
+  assetIds: string[]
+  needsFiles: boolean
+  creationKey?: string
+}
+interface RecoveryEnvelope {
+  scope: string
+  entry: string
+  updated: number
+  claimGuest: boolean
+  value: RecoveryDraft
+}
+function snapshot(): RecoveryDraft {
+  const ids = authenticated.value ? assetIds.value : []
+  return {
+    templateId: draft.templateId, version: draft.version, theme: draft.theme, background: draft.background,
+    recipient: draft.recipient, message: draft.message, audience: audience.value, step: step.value,
+    previewMode: previewMode.value, custom: {
+      ...custom.value,
+      photos: Object.fromEntries(Object.entries(custom.value.photos).filter(([, id]) => id && ids.includes(id))),
+      media_layout: persistMediaLayout(mediaLayout.value, ids),
+    },
+    gift: gift.value, opening: opening.value, opensAt: opensAt.value, assetIds: ids,
+    needsFiles: lostMedia.value || !!media.value || pending.value.length > 0,
+    creationKey: creationKey.value || undefined,
+  }
+}
+function forgetDraft() {
+  draftStored.value = false
+  try { sessionStorage.removeItem(draftKey) } catch { /* optional storage */ }
+}
+function saveRecovery() {
+  if (!hydrated.value || restoring || saved.value || !selected.value) return
+  const value = snapshot()
+  const serialized = JSON.stringify(value)
+  if (serialized === baseline) {
+    if (draftStored.value) forgetDraft()
+    return
+  }
+  if (!draftScope || !storageAvailable.value) return
+  try {
+    const envelope: RecoveryEnvelope = { scope: draftScope, entry, updated: Date.now(), claimGuest, value }
+    sessionStorage.setItem(draftKey, JSON.stringify(envelope))
+    draftStored.value = true
+  } catch {
+    storageAvailable.value = false
+    draftStored.value = false
+    draftNotice.value = 'Не удалось сохранить черновик в этой вкладке. Не закрывайте страницу.'
+  }
+}
+function prepareSignIn() {
+  if (draftScope === 'guest') { claimGuest = true; saveRecovery() }
+}
+async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
+  draftScope = scope
+  restoring = true
+  try {
+    await nextTick()
+    if (disposed) return
+    baseline = JSON.stringify(snapshot())
+    if (!scope) {
+      storageAvailable.value = false
+      draftNotice.value = 'Автосохранение недоступно: не удалось проверить аккаунт.'
+      return
+    }
+    const raw = sessionStorage.getItem(draftKey)
+    if (!raw) return
+    let stored: RecoveryEnvelope
+    try {
+      stored = JSON.parse(raw) as RecoveryEnvelope
+      if (!stored || typeof stored !== 'object') throw new Error('Invalid recovery envelope')
+    } catch {
+      forgetDraft()
+      draftNotice.value = 'Предыдущий черновик повреждён. Можно создать новый.'
+      return
+    }
+    const claimed = scope.startsWith('creator:') && stored.scope === 'guest' && stored.claimGuest === true
+    if (scope === 'guest' && typeof stored.scope === 'string' && stored.scope.startsWith('creator:') &&
+      Number.isFinite(stored.updated) && Date.now() - stored.updated <= 24 * 60 * 60 * 1000) {
+      storageAvailable.value = false
+      draftNotice.value = 'Войдите в прежний аккаунт, чтобы восстановить черновик. До входа автосохранение отключено.'
+      return
+    }
+    if ((!claimed && stored.scope !== scope) || !Number.isFinite(stored.updated) || Date.now() - stored.updated > 24 * 60 * 60 * 1000) {
+      forgetDraft()
+      return
+    }
+    if (explicitEntry && stored.entry !== entry) return
+    const v = stored.value
+    if (scope.startsWith('creator:') && typeof v?.creationKey === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v.creationKey)) {
+      creationKey.value = v.creationKey
+    }
+    if (!templates.value.length) {
+      storageAvailable.value = false
+      draftNotice.value = 'Каталог недоступен. Черновик сохранён, обновите страницу для восстановления.'
+      return
+    }
+    if (!v || typeof v.recipient !== 'string' || typeof v.message !== 'string' ||
+      !v.background || !v.custom || !v.custom.titles || !v.custom.buttons || !v.custom.options || !v.custom.photos ||
+      !v.opening || !['none', 'envelope', 'scheduled', 'scratch', 'pin'].includes(v.opening.mode) ||
+      !Array.isArray(v.assetIds) || !v.assetIds.every(id => typeof id === 'string') ||
+      !Number.isInteger(v.step) || v.step < 0 || v.step >= steps.length) {
+      forgetDraft()
+      draftNotice.value = 'Предыдущий черновик устарел или повреждён.'
+      return
+    }
+    const template = templates.value.find(item => item.id === v.templateId && item.version === v.version)
+    if (!template) {
+      draft.recipient = v.recipient.slice(0, 40)
+      draft.message = v.message.slice(0, 240)
+      step.value = 1
+      draftStored.value = true
+      draftNotice.value = 'Шаблон изменился. Текст восстановлен; проверьте оформление и настройки заново.'
+      lostMedia.value = v.needsFiles || v.assetIds.length > 0
+      await nextTick()
+      return
+    }
+    selectTemplate(template.id)
+    audience.value = v.audience === 'him' ? 'him' : 'her'
+    await nextTick()
+    if (disposed) return
+    if (template.content.themes.includes(v.theme)) draft.theme = v.theme
+    draft.background = v.background
+    draft.recipient = v.recipient.slice(0, 40)
+    draft.message = v.message.slice(0, 240)
+    unverifiedMedia.value = authenticated.value && !mediaLoaded && v.assetIds.length > 0
+    assetIds.value = authenticated.value ? [...new Set(v.assetIds.filter(id => unverifiedMedia.value || assets.value.some(asset => asset.id === id)))].slice(0, 5) : []
+    lostMedia.value = v.needsFiles || unverifiedMedia.value || assetIds.value.length !== v.assetIds.length
+    custom.value = { ...v.custom, media_layout: persistMediaLayout(v.custom.media_layout ?? {}, assetIds.value) }
+    if (v.gift && giftKind.value === v.gift.kind) gift.value = v.gift
+    opening.value = v.opening
+    opensAt.value = typeof v.opensAt === 'string' ? v.opensAt : ''
+    pin.value = ''
+    previewMode.value = v.previewMode === 'card' ? 'card' : 'scenario'
+    step.value = lostMedia.value || v.opening.mode === 'pin' ? 1 : v.step
+    draftStored.value = true
+    const hints = ['Черновик восстановлен.']
+    if (unverifiedMedia.value) hints.push('Список файлов недоступен. Обновите страницу или проверьте вложения.')
+    else if (lostMedia.value) hints.push('Прикрепите недоступные файлы заново.')
+    if (v.opening.mode === 'pin') hints.push('Введите PIN-код заново.')
+    if (creationKey.value) hints.push('Предыдущее сохранение не подтверждено. Проверьте результат.')
+    draftNotice.value = hints.join(' ')
+    await nextTick()
+    if (claimed) {
+      sessionStorage.setItem(draftKey, JSON.stringify({ ...stored, scope, claimGuest: false }))
+    }
+  } catch {
+    forgetDraft()
+    storageAvailable.value = false
+    draftNotice.value = 'Не удалось восстановить черновик.'
+  } finally { restoring = false }
+}
+watch(() => JSON.stringify(snapshot()), saveRecovery, { flush: 'post' })
+function beforeUnload(event: BeforeUnloadEvent) {
+  saveRecovery()
+  if (!saved.value && (hasVolatile.value || saving.value || (!storageAvailable.value && JSON.stringify(snapshot()) !== baseline))) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+onBeforeRouteLeave(() => {
+  saveRecovery()
+  if (saved.value) return true
+  if (saving.value || checkingCreation.value) return false
+  if (!hasVolatile.value && (storageAvailable.value || JSON.stringify(snapshot()) === baseline)) return true
+  return window.confirm('PIN-код, локальные файлы или несохранённые изменения могут быть потеряны. Покинуть конструктор?')
+})
+onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onBeforeUnmount(() => {
+  disposed = true
+  window.removeEventListener('beforeunload', beforeUnload)
+})
+function confirmRecoveredMedia() {
+  if (unverifiedMedia.value) {
+    const discarded = assetIds.value.filter(id => !assets.value.some(asset => asset.id === id))
+    assetIds.value = assetIds.value.filter(id => !discarded.includes(id))
+    mediaLayout.value = Object.fromEntries(Object.entries(mediaLayout.value).filter(([id]) => !discarded.includes(id)))
+  }
+  unverifiedMedia.value = false
+  lostMedia.value = false
+  draftNotice.value = ''
+}
+async function restartDraft() {
+  if (saving.value || checkingCreation.value || saved.value) return
+  const prompt = creationKey.value ? 'Предыдущее сохранение не подтверждено. Открытка уже может быть в кабинете. Очистить черновик и начать новый?' : 'Очистить черновик и начать заново?'
+  if (!window.confirm(prompt)) return
+  restoring = true
+  clearPicked()
+  while (pending.value.length) removePending(0)
+  assetIds.value = []
+  lostMedia.value = false
+  unverifiedMedia.value = false
+  creationKey.value = ''
+  audience.value = initialAudience
+  selectTemplate(initialTemplate)
+  await nextTick()
+  draft.recipient = ''
+  draft.message = ''
+  custom.value = { ...emptyCustomization(), meeting: defaultMeetingPlan(), options: defaultMeetingOptions(), media_layout: {} }
+  gift.value = giftKind.value ? { kind: giftKind.value, surprise: '', handover: '' } : null
+  opening.value = defaultOpening()
+  opensAt.value = ''
+  pin.value = ''
+  step.value = 0
+  previewMode.value = 'scenario'
+  experience.value?.reset()
+  await nextTick()
+  baseline = JSON.stringify(snapshot())
+  forgetDraft()
+  draftNotice.value = ''
+  claimGuest = false
+  restoring = false
+}
 </script>
 
 <template>
@@ -272,13 +597,23 @@ function previous() { if (step.value > 0) step.value-- }
   <main class="site-shell constructor-shell">
     <NuxtLink to="/" class="back-link"><ArrowLeft :size="17" aria-hidden="true" /> На главную</NuxtLink>
     <div class="section-heading"><p class="eyebrow">Конструктор</p><h1>Создайте послание</h1><p>Настройте оформление и текст, затем сохраните открытку в личном кабинете.</p></div>
+    <div v-if="!saved" class="draft-recovery-bar">
+      <p class="demo-note" role="status">{{ !hydrated ? 'Проверяем черновик…' : !storageAvailable ? 'Автосохранение недоступно' : draftStored ? 'Черновик сохранён в этой вкладке.' : 'Автосохранение в этой вкладке' }}</p>
+      <BaseButton variant="ghost" :disabled="!draftStored || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
+    </div>
+    <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
+    <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
+      <p>Проверьте результат предыдущего сохранения. Если открытка уже создана, она откроется без повторной отправки.</p>
+      <BaseButton variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
+      <p v-if="saveError" role="alert">{{ saveError }}</p>
+    </BaseNotice>
     <ol ref="stageAnchor" class="step-list" aria-label="Этапы">
       <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined" :class="{ active: step === index, complete: step > index }">
         <span><Check v-if="step > index" :size="14" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>{{ label }}
       </li>
     </ol>
-    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else ref="constructorGrid" class="constructor-grid">
-      <section id="constructor-editor" ref="editorPanel" class="editor-panel" aria-label="Настройки открытки">
+    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid" :inert="!hydrated" :aria-busy="!hydrated">
+      <section id="constructor-editor" class="editor-panel" aria-label="Настройки открытки">
         <div v-if="step === 0" class="editor-content">
           <RecipientSwitch v-model="audience" />
           <h2>Выберите повод</h2>
@@ -304,6 +639,10 @@ function previous() { if (step.value > 0) step.value-- }
 
         </div>
         <div v-else-if="step === 1" class="editor-content">
+          <BaseNotice v-if="lostMedia" kind="info">
+            <p>Проверьте вложения: некоторые файлы не удалось восстановить. Добавьте их заново или подтвердите текущий список.</p>
+            <BaseButton variant="secondary" @click="confirmRecoveredMedia">Подтвердить текущие вложения</BaseButton>
+          </BaseNotice>
           <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" />
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
@@ -333,10 +672,13 @@ function previous() { if (step.value > 0) step.value-- }
                     <template v-if="authenticated && !saved">
 
             <BaseNotice v-if="saveError" kind="error">{{ saveError }}</BaseNotice>
-            <BaseButton :disabled="saving || !!openingIssue" @click="saveInvitation">Сохранить открытку</BaseButton>
+            <BaseNotice v-if="lostMedia" kind="info">Вернитесь к посланию и подтвердите состав вложений.</BaseNotice>
+            <BaseButton v-if="creationKey && !saved" variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
+            <BaseNotice v-if="creationKey && !saved" kind="info">Повторное сохранение использует ту же операцию. Если предыдущая попытка уже завершилась, откроется ранее сохранённая открытка.</BaseNotice>
+            <BaseButton :loading="saving" :disabled="!!openingIssue || lostMedia || checkingCreation" @click="saveInvitation">Сохранить открытку</BaseButton>
           </template>
           <template v-else-if="saved"><BaseNotice kind="success">Открытка сохранена.</BaseNotice><NuxtLink to="/account" class="ui-button ui-button--primary">Перейти к открыткам</NuxtLink></template>
-          <template v-else><p class="demo-note">Предпросмотр не сохраняется. Для публикации войдите через Telegram.</p><NuxtLink to="/account" class="back-link">Войти для сохранения</NuxtLink></template>
+          <template v-else><p class="demo-note">Для публикации войдите через Telegram.</p><NuxtLink to="/account" class="back-link" @click="prepareSignIn">Войти для сохранения</NuxtLink></template>
         </div>
         <div class="editor-actions constructor-navigation" aria-label="Навигация конструктора">
           <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="16" aria-hidden="true" /> Назад</BaseButton>
@@ -352,7 +694,7 @@ function previous() { if (step.value > 0) step.value-- }
           <span class="mobile-preview-handle" aria-hidden="true" />
           <p class="eyebrow">Живой предпросмотр</p><MotionToggle /><button type="button" class="icon-button mobile-preview-close" aria-label="Вернуться к редактированию" title="Закрыть предпросмотр" @click="closePreview"><X :size="18" aria-hidden="true" /></button>
         </div>
-        <div class="live-preview-body">
+        <div ref="previewBody" class="live-preview-body" tabindex="0" role="region" aria-label="Содержимое предпросмотра">
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
         <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? media : null" :attachments="branding.mediaEnabled ? previews : []" :active="previewAvailable && previewMode === 'scenario'" embedded />
         <template v-if="previewMode === 'card'">
@@ -382,14 +724,18 @@ function previous() { if (step.value > 0) step.value-- }
 .live-preview-body{display:contents}
 .mobile-preview-dialog{display:none}
 #constructor-editor,.step-list{scroll-margin-top:16px}
-@media(min-width:760px){.live-preview-panel{position:sticky;top:18px}}
+@media(min-width:760px){
+  .constructor-grid > .live-preview-panel{position:sticky;top:18px;display:flex;flex-direction:column;max-height:max(160px,calc(100dvh - var(--preview-viewport-top,18px) - 18px));min-height:0;overflow:hidden;box-sizing:border-box}
+  .live-preview-heading{flex:none}
+  .live-preview-body{display:grid;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable;padding:2px 5px 2px 2px;overflow-anchor:none}
+}
 @media(max-width:759px){
   .occasion-constructor{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
   .constructor-grid > .live-preview-panel{display:none}
   .constructor-shell{z-index:2}
   :global(html:has(.constructor-navigation)){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
   .constructor-navigation{position:fixed;z-index:30;inset:auto 0 0;margin:0;display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:6px;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:var(--surface,#fff);border-top:1px solid var(--line);box-shadow:0 -5px 22px color-mix(in srgb,var(--brand-primary) 7%,transparent)}
-  .constructor-navigation :deep(.ui-button){min-width:0;min-height:42px;padding:6px 8px;gap:5px;font-size:.8rem;line-height:1.2;border-radius:11px;white-space:normal}
+  .constructor-navigation :deep(.ui-button){min-width:0;min-height:44px;padding:6px 8px;gap:5px;font-size:.8rem;line-height:1.2;border-radius:11px;white-space:normal}
   .constructor-navigation :deep(.ui-button svg){flex:none}
   .constructor-navigation .mobile-preview-button{display:flex}
   .mobile-preview-dialog[open]{display:block;position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));max-height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));padding:0 0 env(safe-area-inset-bottom,0px);border:0;border-radius:22px 22px 0 0;background:var(--surface,#fff);color:var(--ink);overflow:hidden;overscroll-behavior:contain;overflow-anchor:none;translate:0 var(--preview-drag,0px);transition:translate .22s cubic-bezier(.22,.75,.22,1);animation:preview-sheet-in .24s cubic-bezier(.22,.75,.22,1)}
@@ -399,12 +745,12 @@ function previous() { if (step.value > 0) step.value-- }
   .mobile-preview-dialog[data-dragged=true]{animation:none}
   .mobile-preview-dialog[data-dragging=true],.mobile-preview-dialog[data-dragging=true]::backdrop{transition:none}
   .mobile-preview-dialog .live-preview-panel{display:flex;flex-direction:column;height:100%;min-height:0;border:0;box-shadow:none;border-radius:0;padding:0;gap:0;position:static}
-  .mobile-preview-dialog .live-preview-heading{position:relative;flex:0 0 53px;height:53px;box-sizing:border-box;gap:7px;background:var(--surface,#fff);padding:12px 12px 2px;flex-wrap:nowrap;border-bottom:1px solid var(--line);touch-action:none;user-select:none;cursor:grab}
-  .mobile-preview-dialog .live-preview-heading .eyebrow{flex:1;min-width:0;font-size:.73rem;line-height:1.2;white-space:nowrap}
-  .mobile-preview-dialog .live-preview-heading :deep(.ambient-toggle){flex:none;font-size:.7rem;white-space:nowrap}
+  .mobile-preview-dialog .live-preview-heading{position:relative;flex:0 0 53px;height:53px;box-sizing:border-box;gap:7px;background:var(--surface,#fff);padding:7px 12px 1px;flex-wrap:nowrap;border-bottom:1px solid var(--line);touch-action:none;user-select:none;cursor:grab}
+  .mobile-preview-dialog .live-preview-heading .eyebrow{flex:1;min-width:0;font-size:.73rem;line-height:1.2;overflow-wrap:normal;white-space:normal}
+  .mobile-preview-dialog .live-preview-heading :deep(.ambient-toggle){flex:none;font-size:.7rem;white-space:nowrap;padding-inline:4px}
   .mobile-preview-handle{display:block;position:absolute;top:5px;left:50%;translate:-50% 0;width:32px;height:3px;border-radius:999px;background:color-mix(in srgb,var(--ink) 24%,transparent);pointer-events:none}
-  .mobile-preview-close{display:grid;flex:none;place-items:center;width:32px;height:32px;min-width:32px;min-height:32px;padding:0}
-  .mobile-preview-dialog .live-preview-body{display:grid;flex:1;min-height:0;align-content:start;gap:10px;padding:10px 12px 16px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
+  .mobile-preview-close{display:grid;flex:none;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;padding:0}
+  .mobile-preview-dialog .live-preview-body{display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:10px;padding:10px 12px 16px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
   :global(html:has(.mobile-preview-dialog[open])){overflow:hidden}
 }
 @keyframes preview-sheet-in{from{translate:0 24px;opacity:0}to{translate:0 0;opacity:1}}

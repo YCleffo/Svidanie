@@ -25,7 +25,7 @@ test('local image preview rejects mismatched files and clears object URL', async
   await page.goto('/ui')
   const input = page.getByLabel('Медиафайл')
   await input.setInputFiles({ name: 'bad.txt', mimeType: 'text/plain', buffer: Buffer.from('test') })
-  await expect(page.getByRole('alert')).toHaveText('Этот формат не поддерживается.')
+  await expect(page.locator('.media-picker').getByRole('alert')).toHaveText('Этот формат не поддерживается.')
   await input.setInputFiles({
     name: 'test.png', mimeType: 'image/png',
     buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR1sAAAAASUVORK5CYII=', 'base64'),

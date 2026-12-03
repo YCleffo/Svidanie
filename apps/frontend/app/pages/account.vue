@@ -13,8 +13,14 @@ function reloadMiniApp() { window.location.reload() }
 const creator = ref<Creator | null>(null)
 const notifications = ref<boolean | null>(null)
 const notificationBusy = ref(false)
+const identityRequest = { retry: 0, timeout: 10000 } as const
+const identityUnavailable = ref(false)
+function statusOf(caught: unknown) {
+  const err = caught as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return err?.statusCode ?? err?.status ?? err?.response?.status ?? 0
+}
 async function loadNotifications() {
-  notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications').catch(() => null))?.enabled ?? null
+  notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications', identityRequest).catch(() => null))?.enabled ?? null
 }
 async function toggleNotifications() {
   if (notifications.value === null || notificationBusy.value) return
@@ -23,10 +29,14 @@ async function toggleNotifications() {
   try {
     const sdk = (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
     if (target && telegram.active.value && sdk?.isVersionAtLeast?.('6.9') && sdk.requestWriteAccess) {
-      const grant = await new Promise<boolean>(resolve => sdk.requestWriteAccess!(resolve))
-      if (!grant) return
+      const grant = await new Promise<boolean>(resolve => {
+        const timer = setTimeout(() => resolve(false), 30000)
+        try { sdk.requestWriteAccess!(allowed => { clearTimeout(timer); resolve(allowed) }) }
+        catch { clearTimeout(timer); resolve(false) }
+      })
+      if (!grant || disposed) { error.value = 'Telegram не подтвердил разрешение на уведомления. Попробуйте снова.'; return }
     }
-    notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications', { method: 'PUT', body: { enabled: target } })).enabled
+    notifications.value = (await $fetch<{ enabled: boolean }>('/api/identity/notifications', { ...identityRequest, method: 'PUT', body: { enabled: target } })).enabled
   } catch { error.value = 'Не удалось изменить настройки уведомлений.' }
   finally { notificationBusy.value = false }
 }
@@ -55,45 +65,65 @@ let polling = false
 let disposed = false
 function stop() { if (timer) clearInterval(timer); timer = undefined }
 async function load() {
-  try { creator.value = await $fetch<Creator>('/api/identity/me'); await loadNotifications() }
-  catch { creator.value = null }
+  try {
+    creator.value = await $fetch<Creator>('/api/identity/me', identityRequest)
+    identityUnavailable.value = false
+    await loadNotifications()
+  } catch (caught) {
+    creator.value = null
+    if (telegram.active.value) telegram.status.value = 'error'
+    else if (statusOf(caught) !== 401) {
+      identityUnavailable.value = true
+      error.value = 'Не удалось проверить вход. Обновите страницу.'
+    }
+  }
 }
 async function poll() {
   if (polling || disposed) return
   polling = true
   try {
-    const result = await $fetch<{ status: 'pending' | 'expired' | 'authenticated' }>('/api/identity/poll', { method: 'POST' })
+    const result = await $fetch<{ status: 'pending' | 'expired' | 'authenticated' }>('/api/identity/poll', { ...identityRequest, method: 'POST' })
     if (result.status !== 'pending') {
       stop(); link.value = ''
-      if (result.status === 'authenticated') await load()
+      if (result.status === 'authenticated') { await load(); if (creator.value) error.value = '' }
       else error.value = 'Запрос истёк. Начните вход заново.'
     }
-  } catch { stop(); link.value = ''; error.value = 'Не удалось проверить вход.' }
+  } catch {
+    stop()
+    // A successful poll may have set the session cookie before its response was lost.
+    await load()
+    if (creator.value) { link.value = ''; error.value = '' }
+    else error.value = 'Не удалось проверить вход. Вернитесь из Telegram и повторите проверку.'
+  }
   finally { polling = false }
 }
 async function begin() {
+  if (busy.value || polling || disposed) return
   stop(); error.value = ''; busy.value = true
   try {
-    const result = await $fetch<{ url: string }>('/api/identity/challenge', { method: 'POST' })
+    const result = await $fetch<{ url: string }>('/api/identity/challenge', { ...identityRequest, method: 'POST' })
     link.value = result.url
     if (!disposed) timer = setInterval(poll, 2500)
   } catch { error.value = 'Не удалось начать вход.' }
   finally { busy.value = false }
 }
 async function logout() {
-  try { await $fetch('/api/identity/logout', { method: 'POST' }); creator.value = null }
+  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); creator.value = null; if (telegram.active.value) telegram.status.value = 'error' }
   catch { error.value = 'Не удалось выйти.' }
 }
 onMounted(async () => {
   try {
-    enabled.value = (await $fetch<{ telegram_enabled: boolean }>('/api/identity/status')).telegram_enabled
+    enabled.value = (await $fetch<{ telegram_enabled: boolean }>('/api/identity/status', identityRequest)).telegram_enabled
     if (telegram.active.value && telegram.status.value !== 'authenticated') {
       error.value = 'Не удалось выполнить автоматический вход. Откройте приложение заново из Telegram.'
       return
     }
     await load()
-  } catch { error.value = 'Не удалось выполнить автоматический вход.' }
-  finally { busy.value = false }
+  } catch {
+    error.value = 'Не удалось выполнить автоматический вход.'
+    if (telegram.active.value) telegram.status.value = 'error'
+    else identityUnavailable.value = true
+  } finally { busy.value = false }
 })
 onBeforeUnmount(() => { disposed = true; stop() })
 useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -117,10 +147,14 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
           <p>Не удалось подтвердить вход в Telegram. Закройте Mini App и откройте её заново.</p>
           <BaseButton variant="secondary" @click="reloadMiniApp">Повторить загрузку</BaseButton>
         </template>
-        <template v-else-if="enabled">
+        <template v-else-if="identityUnavailable && !link">
+          <BaseButton variant="secondary" @click="reloadMiniApp">Повторить проверку входа</BaseButton>
+        </template>
+        <template v-else-if="enabled && !telegram.active.value">
           <p>Войдите через Telegram. Подтвердите запрос в боте и вернитесь в этот браузер.</p>
           <a v-if="link" :href="link" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--primary">Открыть бота</a>
           <p v-if="link" role="status">Ожидаем подтверждения…</p>
+          <BaseButton v-if="link" variant="secondary" @click="poll">Проверить вход</BaseButton>
           <BaseButton :variant="link ? 'secondary' : 'primary'" @click="begin">{{ link ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
         </template>
         <BaseNotice v-else kind="info">Telegram-вход пока не настроен. Конструктор доступен без регистрации.</BaseNotice>

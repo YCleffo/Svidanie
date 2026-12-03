@@ -15,6 +15,23 @@ const token = String(route.params.token ?? '')
 const data = ref<PublicInvitation | null>(null)
 const loading = ref(true)
 const error = ref('')
+const retryable = ref(false)
+const requestOptions = { retry: 0, timeout: 10000 } as const
+let disposed = false
+let inFlight = false
+let autoCheckedAt = ''
+function statusOf(error: unknown): number {
+  const value = error as { statusCode?: number, status?: number, response?: { status?: number } } | null
+  return value?.statusCode ?? value?.status ?? value?.response?.status ?? 0
+}
+function showLoadError(caught: unknown) {
+  const status = statusOf(caught)
+  retryable.value = ![400, 401, 403, 404, 410].includes(status)
+  error.value = status === 410 ? 'Срок действия приглашения истёк.'
+    : !retryable.value ? 'Открытка недоступна или ссылка отключена.'
+    : status === 429 ? 'Слишком много запросов. Попробуйте позже.'
+    : 'Не удалось загрузить открытку. Проверьте подключение к интернету и попробуйте снова.'
+}
 const submitted = ref(false)
 const access = ref<InvitationAccess | null>(null)
 const pin = ref('')
@@ -26,7 +43,7 @@ const now = ref(0)
 const remaining = computed(() => Math.max(0, Math.ceil((Date.parse(access.value?.opens_at ?? '') - now.value) / 1000) || 0))
 const countdown = computed(() => [Math.floor(remaining.value / 3600), Math.floor(remaining.value / 60) % 60, remaining.value % 60].map(value => String(value).padStart(2, '0')).join(':'))
 let clock: ReturnType<typeof setInterval> | undefined
-const { data: sharePreview } = await useFetch<{ kind: ShareKind }>('/internal/share-preview/' + encodeURIComponent(token), { key: 'share-preview:' + token, retry: 0 })
+const { data: sharePreview } = await useFetch<{ kind: ShareKind }>('/internal/share-preview/' + encodeURIComponent(token), { key: 'share-preview:' + token, retry: 0, timeout: 5000 })
 const shareMeta = computed(() => sharePreview.value && isShareKind(sharePreview.value.kind) ? invitationShare[sharePreview.value.kind] : null)
 const shareOrigin = siteOrigin(useRuntimeConfig().public.siteOrigin)
 useHead(() => {
@@ -59,42 +76,67 @@ useHead(() => {
 })
 const api = '/api/public/invitations/' + encodeURIComponent(token)
 async function load() {
-  loading.value = true; error.value = ''; data.value = null
+  if (inFlight || disposed) return
+  inFlight = true
+  loading.value = true; error.value = ''; retryable.value = false; data.value = null; access.value = null
   try {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) throw new Error('Invalid link')
-    access.value = await $fetch<InvitationAccess>(api + '/access')
-    if (access.value.state === 'ready') data.value = await $fetch<PublicInvitation>(api)
-  } catch (err) { error.value = (err as { statusCode?: number }).statusCode === 410 ? 'Срок действия приглашения истёк.' : 'Открытка недоступна или ссылка отключена.' }
-  finally { loading.value = false }
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      error.value = 'Некорректная ссылка на открытку.'
+      return
+    }
+    const result = await $fetch<InvitationAccess>(api + '/access', requestOptions)
+    if (disposed) return
+    access.value = result
+    if (result.state === 'ready') {
+      const invitation = await $fetch<PublicInvitation>(api, requestOptions)
+      if (!disposed) data.value = invitation
+    } else if (result.state !== 'scheduled' && result.state !== 'pin_required') {
+      error.value = 'Открытка недоступна или ссылка отключена.'
+    }
+  } catch (err) { if (!disposed) showLoadError(err) }
+  finally { inFlight = false; if (!disposed) loading.value = false }
 }
 onMounted(() => {
   now.value = Date.now()
   void load()
   clock = setInterval(() => {
     now.value = Date.now()
-    if (access.value?.state === 'scheduled' && access.value.opens_at && !remaining.value && !loading.value) void load()
+    if (access.value?.state === 'scheduled' && access.value.opens_at && !remaining.value && !loading.value && !error.value && autoCheckedAt !== access.value.opens_at) {
+      autoCheckedAt = access.value.opens_at
+      void load()
+    }
   }, 1000)
 })
-onBeforeUnmount(() => { if (clock) clearInterval(clock) })
+onBeforeUnmount(() => { disposed = true; pin.value = ''; if (clock) clearInterval(clock) })
 async function unlock() {
   if (unlocking.value || !validPin.value) return
   unlocking.value = true; unlockError.value = ''
   try {
-    await $fetch(api + '/unlock', { method: 'POST', body: { pin: pin.value } })
+    await $fetch(api + '/unlock', { ...requestOptions, method: 'POST', body: { pin: pin.value } })
     pin.value = ''; await load()
   } catch (err) {
-    const status = (err as { statusCode?: number }).statusCode
-    unlockError.value = status === 429 ? 'Слишком много попыток. Попробуйте позже.' : 'Не удалось открыть. Проверьте PIN-код.'
-    pin.value = ''
+    const status = statusOf(err)
+    if ([400, 401, 403, 422].includes(status)) {
+      unlockError.value = 'Не удалось открыть. Проверьте PIN-код.'
+      pin.value = ''
+    } else if (status === 429) {
+      unlockError.value = 'Слишком много попыток. Попробуйте позже.'
+      pin.value = ''
+    } else if ([404, 410, 423].includes(status)) {
+      pin.value = ''
+      await load()
+    } else {
+      unlockError.value = 'Не удалось проверить PIN-код. Проверьте подключение и повторите попытку.'
+    }
   } finally { unlocking.value = false }
 }
 const draft = computed<PreviewDraft | null>(() => data.value ? { category: data.value.category_id ?? '', templateId: '', version: 0, theme: data.value.content.theme, icon: data.value.icon, title: data.value.title, defaultMessage: data.value.default_message, animation: data.value.animation, background: data.value.content.background, recipient: data.value.content.recipient, message: data.value.content.message } : null)
 const attachments = computed<LocalMedia[]>(() => (data.value?.attachments ?? []).map(item => ({ id: item.id, url: api + '/media/' + item.id, kind: item.kind, name: 'Медиа' })))
 async function opened() {
-  await $fetch(api + '/open', { method: 'POST' })
+  await $fetch(api + '/open', { ...requestOptions, method: 'POST' })
 }
 async function reply(payload: RecipientReply) {
-  await $fetch(api + '/reply', { method: 'POST', body: payload })
+  await $fetch(api + '/reply', { ...requestOptions, method: 'POST', body: payload })
   submitted.value = true
 }
 </script>
@@ -103,7 +145,11 @@ async function reply(payload: RecipientReply) {
   <DecorativeBackground v-if="draft" :config="draft.background" page />
   <main class="site-shell auth-shell">
     <p v-if="loading" role="status">Загрузка открытки…</p>
-    <BaseNotice v-else-if="error" kind="error">{{ error }}</BaseNotice>
+    <section v-else-if="error" class="editor-panel recipient-access-panel">
+      <BaseNotice kind="error">{{ error }}</BaseNotice>
+      <BaseButton v-if="retryable" block @click="load">Повторить попытку</BaseButton>
+      <NuxtLink v-else to="/" class="back-link">На главную</NuxtLink>
+    </section>
     <section v-else-if="access?.state === 'scheduled'" class="editor-panel recipient-access-panel">
       <div class="recipient-access-icon" aria-hidden="true"><Clock :size="34" /></div>
       <h1>{{ access.hint || 'Ещё не время!' }}</h1><p role="timer" class="opening-countdown">{{ countdown }}</p>
@@ -115,7 +161,7 @@ async function reply(payload: RecipientReply) {
       <h1>{{ access.pin_question || 'Открытка защищена' }}</h1>
       <label class="field">PIN-код<input v-model="pin" type="password" class="ui-input recipient-pin" inputmode="numeric" autocomplete="off" required :maxlength="pinDigits" :pattern="'[0-9]{' + pinDigits + '}'"></label>
       <BaseNotice v-if="unlockError" kind="error">{{ unlockError }}</BaseNotice>
-      <BaseButton type="submit" :disabled="unlocking || !validPin">Открыть открытку</BaseButton>
+      <BaseButton type="submit" :loading="unlocking" :disabled="!validPin">Открыть открытку</BaseButton>
     </form>
     <template v-else-if="data && draft">
       <BaseNotice v-if="data.responded" kind="info">Ответ на эту открытку уже сохранён.</BaseNotice>

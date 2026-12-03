@@ -1,9 +1,9 @@
 from datetime import UTC, datetime
 from pathlib import Path as FilePath
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import TypeAdapter
 from sqlalchemy import func, select
@@ -139,12 +139,28 @@ async def public(db: AsyncSession, token: str, request: Request, lock: bool = Fa
     return row
 
 
+def creation_id(owner: UUID, request_id: UUID) -> UUID:
+    # Scope the client key to its authenticated owner. No schema migration needed.
+    return uuid5(owner, f"loventra:invitation:create:{request_id}")
+
+
 @router.post("/invitations", status_code=201, dependencies=[Depends(same_origin)])
-async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
+async def create(
+    payload: InvitationCreate,
+    owner: Owner,
+    request_id: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
+) -> InvitationView:
     async with sessions() as db, db.begin():
         creator = await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
         if creator is None:
             raise HTTPException(401, "Authentication required")
+        invitation_id = creation_id(owner.id, request_id) if request_id else uuid4()
+        if request_id:
+            existing = await db.get(Invitation, invitation_id)
+            if existing is not None:
+                if existing.creator_id != owner.id:
+                    raise HTTPException(409, "Creation key unavailable")
+                return await view(db, existing)
         if (
             await db.scalar(
                 select(func.count())
@@ -183,7 +199,7 @@ async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
         )
         validate_content(payload.content, snapshot)
         row = Invitation(
-            id=uuid4(),
+            id=invitation_id,
             creator_id=owner.id,
             template_id=template.id,
             template_version=version.version,
@@ -200,6 +216,17 @@ async def create(payload: InvitationCreate, owner: Owner) -> InvitationView:
         db.add(row)
         await configure_attachments(db, row, owner.id, payload)
         await validate_scenario_media(db, row, payload.content.scenario)
+        return await view(db, row)
+
+
+@router.get("/invitations/creation/{request_id}")
+async def creation_result(request_id: UUID, owner: Owner) -> InvitationView:
+    async with sessions() as db, db.begin():
+        # Serialize with create() so a committed response can be recovered.
+        await db.scalar(select(Creator.id).where(Creator.id == owner.id).with_for_update())
+        row = await db.get(Invitation, creation_id(owner.id, request_id))
+        if row is None or row.creator_id != owner.id:
+            raise HTTPException(404, "Creation not found")
         return await view(db, row)
 
 

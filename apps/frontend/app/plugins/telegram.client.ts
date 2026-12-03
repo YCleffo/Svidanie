@@ -80,7 +80,7 @@ export default defineNuxtPlugin(async (nuxtApp) => {
     webapp.BackButton?.offClick(goBack)
   })
   try {
-    await $fetch('/api/identity/miniapp', { method: 'POST', body: { init_data: webapp.initData } })
+    await $fetch('/api/identity/miniapp', { method: 'POST', retry: 0, timeout: 10000, body: { init_data: webapp.initData } })
     status.value = 'authenticated'
   } catch {
     status.value = 'error'

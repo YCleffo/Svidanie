@@ -20,13 +20,13 @@ function sync(value: boolean) {
 
 function closed() {
   open.value = false
-  previousFocus?.focus()
+  if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
   previousFocus = null
 }
 
 watch(open, sync, { flush: 'post' })
 onMounted(() => sync(open.value))
-onBeforeUnmount(() => { if (dialog.value?.open) dialog.value.close() })
+onBeforeUnmount(() => { previousFocus = null; if (dialog.value?.open) dialog.value.close() })
 </script>
 
 <template>

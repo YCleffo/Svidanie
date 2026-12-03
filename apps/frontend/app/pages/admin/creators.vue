@@ -10,14 +10,18 @@ const offset = ref(0)
 const search = ref('')
 const busy = ref(false)
 const error = ref('')
+const listError = ref('')
 const success = ref('')
 const dialog = ref(false)
 const target = ref<CreatorSummary | null>(null)
 async function load() {
   if (busy.value) return
-  busy.value = true; error.value = ''
+  busy.value = true; listError.value = ''
   try { data.value = await $fetch('/api/admin/creators', { query: { limit: 30, offset: offset.value, creator_id: search.value.trim() || undefined } }) }
-  catch { error.value = 'Не удалось загрузить пользователей. Проверьте UUID.' }
+  catch (caught) {
+    const status = (caught as { statusCode?: number })?.statusCode
+    listError.value = status === 422 ? 'Проверьте UUID пользователя.' : 'Не удалось загрузить пользователей. Повторите попытку.'
+  }
   finally { busy.value = false }
 }
 onMounted(load)
@@ -36,10 +40,10 @@ async function revoke() {
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section class="editor-panel editor-content">
       <form class="editor-content" @submit.prevent="offset = 0; load()"><label class="field">UUID пользователя<input v-model="search" class="ui-input" placeholder="Все пользователи"></label><BaseButton type="submit" :disabled="busy">Найти</BaseButton></form>
-      <p>Всего: {{ data.total }}</p><p v-if="busy" role="status">Загрузка…</p><p v-else-if="!data.items.length">Пользователей нет.</p>
-      <article v-for="row in data.items" :key="row.id" class="admin-record"><div><strong>{{ row.id }}</strong><small>Открытки: {{ row.invitations }} · Заказы: {{ row.orders }} · Сессии: {{ row.active_sessions }}</small></div><BaseButton variant="secondary" :disabled="busy || !row.active_sessions" @click="target = row; dialog = true">Завершить сессии</BaseButton></article>
-      <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="busy || offset === 0" @click="offset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || offset + 30 >= data.total" @click="offset += 30; load()">Далее</BaseButton></div>
+      <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice><p v-if="!listError">Всего: {{ data.total }}</p><p v-if="busy" role="status">Загрузка…</p><p v-else-if="!listError && !data.items.length">Пользователей нет.</p>
+      <article v-for="row in data.items" :key="row.id" class="admin-record"><div><strong>{{ row.id }}</strong><small>Открытки: {{ row.invitations }} · Заказы: {{ row.orders }} · Сессии: {{ row.active_sessions }}</small></div><BaseButton variant="secondary" :disabled="busy || !!listError || !row.active_sessions" @click="target = row; dialog = true">Завершить сессии</BaseButton></article>
+      <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="busy || !!listError || offset === 0" @click="offset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || !!listError || offset + 30 >= data.total" @click="offset += 30; load()">Далее</BaseButton></div>
     </section>
-    <BaseDialog v-model="dialog" title="Завершить сессии"><p>Пользователю потребуется войти заново. Открытки и платежи сохранятся.</p><BaseButton :disabled="busy" @click="revoke">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="dialog" title="Завершить сессии"><p>Пользователю потребуется войти заново. Открытки и платежи сохранятся.</p><BaseButton :loading="busy" @click="revoke">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </main>
 </template>

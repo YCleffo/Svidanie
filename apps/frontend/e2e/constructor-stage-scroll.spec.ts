@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 
 for (const width of [390, 1280]) {
-  test('wizard navigation resets sticky reserve and returns to the new stage at ' + width, async ({ page }) => {
+  test('wizard navigation returns to the new stage at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/constructor?category=meeting')

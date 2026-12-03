@@ -96,15 +96,72 @@ const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
 const telegramPaymentBlocked = computed(() => telegram.active.value && (telegram.status.value !== 'authenticated' || (paymentConfig.value?.mode !== 'mock' && (paymentConfig.value?.mode !== 'telegram_stars' || !webapp()?.openInvoice))))
 const orders = ref<PaymentOrder[]>([])
+const invoiceOpen = ref(false)
+const paymentSyncing = ref(false)
+const paymentNotice = ref('')
+const ordersVerified = ref(false)
+const checkoutUnconfirmed = ref(false)
+const paymentLocked = computed(() => busy.value || invoiceOpen.value || paymentSyncing.value || !ordersVerified.value || checkoutUnconfirmed.value)
+let invoiceGeneration = 0
+let invoiceTimer: ReturnType<typeof setTimeout> | undefined
+let paymentTimer: ReturnType<typeof setTimeout> | undefined
+let paymentDisposed = false
+const paymentPending = computed(() => orders.value.some(order => ['creating', 'pending', 'review'].includes(order.status)))
+const paymentRequest = { retry: 0, timeout: 15000 } as const
+function clearInvoiceTimer() {
+  if (invoiceTimer) clearTimeout(invoiceTimer)
+  invoiceTimer = undefined
+}
+function schedulePaymentSync(delay = 800) {
+  if (paymentDisposed || paymentTimer) return
+  paymentTimer = setTimeout(() => {
+    paymentTimer = undefined
+    if (document.hidden) return
+    if (busy.value || paymentSyncing.value) { schedulePaymentSync(1000); return }
+    void syncPaymentState()
+  }, delay)
+}
+async function syncPaymentState() {
+  if (paymentDisposed || paymentSyncing.value || busy.value) return
+  paymentSyncing.value = true
+  try {
+    await loadPayments()
+    if (paymentDisposed) return
+    await load()
+    if (checkoutUnconfirmed.value) {
+      checkoutUnconfirmed.value = false
+      checkoutDialog.value = false
+    }
+    if (!paymentPending.value && !invoiceOpen.value && paymentConfig.value) paymentNotice.value = ''
+  } catch {
+    if (!paymentDisposed) paymentNotice.value = 'Не удалось проверить актуальный статус оплаты. Повторите проверку позже.'
+  } finally { paymentSyncing.value = false }
+}
+function resumePayments() {
+  if (!document.hidden && (paymentPending.value || invoiceOpen.value || checkoutUnconfirmed.value || !ordersVerified.value)) schedulePaymentSync()
+}
 const checkoutDialog = ref(false)
 const checkoutRow = ref<Invitation | null>(null)
 const checkoutAddon = ref<AddonTariff | null>(null)
 function addonOrders(row: Invitation) { return orders.value.filter(o => o.invitation_id === row.id && o.product !== "publication" && ["creating", "pending", "review"].includes(o.status)) }
 function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.product === 'publication' && order.status !== 'canceled') }
 async function loadPayments() {
-  const base = await $fetch<PaymentConfig>('/api/payments/config')
-  paymentConfig.value = telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
-  orders.value = await $fetch('/api/payments/orders')
+  ordersVerified.value = false
+  try {
+    orders.value = await $fetch<PaymentOrder[]>('/api/payments/orders', paymentRequest)
+    ordersVerified.value = true
+  } catch (caught) {
+    paymentConfig.value = null
+    throw caught
+  }
+  // Existing orders remain visible even if the price/config endpoint is down.
+  try {
+    const base = await $fetch<PaymentConfig>('/api/payments/config', paymentRequest)
+    paymentConfig.value = telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config', paymentRequest)) : base
+  } catch {
+    paymentConfig.value = null
+    paymentNotice.value = 'Тарифы временно недоступны. Существующие заказы можно проверить.'
+  }
 }
 const media = ref<InvitationMedia[]>([])
 const editing = ref<Invitation | null>(null)
@@ -142,13 +199,25 @@ const origin = ref('')
 const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
 function expired(row: Invitation) { return !!row.expires_at && new Date(row.expires_at).getTime() <= now.value }
-onBeforeUnmount(() => { if (clock) clearInterval(clock) })
+onBeforeUnmount(() => {
+  paymentDisposed = true
+  invoiceGeneration++
+  clearInvoiceTimer()
+  if (paymentTimer) clearTimeout(paymentTimer)
+  if (clock) clearInterval(clock)
+  document.removeEventListener('visibilitychange', resumePayments)
+  window.removeEventListener('focus', resumePayments)
+  webapp()?.offEvent?.('activated', resumePayments)
+})
 const { branding } = useBranding()
-async function load() { rows.value = await $fetch<Invitation[]>('/api/invitations') }
+async function load() { rows.value = await $fetch<Invitation[]>('/api/invitations', paymentRequest) }
 onMounted(async () => {
   origin.value = window.location.origin
+  document.addEventListener('visibilitychange', resumePayments)
+  window.addEventListener('focus', resumePayments)
+  if (telegram.active.value && webapp()?.isVersionAtLeast?.('8.0')) webapp()?.onEvent?.('activated', resumePayments)
   clock = setInterval(() => { now.value = Date.now() }, 1000)
-  try { await load(); await loadPayments(); media.value = await $fetch<InvitationMedia[]>('/api/media') }
+  try { await load(); await loadPayments(); media.value = await $fetch<InvitationMedia[]>('/api/media', paymentRequest) }
   catch { error.value = 'Не удалось загрузить открытки.' }
 })
 function edit(row: Invitation) {
@@ -158,7 +227,7 @@ function edit(row: Invitation) {
   opensAt.value = localDateTime(row.opens_at); pin.value = ''; removePin.value = false
 }
 async function perform(fn: () => Promise<void>, message: string) {
-  if (busy.value) return
+  if (busy.value || paymentSyncing.value || invoiceOpen.value) return
   busy.value = true; error.value = ''; success.value = ''
   try { const published = new Set(rows.value.filter(row => row.status === 'published').map(row => row.id)); await fn(); await load(); await loadPayments(); success.value = message; if (rows.value.some(row => row.status === 'published' && !published.has(row.id))) burst.value++ }
   catch { error.value = 'Не удалось выполнить действие. Обновите список и проверьте данные.' }
@@ -179,40 +248,77 @@ async function save() {
   }, row.status === 'published' ? 'Правка сохранена.' : 'Черновик сохранён.')
 }
 function publish(row: Invitation) {
-  if (telegramPaymentBlocked.value) return
+  if (telegramPaymentBlocked.value || paymentLocked.value) return
   checkoutAddon.value = null; checkoutRow.value = row; checkoutDialog.value = true
 }
 function buyAddon(row: Invitation, addon: AddonTariff) {
-  if (telegramPaymentBlocked.value) return
+  if (telegramPaymentBlocked.value || paymentLocked.value) return
   checkoutRow.value = row; checkoutAddon.value = addon; checkoutDialog.value = true
 }
 async function startPayment() {
   const row = checkoutRow.value, config = paymentConfig.value
   const addon = checkoutAddon.value
-  if (telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
-  await perform(async () => {
-    await $fetch('/api/payments/checkout', { method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication" } })
-    checkoutDialog.value = false
-  }, 'Заказ создан.')
+  if (paymentLocked.value || telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
+  busy.value = true; error.value = ''; success.value = ''
+  checkoutDialog.value = false
+  try {
+    await $fetch('/api/payments/checkout', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication" } })
+    await loadPayments()
+    await load()
+    success.value = 'Заказ создан.'
+  } catch {
+    checkoutUnconfirmed.value = true
+    paymentNotice.value = 'Не удалось подтвердить создание заказа. Сначала обновите заказы; не оплачивайте повторно.'
+    schedulePaymentSync()
+  } finally { busy.value = false }
 }
 function openStarsInvoice(order: PaymentOrder) {
   const sdk = webapp()
-  if (!telegram.active.value || !sdk?.openInvoice || !order.confirmation_url || busy.value) {
+  if (paymentLocked.value) return
+  if (!telegram.active.value || !sdk?.openInvoice || !order.confirmation_url) {
     error.value = 'Откройте Loventra в актуальной версии Telegram.'
     return
   }
+  if (!['creating', 'pending'].includes(order.status)) return
+  const generation = ++invoiceGeneration
+  invoiceOpen.value = true
+  error.value = ''; success.value = ''; paymentNotice.value = ''
+  // A native callback may never arrive after suspension. Unlock only after a bounded wait;
+  // the existing order remains the sole source of truth.
+  invoiceTimer = setTimeout(() => {
+    if (paymentDisposed || generation !== invoiceGeneration) return
+    invoiceOpen.value = false
+    invoiceGeneration++
+    paymentNotice.value = 'Telegram не вернул статус счёта. Проверьте текущий заказ перед повторной оплатой.'
+    schedulePaymentSync()
+  }, 90000)
   try {
     sdk.openInvoice(order.confirmation_url, status => {
-      if (status === 'paid' || status === 'pending') void refreshPayment(order)
-      else if (status === 'failed') error.value = 'Telegram не подтвердил оплату. Проверьте статус заказа.'
+      if (paymentDisposed || generation !== invoiceGeneration) return
+      invoiceGeneration++
+      clearInvoiceTimer()
+      invoiceOpen.value = false
+      paymentNotice.value = status === 'cancelled' ? 'Окно оплаты закрыто. Заказ сохранён; можно проверить его статус.'
+        : status === 'failed' ? 'Telegram не подтвердил оплату. Проверьте статус заказа.'
+        : 'Ожидаем подтверждение оплаты от сервера.'
+      // Do not open or create any new order from a client callback.
+      if (paymentSyncing.value || busy.value) schedulePaymentSync()
+      else void refreshPayment(order)
     })
-  } catch { error.value = 'Не удалось открыть счёт Telegram.' }
+  } catch {
+    invoiceGeneration++
+    clearInvoiceTimer()
+    invoiceOpen.value = false
+    error.value = 'Не удалось открыть счёт Telegram. Проверьте статус существующего заказа.'
+    schedulePaymentSync()
+  }
 }
 async function refreshPayment(order: PaymentOrder) {
-  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/refresh', { method: 'POST' }) }, 'Статус оплаты проверен.')
+  if (!['creating', 'pending', 'review'].includes(order.status)) return
+  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/refresh', { ...paymentRequest, method: 'POST' }) }, 'Статус оплаты проверен.')
 }
 async function simulatePayment(order: PaymentOrder, outcome: 'succeeded' | 'canceled') {
-  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? (order.product === 'publication' ? 'Открытка опубликована.' : 'Дополнительная услуга оплачена.') : 'Тестовый платёж отменён.')
+  await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { ...paymentRequest, method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? (order.product === 'publication' ? 'Открытка опубликована.' : 'Дополнительная услуга оплачена.') : 'Тестовый платёж отменён.')
 }
 function ask(row: Invitation, operation: 'revoke' | 'delete') { confirm.value = { row, operation }; dialog.value = true }
 async function execute() {
@@ -257,7 +363,10 @@ async function copy(row: Invitation) {
     <CelebrationBurst :trigger="burst" fountain />
     <h2>Мои открытки</h2>
     <MotionToggle />
-    <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
+    <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
+    <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
+    <BaseButton v-if="paymentPending || paymentNotice || !ordersVerified || checkoutUnconfirmed" variant="secondary" :loading="paymentSyncing" :disabled="busy || invoiceOpen" block @click="syncPaymentState">Обновить заказы</BaseButton><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <p v-if="!rows.length">Открыток пока нет.</p>
     <article v-for="row in rows" :key="row.id" class="editor-content invitation-record">
       <strong>{{ row.content.recipient || row.snapshot.template.title }}</strong><small>{{ row.status === 'published' && expired(row) ? 'Срок действия истёк' : statusLabels[row.status] }} · {{ row.snapshot.category_label }} · v{{ row.template_version }}</small>
@@ -276,19 +385,19 @@ async function copy(row: Invitation) {
       </template>
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
-          <BaseButton variant="secondary" :disabled="busy" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || busy || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
+          <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
         </template>
         <template v-else>
           <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
             <p>{{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
-            <BaseButton v-if="order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="busy" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
-            <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+            <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+            <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
             <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
               <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
-              <BaseButton :disabled="busy" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
-              <BaseButton variant="secondary" :disabled="busy" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
+              <BaseButton :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
+              <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
             </template>
           </template>
         </template>
@@ -298,16 +407,16 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="flex flex-wrap gap-2">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="busy || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
-          <BaseButton v-if="order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="busy" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
-          <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+          <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
+          <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
           <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
             <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
-            <BaseButton :disabled="busy" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
-            <BaseButton variant="secondary" :disabled="busy" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
+            <BaseButton :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
+            <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'canceled')">Отменить тестовую оплату</BaseButton>
           </template>
         </template>
       </template>
@@ -322,18 +431,18 @@ async function copy(row: Invitation) {
         <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />
         <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
-        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="editorMedia" :disabled="busy" />
-        <MediaLayoutEditor v-model="mediaLayout" :items="layoutItems" :disabled="busy" />
-        <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy" />
-        <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy" />
-        <BaseButton v-else-if="availableGiftKind && !editing.response" variant="secondary" :disabled="busy" @click="addGift">Добавить сюрприз</BaseButton>
-        <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy" />
-        <BaseButton type="submit" :disabled="busy">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
+        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="editorMedia" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <MediaLayoutEditor v-model="mediaLayout" :items="layoutItems" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <BaseButton v-else-if="availableGiftKind && !editing.response" variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="addGift">Добавить сюрприз</BaseButton>
+        <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <BaseButton type="submit" :disabled="busy || invoiceOpen || paymentSyncing">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
       </form>
     </article>
     <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ paymentAmount(order.amount_minor, order.mode) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
-    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ paymentAmount((checkoutAddon ?? paymentConfig.tariff).amount_minor, paymentConfig.mode) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :disabled="busy" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
-    <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :disabled="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ paymentAmount((checkoutAddon ?? paymentConfig.tariff).amount_minor, paymentConfig.mode) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :loading="busy" :disabled="paymentLocked" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :loading="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>
 <style scoped>

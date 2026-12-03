@@ -21,7 +21,7 @@ for (const width of [390, 1280]) {
     await preview.getByRole('button', { name: 'Продолжить' }).click()
     await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
     const sticky = page.locator('#recipient-preview')
-    const growing = width < 760 ? preview.locator('.recipient-stage') : sticky
+    const growing = preview.locator('.recipient-stage')
     const finish = preview.locator('.recipient-form > button[type=submit]')
     for (const [name, panelName] of [
       ['Выбрать: Дата', 'Выбор: Дата'],
@@ -33,7 +33,7 @@ for (const width of [390, 1280]) {
       await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
       const before = await geometry(sticky)
       const beforeContent = await geometry(growing)
-      const oldFinish = (await finish.boundingBox())!.y
+      const oldFinish = (await finish.boundingBox())!.y - beforeContent.top
       await trigger.click()
       const panel = preview.getByRole('group', { name: panelName, exact: true })
       await expect(panel).toBeVisible()
@@ -46,7 +46,12 @@ for (const width of [390, 1280]) {
       const panelBox = (await panel.boundingBox())!
       expect(panelBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height)
       expect(panelBox.width).toBeCloseTo(inputBox.width, 0)
-      expect((await finish.boundingBox())!.y).toBeGreaterThan(oldFinish + 100)
+      expect((await finish.boundingBox())!.y - (await geometry(growing)).top).toBeGreaterThan(oldFinish + 100)
+      if (width >= 760) {
+        const scroll = sticky.locator('.live-preview-body')
+        expect(await scroll.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
+        expect((await sticky.boundingBox())!.y + (await sticky.boundingBox())!.height).toBeLessThanOrEqual(901)
+      }
       expect(await panel.evaluate(el => getComputedStyle(el).position)).not.toBe('absolute')
       expect(await panel.evaluate(el => getComputedStyle(el).overflowY)).toBe('visible')
       await page.keyboard.press('Escape')

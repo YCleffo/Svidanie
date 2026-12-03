@@ -15,6 +15,6 @@ const opened = useState('cookie-settings-open', () => false)
   </footer>
 </template>
 <style scoped>
-.legal-footer{display:grid;justify-items:center;text-align:center;gap:16px;padding-block:42px 100px;color:var(--occasion-ink,#786570);font-size:.8rem;transition:color .3s ease}.footer-brand{display:grid;place-items:center;width:44px;height:44px;color:var(--occasion-accent,#840645)}.footer-brand img{width:44px;height:44px;object-fit:contain}.legal-footer a:hover,.legal-footer button:hover{color:var(--occasion-hover,#a8295e);text-decoration:underline}
+.legal-footer{display:grid;justify-items:center;text-align:center;gap:16px;padding-block:42px 100px;color:var(--occasion-ink,#786570);font-size:.8rem;transition:color .3s ease}.footer-brand{display:grid;place-items:center;width:44px;height:44px;color:var(--occasion-accent,#840645)}.footer-brand img{width:44px;height:44px;object-fit:contain}.legal-footer nav{width:100%;min-width:0;row-gap:0}.legal-footer nav :is(a,button){display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;white-space:normal}.legal-footer a:hover,.legal-footer button:hover{color:var(--occasion-hover,#a8295e);text-decoration:underline}
 @media(prefers-reduced-motion:reduce){.legal-footer{transition:none}}
 </style>

@@ -120,8 +120,11 @@ const finalLocation = computed(() => {
 function fixed(field: ChoiceKey) { return plan.value?.owners[field] === 'author' }
 const busy = ref(false)
 const error = ref('')
+const refreshRequired = ref(false)
+const retryEvent = ref<FlowEvent | null>(null)
+function reloadInvitation() { window.location.reload() }
 async function go(event: FlowEvent) {
-  if (busy.value) return
+  if (busy.value || refreshRequired.value) return
   const logicalStep = step.value === 'media' ? 'message' : step.value
   const next: ExperienceStep = step.value === 'message' && event === 'continue' && mediaLayout.value.separate.length ? 'media' : props.live && props.answered && props.settings.mode === 'invitation' && logicalStep === 'message' && event === 'continue' ? 'finished' : transition(logicalStep, event, props.settings)
   if (next === step.value) return
@@ -132,7 +135,7 @@ async function go(event: FlowEvent) {
     step.value = next
     return
   }
-  busy.value = true; error.value = ''
+  busy.value = true; error.value = ''; retryEvent.value = null
   try {
     if (event === 'open') await props.openRequest?.()
     if (!props.answered && (next === 'accepted' || next === 'declined' || next === 'finished')) {
@@ -146,10 +149,22 @@ async function go(event: FlowEvent) {
       await props.replyRequest?.(reply)
     }
     step.value = next
-  } catch { error.value = 'Не удалось сохранить действие. Повторите попытку.' }
+  } catch (caught) {
+    const err = caught as { statusCode?: number, status?: number, response?: { status?: number } } | null
+    const status = err?.statusCode ?? err?.status ?? err?.response?.status ?? 0
+    refreshRequired.value = [401, 403, 404, 409, 410, 423].includes(status)
+    if (status === 409) error.value = 'Ответ уже сохранён. Обновите открытку, чтобы увидеть актуальное состояние.'
+    else if (status === 410) error.value = 'Срок действия приглашения истёк.'
+    else if (refreshRequired.value) error.value = 'Доступ к открытке изменился. Обновите страницу.'
+    else if (status === 422) error.value = 'Проверьте выбранные данные и повторите попытку.'
+    else if (status === 429) error.value = 'Слишком много запросов. Попробуйте позже.'
+    else error.value = 'Не удалось сохранить действие. Проверьте подключение и повторите попытку.'
+    if (!refreshRequired.value) retryEvent.value = event
+  }
   finally { busy.value = false }
 }
 function reset() {
+  error.value = ''; refreshRequired.value = false; retryEvent.value = null
   focusNext = false
   previewRun.value++
   step.value = 'opening'
@@ -175,11 +190,11 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
     <MotionToggle v-if="!embedded" />
     <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
     <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressSteps.length }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressSteps.length" :key="index" :data-complete="index <= progress" /></div></div>
-    <div ref="stageElement" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
+    <div ref="stageElement" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton><BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
         <template v-if="opening?.mode === 'scratch'">
           <h2>{{ title('Сотри фон') }}</h2>
-          <ScratchReveal :key="previewRun" :color="opening.scratch_color" :hint="opening.hint" :disabled="busy" @reveal="go('open')" />
+          <ScratchReveal :key="previewRun" :color="opening.scratch_color" :hint="opening.hint" :disabled="busy || refreshRequired" @reveal="go('open')" />
         </template>
         <template v-else-if="!live && opening?.mode === 'scheduled'">
           <h2>{{ title(opening.hint || 'Ещё не время!') }}</h2>
@@ -196,22 +211,22 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <template v-else-if="opening?.mode === 'envelope'">
           <div class="opening-envelope" :data-opening="envelopeMoving" aria-hidden="true"><div class="opening-envelope-paper"><Heart :size="30" /></div><svg class="opening-envelope-front" viewBox="0 0 140 78" aria-hidden="true"><path class="opening-envelope-face" d="M0 0 70 34 140 0V64A14 14 0 0 1 126 78H14A14 14 0 0 1 0 64Z"/><path class="opening-envelope-seam" d="M.7 1.1 70 34.8 139.3 1.1V64A13.3 13.3 0 0 1 126 77.3H14A13.3 13.3 0 0 1 .7 64Z"/></svg></div>
           <h2>{{ title('Для тебя кое-что есть') }}</h2><p>{{ opening.hint || 'Небольшое личное послание.' }}</p>
-          <BaseButton :disabled="busy || envelopeMoving" @click="openEnvelope">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
+          <BaseButton :disabled="busy || refreshRequired || envelopeMoving" @click="openEnvelope">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
         </template>
         <template v-else>
           <OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><MailOpen :size="54" :stroke-width="1.4" /></div>
           <h2>{{ title('Для тебя кое-что есть') }}</h2><p>Небольшое личное послание.</p>
-          <BaseButton :disabled="busy" @click="go('open')">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
+          <BaseButton :disabled="busy || refreshRequired" @click="go('open')">{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
         </template>
       </template>
       <template v-else-if="step === 'message'">
         <MessageMedia :draft="messageDraft" :items="generalMedia" :layout="customization?.media_layout" :live="live" :active="active" />
-        <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
+        <BaseButton :disabled="busy || refreshRequired" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'media'">
         <h2>Для тебя</h2>
         <LocalMediaPreview v-for="item in mediaLayout.separate" :key="item.url" :media="item" :active="active" data-media-placement="step" />
-        <BaseButton :disabled="busy" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
+        <BaseButton :disabled="busy || refreshRequired" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'gift' && gift && giftProfile">
         <div class="recipient-symbol"><Gift :size="48" aria-hidden="true" /></div>
@@ -234,13 +249,13 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
           <label class="field">Свой вариант подарка<input v-model="customGiftChoice" class="ui-input" maxlength="120" @input="giftChoice = ''"></label>
           <label class="field">Ответ автору<textarea v-model="giftNote" class="ui-input" maxlength="240" rows="2" placeholder="Можно написать пожелание или сказать спасибо" /></label>
         </template>
-        <BaseButton type="submit" :disabled="busy">{{ customization?.buttons.finish || (!answered && (giftChoice || customGiftChoice.trim() || giftNote.trim()) ? 'Отправить ответ' : 'Завершить') }}</BaseButton>
+        <BaseButton type="submit" :disabled="busy || refreshRequired">{{ customization?.buttons.finish || (!answered && (giftChoice || customGiftChoice.trim() || giftNote.trim()) ? 'Отправить ответ' : 'Завершить') }}</BaseButton>
       </form>
       <template v-else-if="step === 'decision' && !answered">
         <div class="recipient-symbol"><Heart :size="48" :stroke-width="1.5" /></div>
         <h2>{{ title('Пойдём на свидание?') }}</h2><p>Выбирай то, что действительно хочется.</p>
-        <BaseButton :disabled="busy" @click="go('accept')">{{ button('accept') }}</BaseButton>
-        <BaseButton :disabled="busy" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
+        <BaseButton :disabled="busy || refreshRequired" @click="go('accept')">{{ button('accept') }}</BaseButton>
+        <BaseButton :disabled="busy || refreshRequired" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
       </template>
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="go('finish')">
         <h2>{{ title('Как тебе будет удобно?') }}</h2>
@@ -260,7 +275,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
               <input v-else v-model="answers[field.id]" class="ui-input" type="text" :placeholder="field.placeholder" maxlength="120">
             </label>
           </template>
-        <BaseButton type="submit" :disabled="busy">{{ button('finish') }}</BaseButton>
+        <BaseButton type="submit" :disabled="busy || refreshRequired">{{ button('finish') }}</BaseButton>
       </form>
       <template v-else-if="step === 'accepted'">
         <div class="recipient-symbol"><Heart :size="48" /></div>

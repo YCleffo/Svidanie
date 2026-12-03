@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import CookieNotice from '~/components/layout/CookieNotice.vue'
 import LegalFooter from '~/components/layout/LegalFooter.vue'
+import BuildRecoveryNotice from '~/components/layout/BuildRecoveryNotice.vue'
 import { neutralBranding, type PublicBranding } from '#shared/types/branding'
 import { publicPage, siteOrigin, indexEnabled } from '#shared/utils/site-seo'
 import { brandForeground, brandInk } from '#shared/utils/brand-color'
@@ -55,5 +56,6 @@ useHead(() => ({
     <NuxtLayout><NuxtPage /></NuxtLayout>
     <LegalFooter v-if="!route.path.startsWith('/admin') && !route.meta.themedFooter" />
     <CookieNotice />
+    <BuildRecoveryNotice />
   </div>
 </template>

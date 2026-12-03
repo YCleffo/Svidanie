@@ -3,10 +3,10 @@ from pathlib import Path
 from subprocess import SubprocessError
 from tempfile import TemporaryDirectory
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID, uuid4, uuid5
 
 from anyio import CapacityLimiter, fail_after, to_thread
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
@@ -61,8 +61,22 @@ def process(raw: bytes, kind: Kind) -> bytes:
 
 
 @router.post("/media/{kind}", status_code=201, dependencies=[Depends(same_origin)])
-async def upload(kind: Kind, request: Request, owner: Owner) -> AssetView:
+async def upload(
+    kind: Kind,
+    request: Request,
+    owner: Owner,
+    request_id: Annotated[UUID | None, Header(alias="Idempotency-Key")] = None,
+) -> AssetView:
+    asset_id = uuid5(owner.id, f"loventra:media:{request_id}") if request_id else uuid4()
     async with sessions() as db:
+        if request_id:
+            existing = await db.get(MediaAsset, asset_id)
+            if existing is not None:
+                if existing.creator_id != owner.id or existing.kind != kind:
+                    raise HTTPException(409, "Upload key unavailable")
+                if not path(existing.id).is_file():
+                    raise HTTPException(409, "Uploaded file unavailable")
+                return view(existing)
         branding = await db.get(Branding, 1)
         if branding is None or not branding.media_enabled:
             raise HTTPException(403, "Media disabled")
@@ -102,7 +116,6 @@ async def upload(kind: Kind, request: Request, owner: Owner) -> AssetView:
         ) as exc:
             # Decoder errors are intentionally not exposed to clients.
             raise HTTPException(422, "Invalid or unsupported media") from exc
-        asset_id = uuid4()
         destination = path(asset_id)
         now = datetime.now(UTC)
         async with sessions() as db, db.begin():
@@ -111,6 +124,14 @@ async def upload(kind: Kind, request: Request, owner: Owner) -> AssetView:
             )
             if creator is None:
                 raise HTTPException(401, "Authentication required")
+            if request_id:
+                existing = await db.get(MediaAsset, asset_id)
+                if existing is not None:
+                    if existing.creator_id != owner.id or existing.kind != kind:
+                        raise HTTPException(409, "Upload key unavailable")
+                    if not destination.is_file():
+                        raise HTTPException(409, "Uploaded file unavailable")
+                    return view(existing)
             total = (
                 await db.scalar(
                     select(func.coalesce(func.sum(MediaAsset.size), 0)).where(

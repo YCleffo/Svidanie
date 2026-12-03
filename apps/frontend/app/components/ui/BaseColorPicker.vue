@@ -106,10 +106,10 @@ function arrows(event: KeyboardEvent) {
 .color-swatch{aspect-ratio:1;max-width:44px;min-width:0;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--swatch) 72%,#403040);border-radius:50%;background:var(--swatch);color:#26333b;cursor:pointer}
 .color-swatch[aria-pressed=true]{outline:2px solid var(--brand-primary);outline-offset:2px}
 .color-swatch svg{filter:drop-shadow(0 0 2px white)}
-.color-custom{display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:48px;border:1px solid var(--line);border-radius:14px;background:var(--surface);text-align:left;cursor:pointer;font-size:.88rem}
+.color-custom{display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:var(--ui-control-height);border:1px solid var(--line);border-radius:var(--ui-control-radius);background:var(--surface);text-align:left;cursor:pointer;font-size:.88rem}
 .color-current{width:27px;height:27px;flex:none;border:1px solid #0002;border-radius:50%}
 .color-value{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:.78rem}
-.color-custom svg{color:var(--brand-primary);transition:rotate .2s ease;flex:none}.color-custom .color-open{rotate:180deg}
+.color-custom svg{color:var(--brand-primary);transition:rotate var(--ui-motion-fast) ease;flex:none}.color-custom .color-open{rotate:180deg}
 .color-panel{display:grid;gap:12px;padding:12px;border:1px solid var(--line);border-radius:16px;background:white}
 .color-square{height:142px;border-radius:12px;position:relative;background-image:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent);touch-action:none;cursor:crosshair;overflow:hidden}
 .color-cursor{position:absolute;width:16px;height:16px;border:2px solid white;border-radius:50%;translate:-50% -50%;box-shadow:0 0 0 1px #0008;pointer-events:none}

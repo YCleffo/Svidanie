@@ -220,3 +220,16 @@ test('automatic reverse fills empty field, updates previous address and preserve
   await preview.getByRole('button', { name: 'Готово', exact: true }).click()
   await expect(preview.getByRole('link', { name: 'Google Maps' })).toHaveAttribute('href', /query=10%2C20$/)
 })
+
+test('missing map chunk shows recovery and preserves free-text place', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  const preview = await preferences(page)
+  await page.route('**/_nuxt/*.js', route => route.abort())
+  await preview.getByLabel('Место', { exact: true }).fill('Наше место')
+  await preview.getByRole('button', { name: 'Открыть карту' }).click()
+  const panel = preview.getByRole('group', { name: 'Выбор карты' })
+  await expect(panel.getByText('Не удалось загрузить карту.', { exact: false })).toBeVisible()
+  await expect(panel.getByRole('button', { name: 'Повторить загрузку карты' })).toBeVisible()
+  await panel.getByRole('button', { name: 'Отменить выбор места' }).click()
+  await expect(preview.getByLabel('Место', { exact: true })).toHaveValue('Наше место')
+})

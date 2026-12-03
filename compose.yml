@@ -20,7 +20,7 @@ services:
       context: .
       dockerfile: apps/backend/Dockerfile
       target: runtime
-    image: svidanie-python:local
+    image: ${SVIDANIE_PYTHON_IMAGE:-svidanie-python:local}
     volumes:
       - media_data:/var/lib/platform-media
     environment:
@@ -61,7 +61,7 @@ services:
       context: .
       dockerfile: apps/backend/Dockerfile
       target: runtime
-    image: svidanie-python:local
+    image: ${SVIDANIE_PYTHON_IMAGE:-svidanie-python:local}
     command: ["python", "-m", "bot.main"]
     environment:
       POSTGRES_HOST: postgres

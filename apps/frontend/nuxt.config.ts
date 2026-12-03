@@ -6,6 +6,9 @@ export default defineNuxtConfig({
   css: ['@fontsource-variable/fredoka', '@fontsource-variable/nunito', '~/assets/css/main.css'],
   vite: { plugins: [tailwindcss()] },
   devtools: { enabled: false },
+  // Keep existing tabs in control of when to reload (PINs, local files and forms).
+  experimental: { emitRouteChunkError: 'manual' },
+  routeRules: { '/_nuxt/builds/latest.json': { headers: { 'cache-control': 'no-store' } } },
   typescript: {
     strict: true,
     nodeTsConfig: {

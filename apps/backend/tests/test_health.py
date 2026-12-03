@@ -87,6 +87,7 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/admin/media/{asset_id}",
         "/api/catalog",
         "/api/invitations",
+        "/api/invitations/creation/{request_id}",
         "/api/payments/config",
         "/api/payments/stars/config",
         "/api/admin/payments/stars/tariffs",

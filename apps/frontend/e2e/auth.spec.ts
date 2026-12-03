@@ -10,7 +10,7 @@ test('anonymous admin access is denied', async ({ page, request }) => {
 test('administrator session and logout', async ({ page, request, baseURL }) => {
   const login = process.env.E2E_ADMIN_LOGIN
   const password = process.env.E2E_ADMIN_PASSWORD
-  test.skip(!login || !password, 'Requires isolated test account')
+  test.skip(!['svidanie-ci', 'svidanie-identity-test', 'svidanie-catalog-test', 'svidanie-ambient-visual'].includes(process.env.IDENTITY_TEST_PROJECT ?? '') || !login || !password, 'Requires isolated test account and project')
   if (!login || !password || !baseURL) throw new Error('Missing isolated test settings')
 
   const denied = await request.post('/api/auth/login', {

@@ -12,6 +12,18 @@ const root = useTemplateRef<HTMLElement>('root')
 const input = useTemplateRef<HTMLInputElement>('input')
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 const expanded = ref(false)
+const mapComponent = shallowRef<typeof import('./LocationMap.client.vue').default>()
+const mapLoadState = ref<'idle' | 'loading' | 'error'>('idle')
+async function loadMap() {
+  if (mapComponent.value || mapLoadState.value === 'loading') return
+  mapLoadState.value = 'loading'
+  try {
+    mapComponent.value = (await import('./LocationMap.client.vue')).default
+    mapLoadState.value = 'idle'
+  } catch {
+    mapLoadState.value = 'error'
+  }
+}
 const text = computed({ get: () => props.modelValue ?? '', set: value => emit('update:modelValue', value) })
 watchEffect(() => {
   input.value?.setCustomValidity(props.required && !props.location && !text.value.trim() ? 'Укажите место встречи или выберите точку на карте.' : '')
@@ -113,6 +125,7 @@ function open() {
   draft.value = props.location ? { ...props.location } : null
   draftLabel.value = null
   expanded.value = true
+  void loadMap()
 }
 function confirm() {
   if (!draft.value) return
@@ -179,7 +192,12 @@ onBeforeUnmount(() => { cancelSearch(); cancelReverse(); document.removeEventLis
       <p v-else-if="searchState === 'error'" class="location-note" role="status">Поиск недоступен — можно сохранить своё название.</p>
       <button v-for="result in results" :key="result.latitude + ',' + result.longitude + result.address" type="button" class="location-result" @click="chooseAddress(result)">{{ result.address }}</button>
       <p class="location-note">При выборе точки её координаты передаются сервису определения адреса.</p>
-      <ClientOnly><LazyUiLocationMap :location="draft" :api-key="apiKey" @select="selectPoint" /></ClientOnly>
+      <component :is="mapComponent" v-if="mapComponent" :location="draft" :api-key="apiKey" @select="selectPoint" />
+      <p v-else-if="mapLoadState === 'loading'" class="location-map-state" role="status">Загружаем карту…</p>
+      <div v-else-if="mapLoadState === 'error'" class="location-map-state" role="status">
+        <p>Не удалось загрузить карту. Можно указать место текстом. Если повтор не поможет, обновите страницу.</p>
+        <button type="button" class="location-search" @click="loadMap">Повторить загрузку карты</button>
+      </div>
       <p v-if="draft?.address" class="location-address">{{ draft.address }}</p>
       <p v-if="reverseState === 'loading'" class="location-note" role="status">Определяем адрес…</p>
       <button v-if="draft && !draft.address && reverseState !== 'loading'" type="button" class="location-search" @click="reverse">Повторить поиск адреса</button>
@@ -193,20 +211,22 @@ onBeforeUnmount(() => { cancelSearch(); cancelReverse(); document.removeEventLis
 <style scoped>
 .location-field{display:grid;gap:7px;min-width:0;width:100%;text-align:left;color:var(--ink)}
 .location-input-wrap{position:relative;display:flex;align-items:center;min-width:0}
-.location-input{padding-inline-end:82px;min-width:0}
-.location-icon{position:absolute;display:grid;place-items:center;width:36px;height:36px;border-radius:10px;color:var(--brand-primary);transition:background-color .26s ease}
+.location-input{padding-inline-end:calc(2 * var(--ui-target-size) + 10px);min-width:0}
+.location-icon{position:absolute;display:grid;place-items:center;width:var(--ui-target-size);height:var(--ui-target-size);border-radius:var(--ui-control-radius);color:var(--brand-primary);transition:background-color var(--ui-motion-fast) ease}
 .location-icon:hover,.location-trigger[aria-expanded=true]{background:var(--occasion-soft,#f0e9ed)}
-.location-trigger{right:7px}.location-clear{right:45px;color:var(--muted)}
+.location-trigger{inset-inline-end:3px}.location-clear{inset-inline-end:calc(var(--ui-target-size) + 4px);color:var(--muted)}
 .location-panel{display:grid;gap:9px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface,#fff);box-shadow:0 8px 24px #30252a0b;min-width:0}
+.location-map-state{display:grid;align-content:center;justify-items:start;gap:6px;min-height:140px;padding:12px;border:1px solid var(--line);border-radius:14px;color:var(--muted);font-size:.8rem}
+.location-map-state p{margin:0}
 .location-panel-header{display:flex;align-items:center;justify-content:space-between;font-size:.9rem}
-.location-close{display:grid;place-items:center;width:32px;height:32px;border-radius:10px;color:var(--brand-primary)}
+.location-close{display:grid;place-items:center;width:var(--ui-target-size);height:var(--ui-target-size);border-radius:10px;color:var(--brand-primary)}
 .location-note,.location-address{margin:0;font-size:.76rem;line-height:1.45;color:var(--muted);overflow-wrap:anywhere}
 .location-suggestions{display:flex;flex-wrap:wrap;gap:6px}
 .location-suggestions button{border:1px solid var(--line);border-radius:10px;padding:6px 10px;min-height:34px;max-width:100%;overflow-wrap:anywhere;font-size:.8rem;transition:border-color .26s ease,background-color .26s ease,color .26s ease}
 .location-suggestions button:hover,.location-suggestions button[aria-pressed=true]{border-color:var(--brand-primary);background:var(--occasion-soft,#f0e9ed);color:var(--brand-primary)}
 .location-search,.location-remove{font-size:.78rem;color:var(--brand-primary);text-decoration:underline;text-underline-offset:3px;justify-self:start;padding:5px 0}
 .location-result{padding:9px;border-radius:10px;background:var(--occasion-soft,#f0e9ed);color:var(--brand-primary);font-size:.84rem;text-align:left;overflow-wrap:anywhere}
-.location-confirm{display:flex;align-items:center;justify-content:center;gap:7px;min-height:44px;border-radius:12px;padding:10px;background:var(--brand-primary);color:#fff;font-weight:700;font-size:.85rem;transition:opacity .2s ease}
+.location-confirm{display:flex;align-items:center;justify-content:center;gap:7px;min-height:var(--ui-target-size);border-radius:var(--ui-control-radius);padding:10px;background:var(--brand-primary);color:#fff;font-weight:700;font-size:.85rem;transition:opacity .2s ease}
 .location-confirm:disabled{opacity:.45;cursor:default}
 .location-picked,.location-picked span{display:flex;align-items:center;gap:5px;font-size:.75rem;color:var(--brand-primary)}
 .location-picked{justify-content:space-between;flex-wrap:wrap}

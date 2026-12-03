@@ -32,9 +32,12 @@ async function verify() {
   error.value = ''
   try {
     account.value = await $fetch<AccountView>('/api/auth/me')
-  } catch {
+  } catch (caught) {
     account.value = null
-    await navigateTo('/admin/login', { replace: true })
+    const response = caught as { statusCode?: number, status?: number }
+    const status = response?.statusCode ?? response?.status
+    if (status === 401 || status === 403) await navigateTo('/admin/login', { replace: true })
+    else error.value = 'Не удалось проверить сессию. Проверьте соединение и повторите попытку.'
   } finally { pending.value = false }
 }
 onMounted(verify)
@@ -61,5 +64,13 @@ async function logout() {
     </aside>
     <div class="admin-main"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><slot /></div>
   </div>
-  <main v-else class="site-shell auth-shell"><p role="status">Проверка сессии…</p></main>
+  <main v-else class="site-shell auth-shell">
+    <p v-if="pending" role="status">Проверка сессии…</p>
+    <section v-else-if="error" class="editor-panel editor-content">
+      <BaseNotice kind="error">{{ error }}</BaseNotice>
+      <BaseButton block @click="verify">Повторить проверку</BaseButton>
+      <NuxtLink to="/" class="back-link">На главную</NuxtLink>
+    </section>
+    <p v-else role="status">Переходим ко входу…</p>
+  </main>
 </template>

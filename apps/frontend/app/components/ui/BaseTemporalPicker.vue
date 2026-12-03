@@ -240,14 +240,14 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
 <style scoped>
 .temporal-field{display:grid;gap:7px;min-width:0;width:100%;text-align:left;color:var(--ink)}
 .temporal-input-wrap{position:relative;display:flex;align-items:center;min-width:0}
-.temporal-input{padding-inline-end:76px;min-width:0;text-align:left}
-.temporal-input[aria-invalid=true]{border-color:var(--brand-primary)}
-.temporal-icon{position:absolute;display:grid;place-items:center;width:34px;height:34px;border-radius:10px;color:var(--brand-primary);transition:background-color .26s ease}
+.temporal-input{padding-inline-end:calc(2 * var(--ui-target-size) + 10px);min-width:0;text-align:left}
+.temporal-input[aria-invalid=true]{border-color:var(--ui-error)}
+.temporal-icon{position:absolute;display:grid;place-items:center;width:var(--ui-target-size);height:var(--ui-target-size);border-radius:var(--ui-control-radius);color:var(--brand-primary);transition:background-color var(--ui-motion-fast) ease}
 .temporal-icon:hover{background:var(--occasion-soft,#f0e9ed)}
-.temporal-trigger{right:7px}.temporal-clear{right:42px;color:var(--muted)}
+.temporal-trigger{inset-inline-end:3px}.temporal-clear{inset-inline-end:calc(var(--ui-target-size) + 4px);color:var(--muted)}
 .temporal-panel{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface,#fff);box-shadow:0 8px 24px #30252a0b;min-width:0}
 .temporal-month{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.95rem}
-.temporal-month button{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;color:var(--brand-primary)}
+.temporal-month button{width:var(--ui-target-size);height:var(--ui-target-size);display:grid;place-items:center;border-radius:10px;color:var(--brand-primary)}
 .temporal-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}
 .temporal-weekday{font-size:.75rem;color:var(--muted);padding:4px 0}
 .temporal-calendar button,.temporal-time-options button{border:1px solid transparent;border-radius:10px;min-width:0;min-height:34px;font-size:.83rem;transition:background-color .26s ease,border-color .26s ease,color .26s ease;font-variant-numeric:tabular-nums}
@@ -255,7 +255,7 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
 .temporal-calendar button[data-today=true]{border-color:var(--line);font-weight:750}
 .temporal-calendar button[aria-pressed=true],.temporal-time-options button[aria-pressed=true]{background:var(--brand-primary);color:white;opacity:1}
 .temporal-calendar button:hover:not([aria-pressed=true]),.temporal-time-options button:hover:not([aria-pressed=true]),.temporal-month button:hover{background:var(--occasion-soft,#f0e9ed)}
-.temporal-today,.temporal-done{display:flex;align-items:center;justify-content:center;gap:6px;min-height:38px;border-radius:12px;color:var(--brand-primary);background:var(--occasion-soft,#f0e9ed);font-size:.85rem;font-weight:700}
+.temporal-today,.temporal-done{display:flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ui-target-size);border-radius:var(--ui-control-radius);color:var(--brand-primary);background:var(--occasion-soft,#f0e9ed);font-size:.85rem;font-weight:700}
 .temporal-done{background:var(--brand-primary);color:white}
 .temporal-time-heading{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:.78rem;color:var(--muted)}
 .temporal-time-heading strong{font-size:1.15rem;color:var(--brand-primary);font-variant-numeric:tabular-nums}

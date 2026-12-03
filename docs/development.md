@@ -48,42 +48,20 @@ Set-Location ../..
 
 ## Браузерные тесты
 
-Браузерные тесты Playwright создают аккаунты и меняют записи. Запускайте их на отдельном Docker-проекте с новой базой и отдельным портом. Ниже используется проект `svidanie-ci` и порт `8078`. Перед запуском убедитесь, что вы уже не используете это имя для другого стенда и что порт свободен.
+Браузерные тесты Playwright создают аккаунты и меняют записи. Не запускайте изменяющие данные интеграции на основном сайте. Используйте автоматический изолированный стенд `svidanie-ci` на `127.0.0.1:18077`. На Windows требуется установленный Google Chrome, Docker Desktop и зависимости из предыдущих разделов.
 
-Из нового окна PowerShell в корне проекта выполните следующие команды. Значения берутся из шаблона и переменных тестового процесса.
-
-```powershell
-$env:HTTP_PORT = '8078'
-$env:POSTGRES_PASSWORD = 'ci-local-only'
-$env:AUTH_ORIGINS = 'http://127.0.0.1:8078'
-$env:BOT_ENABLED = 'false'
-$env:TELEGRAM_AUTH_ENABLED = 'true'
-$env:TELEGRAM_BOT_TOKEN = 'synthetic-test-token'
-$env:TELEGRAM_BOT_USERNAME = 'synthetic_test_bot'
-$env:PAYMENT_MODE = 'mock'
-$env:PAYMENT_TEST_GUARD = 'isolated-ci-only'
-$env:IDENTITY_TEST_PROJECT = 'svidanie-ci'
-$env:E2E_BASE_URL = 'http://127.0.0.1:8078'
-$env:E2E_ADMIN_LOGIN = 'ci-admin'
-$env:E2E_ADMIN_PASSWORD = [guid]::NewGuid().ToString('N')
-
-docker compose --env-file .env.example -p svidanie-ci up -d --build --wait
-$env:E2E_ADMIN_PASSWORD | docker compose --env-file .env.example -p svidanie-ci exec -T backend python -m app.auth.bootstrap ci-admin --password-stdin
-
-Set-Location apps/frontend
-npm.cmd ci
-npx.cmd playwright install chromium
-npm.cmd run test:e2e
-Set-Location ../..
-```
-
-Отдельный сценарий с Geoapify включается через `E2E_GEOAPIFY_MOCK=1` и требует настроенного публичного ключа на тестовом стенде. Запросы геокодера в этом сценарии имитирует Playwright.
-
-После тестов остановите выделенный для них стенд. Следующая команда удалит его тестовую базу и файлы. Затем закройте окно PowerShell, чтобы тестовые переменные не применились к обычному запуску.
+Из корня репозитория:
 
 ```powershell
-docker compose --env-file .env.example -p svidanie-ci down --volumes
+.\.venv\Scripts\python.exe scripts/ops/local_acceptance.py --r3-only --preflight
+.\.venv\Scripts\python.exe scripts/ops/local_acceptance.py --r3-only
 ```
+
+Первая команда только проверяет изоляцию. Вторая создаёт новую тестовую базу, отдельный том медиа, сеть и образы; не наследует рабочие секреты, использует случайный пароль и синтетический Telegram-токен, mock-оплату. Реальный бот и Stars отключены. Скрипт проверяет миграции, идентификацию, медиа, полный Playwright и истечение срока приглашений; затем повторяет тесты карты с синтетическим Geoapify-ключом и перехватом запросов. JSON-отчёты сохраняются в папке, указанной в `REPORT_DIR`. Допустим ровно один пропуск в каждом из двух прогонов: взаимоисключающие конфигурации геокодера.
+
+Для быстрого повторения только ранее пропущенных интеграций добавьте `--remaining`; это не заменяет полный прогон. Скрипт откажется стартовать при занятых порте, контейнерах, сети или томах тестового проекта. При завершении автоматически удаляет только созданные им тестовые ресурсы. Если выполнение было принудительно прервано, сначала проверьте принадлежность оставшихся ресурсов; не удаляйте неизвестные контейнеры и тома.
+
+Не запускайте параллельно два экземпляра приёмки. Не используйте реальный токен или платёжные ключи.
 
 Те же проверки при отправке изменений запускает [GitHub Actions](../.github/workflows/ci.yml).
 

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('compact constructor controls stay separated and preview wheel scrolls the page', async ({ page }) => {
+test('compact constructor controls stay separated and preview has independent scroll', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
   await page.goto('/constructor')
   await page.evaluate(() => document.fonts.ready)
@@ -30,11 +30,47 @@ test('compact constructor controls stay separated and preview wheel scrolls the 
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
   await page.evaluate(() => scrollTo(0, 0))
   const panel = page.locator('.preview-panel')
-  await expect(panel).toHaveCSS('overflow-y', 'visible')
+  const body = panel.locator('.live-preview-body')
+  await expect(body).toHaveCSS('overflow-y', 'auto')
   await expect(panel.locator('.invitation-card')).toHaveCSS('pointer-events', 'none')
-  const card = (await panel.locator('.invitation-card').boundingBox())!
-  await page.mouse.move(card.x + card.width / 2, Math.min(card.y + 80, 620))
+  await panel.scrollIntoViewIfNeeded()
+  // Force overflow independently of the selected template's initial height.
+  await body.evaluate(el => { const spacer = document.createElement('div'); spacer.style.height = '900px'; el.append(spacer) })
+  await body.hover()
+  const oldScroll = await page.evaluate(() => window.scrollY)
   await page.mouse.wheel(0, 320)
-  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(50)
-  expect(await panel.evaluate(el => el.scrollTop)).toBe(0)
+  await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(50)
+  expect(await page.evaluate(() => window.scrollY)).toBe(oldScroll)
+})
+test('desktop preview fits below its current top and scrollbar follows the theme', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/constructor?category=meeting')
+  const panel = page.locator('#recipient-preview')
+  const body = panel.locator('.live-preview-body')
+  await expect(panel).toBeVisible()
+  await page.locator('#constructor-editor').getByRole('button', { name: 'Далее' }).click()
+  await body.evaluate(el => { const spacer = document.createElement('div'); spacer.style.height = '1200px'; el.append(spacer) })
+  for (const top of [100, 18]) {
+    await panel.evaluate((el, y) => {
+      const grid = el.closest('.constructor-grid')!
+      window.scrollTo({ top: grid.getBoundingClientRect().top + scrollY - y, behavior: 'instant' })
+    }, top)
+    await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(883)
+    await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(top - 1)
+    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+    await expect.poll(() => body.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(2)
+  }
+  const scrollbar = await body.evaluate(el => ({
+    width: getComputedStyle(el, '::-webkit-scrollbar').width,
+    rootWidth: getComputedStyle(document.documentElement, '::-webkit-scrollbar').width,
+    track: getComputedStyle(el, '::-webkit-scrollbar-track').backgroundColor,
+    trackBorder: getComputedStyle(el, '::-webkit-scrollbar-track').borderTopWidth,
+    thumb: getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundColor,
+    gap: getComputedStyle(el, '::-webkit-scrollbar-thumb').borderTopWidth,
+    clip: getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundClip,
+    buttons: getComputedStyle(el, '::-webkit-scrollbar-button').display,
+  }))
+  expect(scrollbar).toMatchObject({ width: '10px', rootWidth: '10px', track: 'rgba(0, 0, 0, 0)', trackBorder: '0px', gap: '3px', clip: 'padding-box', buttons: 'none' })
+  await panel.evaluate(el => el.setAttribute('data-theme', 'midnight'))
+  await expect.poll(() => body.evaluate(el => getComputedStyle(el, '::-webkit-scrollbar-thumb').backgroundColor)).not.toBe(scrollbar.thumb)
 })

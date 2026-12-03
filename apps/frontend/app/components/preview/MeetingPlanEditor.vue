@@ -102,7 +102,7 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
 .meeting-presets{display:flex;flex-wrap:wrap;gap:6px;margin-block:8px}
 .meeting-presets button{display:inline-flex;align-items:center;gap:4px;padding:5px 9px;border:1px solid color-mix(in srgb,var(--brand-primary) 18%,transparent);border-radius:999px;background:transparent;color:var(--brand-primary);font-size:.8rem;cursor:pointer}
 .meeting-presets button:disabled{opacity:.4;cursor:default}
-.meeting-heading .meeting-owner{width:100%;max-width:none;min-width:0;margin:0;box-sizing:border-box}.meeting-owner :deep(label){min-height:34px;font-size:clamp(.72rem,2.8vw,.84rem)}.meeting-field{min-width:0;padding:9px 0;gap:8px}
+.meeting-heading .meeting-owner{width:100%;max-width:none;min-width:0;margin:0;box-sizing:border-box}.meeting-field{min-width:0;padding:9px 0;gap:8px}
 @media(prefers-reduced-motion:reduce){.meeting-list summary svg{transition:none}}
 .meeting-list-row { display: flex; gap: .5rem; margin-block: .5rem; }
 .meeting-list-row input { min-width: 0; flex: 1; }

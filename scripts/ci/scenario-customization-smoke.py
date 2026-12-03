@@ -21,7 +21,15 @@ from app.invitations.contracts import (
     RecipientReply,
 )
 from app.invitations.models import Invitation
-from app.invitations.router import create, listing, public_media, recipient, reply, update
+from app.invitations.router import (
+    create,
+    creation_result,
+    listing,
+    public_media,
+    recipient,
+    reply,
+    update,
+)
 from app.media.router import upload
 from app.payments.contracts import Checkout
 from app.payments.router import checkout, config, reconcile
@@ -63,7 +71,10 @@ async def main():
     ):
         raise SystemExit("Isolated synthetic stack required")
     owner, other = await fixture(), await fixture()
-    photo = await upload("image", image_request(), owner)
+    upload_key = uuid4()
+    photo = await upload("image", image_request(), owner, upload_key)
+    repeated_photo = await upload("image", image_request(), owner, upload_key)
+    assert repeated_photo.id == photo.id
     other_photo = await upload("image", image_request(), other)
     custom = {
         "titles": {"opening": "Welcome", "message": "Personal headline", "decision": "Meet?"},
@@ -96,7 +107,15 @@ async def main():
         )
         == 404
     )
-    draft = await create(body(content, [photo.id]), owner)
+    creation_key = uuid4()
+    draft, duplicate = await asyncio.gather(
+        create(body(content, [photo.id]), owner, creation_key),
+        create(body(content, [photo.id]), owner, creation_key),
+    )
+    assert duplicate.id == draft.id
+    assert (await creation_result(creation_key, owner)).id == draft.id
+    assert await outcome(creation_result(creation_key, other)) == 404
+    assert len(await listing(owner)) == 1
     assert draft.content.scenario.photos["opening"] == photo.id
 
     async def read():
