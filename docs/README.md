@@ -9,7 +9,7 @@
 | Проверить бота, оплату и отправку открытки | [Тестовый стенд Telegram через ngrok](telegram-test.md) |
 | Изменить код и проверить результат | [Разработка и тесты](development.md) |
 | Использовать общие UI-компоненты | [Дизайн-система](ui-design-system.md) |
-| Проверить готовность к релизу | [Приёмка PLATFORM_24_R6](PLATFORM_24_R6_ACCEPTANCE.md) · [UX/UI и сборки PLATFORM_25_R1/R2](PLATFORM_25_R1_R2_ACCEPTANCE.md) · [Изолированный стенд PLATFORM_25_R3](PLATFORM_25_R3_ACCEPTANCE.md) |
+| Проверить готовность к релизу | [Приёмка PLATFORM_24_R6](PLATFORM_24_R6_ACCEPTANCE.md) · [UX/UI и сборки PLATFORM_25_R1/R2](PLATFORM_25_R1_R2_ACCEPTANCE.md) · [Изолированный стенд PLATFORM_25_R3](PLATFORM_25_R3_ACCEPTANCE.md) · [CI PLATFORM_25_R4](PLATFORM_25_R4_ACCEPTANCE.md) |
 | Пересобрать контейнеры, проверить логи и управлять Docker | [Docker — команды](DOCKER.md) |
 | Найти нужную часть кода | [Устройство проекта](architecture.md) |
 | Развернуть сайт на сервере | [Развёртывание](deployment.md) |

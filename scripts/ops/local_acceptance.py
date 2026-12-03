@@ -299,6 +299,16 @@ def main() -> None:
                     and stats["skipped"] == (0 if args.remaining and name == "e2e" else 1),
                     "Unexpected E2E skip or failure",
                 )
+            if not args.remaining:
+                run(
+                    [
+                        sys.executable,
+                        "scripts/ci/check-e2e.py",
+                        str(reports / "e2e.json"),
+                        str(reports / "geocoder.json"),
+                    ],
+                    env,
+                )
             print("R3_ACCEPTANCE_PASS", flush=True)
             return
         for name in SMOKES:

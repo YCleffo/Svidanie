@@ -68,11 +68,20 @@ jobs:
   compose:
     name: Docker integration
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 35
     needs: [python, frontend]
     env:
       COMPOSE_PROJECT_NAME: svidanie-ci
       POSTGRES_PASSWORD: ci-local-only
+      SVIDANIE_PYTHON_IMAGE: svidanie-ci-python:local
+      COMPOSE_FILE: compose.yml
+      COMPOSE_DISABLE_ENV_FILE: 'true'
+      PHOTON_REVERSE_URL: disabled
+      TELEGRAM_STARS_ENABLED: 'false'
+      TELEGRAM_STARS_REFUNDS_ENABLED: 'false'
+      AUTH_COOKIE_SECURE: 'false'
+      AUTH_ORIGINS: http://127.0.0.1:18077
+      PAYMENT_RETURN_ORIGIN: http://127.0.0.1:18077
       BOT_ENABLED: 'false'
       TELEGRAM_AUTH_ENABLED: 'true'
       TELEGRAM_BOT_TOKEN: synthetic-test-token
@@ -80,8 +89,8 @@ jobs:
       IDENTITY_TEST_PROJECT: svidanie-ci
       PAYMENT_MODE: mock
       PAYMENT_TEST_GUARD: isolated-ci-only
-      E2E_BASE_URL: http://127.0.0.1:8077
-      HTTP_PORT: '8077'
+      E2E_BASE_URL: http://127.0.0.1:18077
+      HTTP_PORT: '18077'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -89,10 +98,17 @@ jobs:
           node-version: '24'
           cache: npm
           cache-dependency-path: apps/frontend/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Verify disposable project ownership
+        run: |
+          python scripts/ops/local_acceptance.py --r3-only --preflight
+          echo 'CI_STACK_OWNED=true' >> "$GITHUB_ENV"
       - name: Validate and build stack
         run: |
           docker compose config --quiet
-          docker compose up -d --build --wait --wait-timeout 180
+          docker compose up -d --build --wait --wait-timeout 180 postgres backend frontend nginx
           docker compose ps
       - name: Database and migration smoke
         run: |
@@ -101,7 +117,7 @@ jobs:
           docker compose exec -T backend alembic check
           test "$(docker compose exec -T postgres psql -U svidanie -d svidanie -Atc 'SELECT amount_minor FROM payment_tariffs WHERE id=1')" = 40000
           docker compose exec -T postgres psql -U svidanie -d svidanie -v ON_ERROR_STOP=1 -c 'SELECT 1'
-          curl --fail --silent --show-error http://127.0.0.1:8077/api/ready
+          curl --fail --silent --show-error http://127.0.0.1:18077/api/ready
       - name: Create isolated test administrator
         run: |
           password="$(openssl rand -hex 24)"
@@ -116,11 +132,25 @@ jobs:
         run: |
           npm ci --no-fund --no-audit
           npx playwright install --with-deps chromium
-          npm run test:e2e
+          mkdir -p "$RUNNER_TEMP/e2e-reports"
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline.json" npm run test:e2e -- --reporter=line,json
+      - name: Configured geocoder and strict E2E coverage
+        run: |
+          restore_maps() {
+            GEOAPIFY_PUBLIC_KEY='' docker compose up -d --no-deps --no-build --wait frontend
+            docker compose exec -T nginx nginx -s reload
+          }
+          trap restore_maps EXIT
+          GEOAPIFY_PUBLIC_KEY=synthetic-geocoder-fixture docker compose up -d --no-deps --no-build --wait frontend
+          docker compose exec -T nginx nginx -s reload
+          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --reporter=line,json)
+          python scripts/ci/check-e2e.py "$RUNNER_TEMP/e2e-reports/baseline.json" "$RUNNER_TEMP/e2e-reports/geocoder.json"
+          restore_maps
+          trap - EXIT
       - name: SEO public launch-mode contract (reserved domain)
         run: |
           restore_seo() {
-            SITE_ORIGIN= SITE_INDEX_PUBLIC=false docker compose up -d --no-deps --no-build --wait frontend
+            SITE_ORIGIN='' SITE_INDEX_PUBLIC=false docker compose up -d --no-deps --no-build --wait frontend
             docker compose exec -T nginx nginx -s reload
           }
           trap restore_seo EXIT
@@ -176,16 +206,24 @@ jobs:
       - name: Backup and isolated recovery drill
         run: |
           docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py
-          docker compose stop backend bot
-          trap 'docker compose up -d --no-build --wait backend bot' EXIT
+          docker compose stop backend
+          trap 'docker compose up -d --no-build --wait backend' EXIT
           python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/loventra-backup"
           backup=("$RUNNER_TEMP/loventra-backup"/svidanie-ci-*)
-          python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-python:local
-          docker compose up -d --no-build --wait backend bot
+          python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-ci-python:local --upgrade
+          docker compose up -d --no-build --wait backend
+          docker compose exec -T nginx nginx -s reload
           trap - EXIT
-          python3 scripts/ops/monitor.py http://127.0.0.1:8077 --local-http --backup-dir "$RUNNER_TEMP/loventra-backup" --project svidanie-ci
+          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/loventra-backup" --project svidanie-ci
       - name: Privacy quota smoke
         run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-json-reports
+          path: ${{ runner.temp }}/e2e-reports/*.json
+          if-no-files-found: ignore
+          retention-days: 7
       - if: failure()
         uses: actions/upload-artifact@v4
         with:
@@ -195,7 +233,7 @@ jobs:
             apps/frontend/playwright-report
           if-no-files-found: ignore
           retention-days: 7
-      - if: failure()
+      - if: failure() && env.CI_STACK_OWNED == 'true'
         run: docker compose logs --no-color --tail=200
-      - if: always()
+      - if: always() && env.CI_STACK_OWNED == 'true'
         run: docker compose down -v --remove-orphans
