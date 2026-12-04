@@ -10,11 +10,13 @@ for (const width of [390, 1280]) {
     await expect(groups).toHaveCount(6)
     const track = page.getByRole('radiogroup', { name: 'Кто выбирает: Дата' })
     const capsule = track.locator('.segmented-capsule')
+    const selected = track.locator('label[data-selected="true"]')
     await track.scrollIntoViewIfNeeded()
     await expect(capsule).toHaveCSS('transition-duration', '0.32s')
     const start = (await capsule.boundingBox())!
     const before = (await track.boundingBox())!
-    await page.mouse.move(start.x + start.width * .9, start.y + start.height * .5)
+    const target = (await selected.boundingBox())!
+    await selected.hover({ position: { x: target.width * .9, y: target.height * .5 } })
     await expect.poll(() => capsule.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0)).toBeGreaterThan(.2)
     await track.getByRole('radio', { name: 'Я', exact: true }).check()
     await page.mouse.move(0, 0)
