@@ -1,5 +1,6 @@
 import { publishedMeeting } from './helpers/catalog'
-import { createHmac, randomInt } from 'node:crypto'
+import { loginAdmin, loginMiniApp } from './helpers/auth'
+import { randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import QRCode from 'qrcode'
 import type { Invitation } from '../shared/types/invitations'
@@ -13,18 +14,11 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
   const headers = { Origin: baseURL }
   const admin = await browser.newContext({ baseURL })
   const other = await browser.newContext({ baseURL })
-  async function authenticate(uid: number, client: typeof page.request) {
-    const params = new URLSearchParams({ auth_date: String(Math.floor(Date.now() / 1000)), user: JSON.stringify({ id: uid, first_name: 'Payment test' }) })
-    params.sort()
-    const message = Array.from(params.entries()).map(([key, value]) => key + '=' + value).join('\n')
-    params.set('hash', createHmac('sha256', createHmac('sha256', 'WebAppData').update(token!).digest()).update(message).digest('hex'))
-    expect((await client.post('/api/identity/miniapp', { headers, data: { init_data: params.toString() } })).status()).toBe(204)
-  }
   let initialTariff: Tariff | undefined
   try {
-    await authenticate(randomInt(2000000000, 3000000000), page.request)
-    await authenticate(randomInt(3000000000, 4000000000), other.request)
-    expect((await admin.request.post('/api/auth/login', { headers, data: { login, password } })).status()).toBe(200)
+    await loginMiniApp(page.request, headers, token, { id: randomInt(2_000_000_000, 3_000_000_000), first_name: 'Payment test' })
+    await loginMiniApp(other.request, headers, token, { id: randomInt(3_000_000_000, 4_000_000_000), first_name: 'Payment test' })
+    await loginAdmin(admin.request, headers, login, password)
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
     expect(config.mode).toBe('mock')
     initialTariff = config.tariff

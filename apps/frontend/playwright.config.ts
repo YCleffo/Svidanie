@@ -4,6 +4,7 @@ const baseURL = process.env.E2E_BASE_URL || 'http://127.0.0.1:8077'
 export default defineConfig({
   testDir: './e2e',
   workers: 1,
+  preserveOutput: 'never',
   use: {
     baseURL,
     channel: process.env.E2E_USE_SYSTEM_CHROME === '1' ? 'chrome' : undefined,

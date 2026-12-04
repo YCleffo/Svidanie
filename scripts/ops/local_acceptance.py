@@ -37,24 +37,6 @@ ISOLATED = (
     ("10", "stars-lifecycle"),
     ("11", "r11"),
 )
-REMAINING = (
-    "admin.spec.ts",
-    "auth.spec.ts",
-    "branding.spec.ts",
-    "ambient-admin.spec.ts",
-    "canonical-attachments.spec.ts",
-    "catalog.spec.ts",
-    "gift-journey.spec.ts",
-    "invitation-access.spec.ts",
-    "invitations.spec.ts",
-    "media-library.spec.ts",
-    "opening-api.spec.ts",
-    "paid-addons.spec.ts",
-    "payments.spec.ts",
-    "privacy.spec.ts",
-    "telegram-miniapp.spec.ts",
-    "z-analytics.spec.ts",
-)
 
 
 def run(
@@ -186,10 +168,8 @@ def load_probe() -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--remaining", action="store_true", help="Run previously gated E2E only")
     parser.add_argument(
         "--browser-only",
-        "--r3-only",
         action="store_true",
         help="Run isolated E2E, identity and expiry checks",
     )
@@ -275,46 +255,41 @@ def main() -> None:
             data=(env["E2E_ADMIN_PASSWORD"] + "\n").encode(),
         )
         run([sys.executable, "scripts/ci/identity-smoke.py"], env)
-        selection = list(REMAINING) if args.remaining else []
         run(
-            [npm, "run", "test:e2e", "--", *selection, "--reporter=json"],
+            [npm, "run", "test:e2e", "--", "--workers=1", "--reporter=line,json"],
             env,
             cwd=ROOT / "apps" / "frontend",
         )
         run([sys.executable, "scripts/ci/invitation-expiry-smoke.py"], env)
-        if not args.remaining or args.browser_only:
-            env["GEOAPIFY_PUBLIC_KEY"] = "synthetic-geocoder-fixture"
-            env["E2E_GEOAPIFY_MOCK"] = "1"
-            compose("up", "-d", "--no-deps", "--no-build", "--wait", "frontend")
-            compose("exec", "-T", "nginx", "nginx", "-s", "reload")
-            env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "geocoder.json")
-            run(
-                [npm, "run", "test:e2e", "--", "location-picker.spec.ts", "--reporter=json"],
-                env,
-                cwd=ROOT / "apps" / "frontend",
-            )
-            if not args.remaining:
-                run(
-                    [
-                        sys.executable,
-                        "scripts/ci/check-e2e.py",
-                        str(reports / "e2e.json"),
-                        str(reports / "geocoder.json"),
-                    ],
-                    env,
-                )
-            else:
-                for name, skipped in (("e2e", 0), ("geocoder", 1)):
-                    report = json.loads((reports / f"{name}.json").read_text(encoding="utf-8"))
-                    stats = report["stats"]
-                    require(
-                        stats["unexpected"] == 0
-                        and stats["flaky"] == 0
-                        and stats["skipped"] == skipped,
-                        f"Unexpected E2E results: {name} {stats}",
-                    )
-            env.pop("GEOAPIFY_PUBLIC_KEY")
-            env.pop("E2E_GEOAPIFY_MOCK")
+        env["GEOAPIFY_PUBLIC_KEY"] = "synthetic-geocoder-fixture"
+        env["E2E_GEOAPIFY_MOCK"] = "1"
+        compose("up", "-d", "--no-deps", "--no-build", "--wait", "frontend")
+        compose("exec", "-T", "nginx", "nginx", "-s", "reload")
+        env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "geocoder.json")
+        run(
+            [
+                npm,
+                "run",
+                "test:e2e",
+                "--",
+                "location-picker.spec.ts",
+                "--workers=1",
+                "--reporter=line,json",
+            ],
+            env,
+            cwd=ROOT / "apps" / "frontend",
+        )
+        run(
+            [
+                sys.executable,
+                "scripts/ci/check-e2e.py",
+                str(reports / "e2e.json"),
+                str(reports / "geocoder.json"),
+            ],
+            env,
+        )
+        env.pop("GEOAPIFY_PUBLIC_KEY")
+        env.pop("E2E_GEOAPIFY_MOCK")
         if args.browser_only:
             print("BROWSER_CHECKS_PASS", flush=True)
             return
@@ -368,7 +343,8 @@ def main() -> None:
                 "test:e2e",
                 "--",
                 "seo.spec.ts",
-                "--reporter=json",
+                "--workers=1",
+                "--reporter=line,json",
             ],
             env,
             cwd=ROOT / "apps" / "frontend",

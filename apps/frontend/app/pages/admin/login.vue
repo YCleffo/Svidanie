@@ -6,11 +6,13 @@ const { branding, displayName } = useBranding()
 const login = ref('')
 const password = ref('')
 const pending = ref(false)
+const ready = ref(false)
 const error = ref('')
 useHead({ title: 'Вход в управление', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
+onMounted(() => { ready.value = true })
 
 async function submit() {
-  if (pending.value) return
+  if (!ready.value || pending.value) return
   pending.value = true
   error.value = ''
   try {
@@ -33,10 +35,10 @@ async function submit() {
       <h1 class="auth-title">Вход в управление</h1>
       <p>Для администраторов сервиса.</p>
       <form class="editor-content" @submit.prevent="submit">
-        <label class="field"><span class="field-label">Логин</span><input v-model="login" class="ui-input" autocomplete="username" required maxlength="100"></label>
-        <label class="field"><span class="field-label">Пароль</span><input v-model="password" class="ui-input" type="password" autocomplete="current-password" required maxlength="128"></label>
+        <label class="field"><span class="field-label">Логин</span><input v-model="login" class="ui-input" autocomplete="username" required maxlength="100" :disabled="!ready"></label>
+        <label class="field"><span class="field-label">Пароль</span><input v-model="password" class="ui-input" type="password" autocomplete="current-password" required maxlength="128" :disabled="!ready"></label>
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
-        <BaseButton type="submit" :disabled="pending">{{ pending ? 'Входим…' : 'Войти' }}</BaseButton>
+        <BaseButton type="submit" :disabled="!ready || pending">{{ pending ? 'Входим…' : 'Войти' }}</BaseButton>
       </form>
     </section>
   </main>

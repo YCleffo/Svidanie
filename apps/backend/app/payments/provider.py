@@ -21,6 +21,7 @@ def mode() -> Mode:
     value = settings.payment_mode
     if (
         value == "mock"
+        and settings.deployment_mode == "local"
         and settings.payment_test_guard == "isolated-ci-only"
         and settings.telegram_bot_token == "synthetic-test-token"
     ):

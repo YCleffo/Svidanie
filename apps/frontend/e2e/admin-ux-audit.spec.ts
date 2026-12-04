@@ -40,10 +40,13 @@ test('admin lists distinguish unavailable data from empty results and can recove
   const cases = [
     { path: 'accounts', empty: 'Аккаунтов пока нет.', data: { items: [], total: 0 } },
     { path: 'audit', empty: 'Записей пока нет.', data: { items: [], total: 0 } },
-    { path: 'creators', empty: 'Пользователей нет.', data: { items: [], total: 0 } },
+    { path: 'creators', retry: 'Найти', empty: 'Пользователей нет.', data: { items: [], total: 0 } },
     { path: 'invitations', empty: 'Открыток пока нет.', data: { items: [], total: 0 } },
     { path: 'media', empty: 'Файлов пока нет.', data: [] },
-    { path: 'community', empty: 'Отзывов пока нет.', data: { reviews: [], partners: [] } },
+    {
+      path: 'community', retry: 'Обновить', empty: 'Нет отзывов на модерации.',
+      data: { reviews: [], partners: [], review_counts: { pending: 0, approved: 0, rejected: 0 }, reviews_more: false, partners_more: false },
+    },
   ]
   for (const item of cases) {
     let unavailable = true
@@ -53,7 +56,7 @@ test('admin lists distinguish unavailable data from empty results and can recove
     await expect(page.getByRole('alert').filter({ hasText: 'Не удалось' }), item.path).toBeVisible()
     await expect(page.getByText(item.empty, { exact: true }), item.path).toHaveCount(0)
     unavailable = false
-    await page.getByRole('button', { name: item.path === 'creators' ? 'Найти' : 'Повторить загрузку', exact: true }).click()
+    await page.getByRole('button', { name: item.retry ?? 'Повторить загрузку', exact: true }).click()
     await expect(page.getByText(item.empty, { exact: true }), item.path).toBeVisible()
     await expect(page.getByRole('alert').filter({ hasText: 'Не удалось' })).toHaveCount(0)
     await page.unroute(pattern)

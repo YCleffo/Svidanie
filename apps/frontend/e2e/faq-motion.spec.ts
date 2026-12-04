@@ -43,8 +43,15 @@ test('FAQ magnetic origin is unchanged by opening the answer and moving between 
   const box = (await button.boundingBox())!
   const x = box.x + box.width * .8
   const y = box.y + box.height * .8
+  const dpr = await page.evaluate(() => window.devicePixelRatio)
+  const waitForHorizontalMotion = async () => {
+    // Settling must stay inside the 4px travel limit and may stop one device pixel early.
+    const displacement = async () => (await motion.boundingBox())!.x - box.x
+    await expect.poll(displacement).toBeGreaterThanOrEqual(4 - 1 / dpr - .05)
+    expect(await displacement()).toBeLessThanOrEqual(4.05)
+  }
   await page.mouse.move(x, y)
-  await expect.poll(async () => (await motion.boundingBox())!.x - box.x).toBeGreaterThan(3.8)
+  await waitForHorizontalMotion()
   const waitStableY = async () => {
     let prev = Number.NaN
     await expect.poll(async () => {
@@ -71,7 +78,7 @@ test('FAQ magnetic origin is unchanged by opening the answer and moving between 
   expect(Math.abs(openY - closedY)).toBeLessThan(.15)
   const answer = (await host.locator('.faq-answer').boundingBox())!
   await page.mouse.move(x, answer.y + 10, { steps: 10 })
-  await expect.poll(async () => (await motion.boundingBox())!.x - box.x).toBeGreaterThan(3.8)
+  await waitForHorizontalMotion()
   const answerY = await waitStableY()
   expect(answerY).toBeGreaterThan(0)
   expect(answerY).toBeLessThanOrEqual(2)

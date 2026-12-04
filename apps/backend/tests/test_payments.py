@@ -4,8 +4,9 @@ from datetime import timedelta
 import httpx
 import pytest
 
+from app.config import settings
 from app.payments.models import PaymentOrder
-from app.payments.provider import amount_text, matches, mock_payment, payload
+from app.payments.provider import amount_text, matches, mock_payment, mode, payload
 from tests.helpers import make_payment_order, patch_yookassa_client
 
 
@@ -31,8 +32,7 @@ def test_provider_payload() -> None:
 
 @pytest.mark.anyio
 async def test_provider_http_contract(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.config import settings
-    from app.payments.provider import call, mode
+    from app.payments.provider import call
 
     monkeypatch.setattr(settings, "payment_mode", "yookassa_test")
     monkeypatch.setattr(settings, "yookassa_shop_id", "synthetic-shop")
@@ -65,15 +65,23 @@ async def test_provider_http_contract(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_live_gate(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.config import settings
-    from app.payments.provider import mode
-
     monkeypatch.setattr(settings, "payment_mode", "yookassa_live")
     monkeypatch.setattr(settings, "yookassa_shop_id", "synthetic-shop")
     monkeypatch.setattr(settings, "yookassa_secret_key", "live_synthetic")
     monkeypatch.setattr(settings, "payment_return_origin", "https://example.invalid")
     monkeypatch.setattr(settings, "payment_live_approved", False)
     monkeypatch.setattr(settings, "payment_fiscal_external_confirmed", False)
+    assert mode() == "disabled"
+
+
+def test_ci_mock_is_local_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "payment_mode", "mock")
+    monkeypatch.setattr(settings, "payment_test_guard", "isolated-ci-only")
+    monkeypatch.setattr(settings, "telegram_bot_token", "synthetic-test-token")
+    monkeypatch.setattr(settings, "deployment_mode", "local")
+    assert mode() == "mock"
+
+    monkeypatch.setattr(settings, "deployment_mode", "production")
     assert mode() == "disabled"
 
 
