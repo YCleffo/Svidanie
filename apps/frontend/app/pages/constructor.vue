@@ -46,8 +46,10 @@ function applyAudience() {
   if (theme) draft.theme = theme
 }
 if (typeof route.query.category === 'string') selectCategory(route.query.category)
-if (typeof route.query.template === 'string') selectTemplate(route.query.template)
-applyAudience()
+const requestedTemplate = route.query.template
+if (typeof requestedTemplate === 'string') selectTemplate(requestedTemplate)
+const hasRequestedTemplate = typeof requestedTemplate === 'string' && selected.value?.id === requestedTemplate
+if (!hasRequestedTemplate || occasionForAudience(draft.category, audience.value) !== draft.category) applyAudience()
 watch(audience, applyAudience)
 // Category changes select a recipient-appropriate default; explicit template selection preserves its authored theme.
 watch(() => draft.category, applyAudience)
@@ -364,6 +366,7 @@ function previous() { if (step.value > 0) step.value-- }
 // credentials, Blob URLs or local file contents.
 const draftKey = 'loventra:constructor-draft:v1'
 const initialTemplate = draft.templateId
+const initialTheme = draft.theme
 const initialAudience = audience.value
 const entry = JSON.stringify([route.query.category ?? null, route.query.template ?? null, route.query.recipient ?? null])
 const explicitEntry = route.query.category !== undefined || route.query.template !== undefined || route.query.recipient !== undefined
@@ -589,6 +592,7 @@ async function restartDraft() {
   audience.value = initialAudience
   selectTemplate(initialTemplate)
   await nextTick()
+  draft.theme = initialTheme
   draft.recipient = ''
   draft.message = ''
   custom.value = { ...emptyCustomization(), meeting: defaultMeetingPlan(), options: defaultMeetingOptions(), media_layout: {} }

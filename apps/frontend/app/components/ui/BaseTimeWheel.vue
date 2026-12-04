@@ -45,7 +45,14 @@ function keys(event: KeyboardEvent) {
   const value = props.values[Math.max(0, Math.min(props.values.length - 1, next))]
   if (value !== undefined) choose(value)
 }
-onMounted(center)
+watch(wheel, (element, _, onCleanup) => {
+  if (!element) return
+  // A wheel can mount inside a hidden popover. Center once it has a layout box.
+  const observer = new ResizeObserver(center)
+  observer.observe(element)
+  onCleanup(() => observer.disconnect())
+  center()
+}, { flush: 'post' })
 watch([() => props.value, () => props.values.join(',')], center, { flush: 'post' })
 onBeforeUnmount(() => { if (settle) clearTimeout(settle) })
 </script>
