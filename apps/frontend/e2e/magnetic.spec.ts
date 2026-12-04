@@ -40,11 +40,32 @@ test('magnetic preview moves only by translation and motion pause disables hover
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/')
   await page.evaluate(() => document.fonts.ready)
+  const host = page.locator('.landing-card-host')
   const card = page.locator('.landing-card-wrap')
-  const box = (await card.boundingBox())!
+  const box = (await host.boundingBox())!
   await page.mouse.move(box.x + box.width * .9, box.y + box.height * .7)
   await expect.poll(async () => (await card.boundingBox())!.x - box.x).toBeGreaterThan(2)
   await expect(card).toHaveCSS('transform', 'none')
+  await expect(host).toHaveCSS('translate', 'none')
+  expect((await host.boundingBox())!.x).toBeCloseTo(box.x, 3)
+  // Pixel alignment may merge adjacent resting targets. Interior movement
+  // must remain bounded, and the far interior must move further than the near interior.
+  const read = () => card.evaluate(el => Number.parseFloat(getComputedStyle(el).translate) || 0)
+  const positions: number[] = []
+  for (const [fraction, low, high] of [[.65, 1, 3.5], [.8, 3, 5.1], [.92, 4.1, 5.1]] as const) {
+    await page.mouse.move(box.x + box.width * fraction, box.y + box.height * .5)
+    await expect.poll(read).toBeGreaterThan(low)
+    await expect.poll(() => card.evaluate(el => {
+      const physical = el.getBoundingClientRect().x * window.devicePixelRatio
+      return Math.abs(physical - Math.round(physical))
+    })).toBeLessThan(.015)
+    await expect.poll(read).toBeLessThan(high)
+    positions.push(await read())
+  }
+  expect(positions[2]! - positions[0]!).toBeGreaterThan(1)
+  await page.mouse.move(box.x + box.width - 1, box.y + box.height * .5)
+  await expect.poll(read).toBeLessThan(.55)
+
   await page.locator('.ambient-toggle').click()
   await expect(card).toHaveCSS('translate', 'none')
   await page.mouse.move(box.x + box.width * .9, box.y + box.height * .7)
@@ -105,3 +126,56 @@ test('magnetic hover eases into motion and out without a first-frame jump', asyn
   expect(leaving.at(-1)!).toBeLessThan(leaving[0]!)
   await expect(motion).toHaveCSS('translate', 'none')
 })
+
+for (const deviceScaleFactor of [1, 1.25, 2]) {
+  test('magnetic motion settles on device pixels at DPR ' + deviceScaleFactor, async ({ browser, baseURL }) => {
+    const context = await browser.newContext({
+      baseURL, viewport: { width: 1440, height: 900 }, deviceScaleFactor,
+      storageState: { cookies: [{ name: 'loventra_cookie_choice_v1', value: 'essential', domain: new URL(baseURL!).hostname, path: '/', expires: -1, httpOnly: false, secure: false, sameSite: 'Lax' }], origins: [] },
+    })
+    try {
+      const page = await context.newPage()
+      await page.goto('/')
+      await page.evaluate(() => document.fonts.ready)
+      const host = page.locator('.landing-cta-wrap')
+      const face = page.locator('.landing-cta-motion')
+      await expect(face).toBeVisible()
+      const box = (await host.boundingBox())!
+      const origin = (await face.boundingBox())!
+      const sample = await face.evaluate(async (el, { x, y }) => {
+        const read = () => {
+          const r = el.getBoundingClientRect()
+          return { x: r.x, y: r.y }
+        }
+        const frames = [read()]
+        el.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, pointerType: 'mouse', clientX: x, clientY: y }))
+        for (let i = 0; i < 12; i++) {
+          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+          frames.push(read())
+        }
+        return frames
+      }, { x: box.x + box.width * .76, y: box.y + box.height * .65 })
+      expect(sample.some(value => {
+        const physical = value.x * deviceScaleFactor
+        return Math.abs(physical - Math.round(physical)) > .04
+      })).toBe(true)
+      expect(sample.at(-1)!.x - origin.x).toBeGreaterThan(1)
+      const aligned = () => face.evaluate(el => {
+        const r = el.getBoundingClientRect()
+        const dpr = window.devicePixelRatio
+        return Math.max(...[r.x, r.y].map(v => Math.abs(v * dpr - Math.round(v * dpr))))
+      })
+      await expect.poll(aligned).toBeLessThan(.015)
+      const settled = (await face.boundingBox())!
+      await page.waitForTimeout(180)
+      expect((await face.boundingBox())!.x).toBeCloseTo(settled.x, 2)
+      expect((await face.boundingBox())!.y).toBeCloseTo(settled.y, 2)
+      expect((await host.boundingBox())!.x).toBeCloseTo(box.x, 3)
+      await page.mouse.move(0, 0)
+      await expect(face).toHaveCSS('translate', 'none')
+      await expect(face).toHaveCSS('will-change', 'auto')
+      expect((await face.boundingBox())!.x).toBeCloseTo(origin.x, 2)
+      expect((await face.boundingBox())!.y).toBeCloseTo(origin.y, 2)
+    } finally { await context.close() }
+  })
+}

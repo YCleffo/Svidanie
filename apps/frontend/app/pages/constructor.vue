@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowRight, Check, Eye, X } from '@lucide/vue'
 import RecipientSwitch from '~/components/preview/RecipientSwitch.vue'
-import { occasionKind, occasionPalette, preferredTheme } from '#shared/utils/occasion-palette'
+import { occasionKind, occasionPalette, preferredTheme, occasionForAudience, categoryVisible } from '#shared/utils/occasion-palette'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
 import LegalFooter from '~/components/layout/LegalFooter.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -32,17 +32,22 @@ definePageMeta({ themedFooter: true })
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
 const { branding } = useBranding()
 const route = useRoute()
-const audience = ref<'her' | 'him'>(route.query.recipient === 'him' ? 'him' : 'her')
+const audience = ref<'her' | 'him'>(route.query.recipient === 'him' || (route.query.recipient !== 'her' && route.query.category === 'february-23') ? 'him' : 'her')
 const mood = computed(() => occasionKind(draft.category, draft.icon))
 const palette = computed(() => occasionPalette(mood.value, audience.value))
+// The viewport scrollbar belongs to html, outside the themed page.
+useHead(() => ({ htmlAttrs: { style: { '--page-scrollbar-accent': palette.value['--occasion-accent'] } } }))
+const visibleCategories = computed(() => categories.value.filter(item => categoryVisible(item.id, audience.value)))
 function applyAudience() {
+  const category = occasionForAudience(draft.category, audience.value)
+  if (category !== draft.category) selectCategory(category)
 
   const theme = preferredTheme(mood.value, audience.value, selected.value?.content.themes ?? [])
   if (theme) draft.theme = theme
 }
 if (typeof route.query.category === 'string') selectCategory(route.query.category)
 if (typeof route.query.template === 'string') selectTemplate(route.query.template)
-if (route.query.recipient === 'him' || route.query.recipient === 'her') applyAudience()
+applyAudience()
 watch(audience, applyAudience)
 // Category changes select a recipient-appropriate default; explicit template selection preserves its authored theme.
 watch(() => draft.category, applyAudience)
@@ -633,7 +638,7 @@ async function restartDraft() {
           <RecipientSwitch v-model="audience" />
           <h2>Выберите повод</h2>
           <div class="option-list">
-            <button v-for="item in categories" :key="item.id" type="button" class="option-button" :disabled="!hydrated" :aria-pressed="draft.category === item.id" @click="selectCategory(item.id)">{{ item.label }}<Check v-if="draft.category === item.id" :size="17" aria-hidden="true" /></button>
+            <button v-for="item in visibleCategories" :key="item.id" type="button" class="option-button" :disabled="!hydrated" :aria-pressed="draft.category === item.id" @click="selectCategory(item.id)">{{ item.label }}<Check v-if="draft.category === item.id" :size="17" aria-hidden="true" /></button>
           </div>
                     <template v-if="matching.length > 1">
             <h2>Шаблон</h2>
@@ -736,7 +741,7 @@ async function restartDraft() {
       </Teleport>
     </div>
   </main>
-    <LegalFooter />
+    <LegalFooter :audience="audience" />
   </div>
 </template>
 

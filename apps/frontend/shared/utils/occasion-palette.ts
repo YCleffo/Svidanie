@@ -1,9 +1,18 @@
 import type { CategoryIcon, Theme } from '../types/catalog'
 
 export type Audience = 'her' | 'him'
-export type Occasion = 'date' | 'birthday' | 'spring' | 'winter'
+export type Occasion = 'date' | 'birthday' | 'spring' | 'winter' | 'defender' | 'valentine'
 export function occasionKind(category: string, icon: CategoryIcon): Occasion {
-  return category === 'new-year' ? 'winter' : icon === 'gift' ? 'birthday' : icon === 'flower' ? 'spring' : 'date'
+  return category === 'february-23' ? 'defender' : category === 'valentine' ? 'valentine' : category === 'new-year' ? 'winter' : icon === 'gift' ? 'birthday' : icon === 'flower' ? 'spring' : 'date'
+}
+
+export function occasionForAudience(category: string, audience: Audience): string {
+  if (category === 'spring' && audience === 'him') return 'february-23'
+  if (category === 'february-23' && audience === 'her') return 'spring'
+  return category
+}
+export function categoryVisible(category: string, audience: Audience): boolean {
+  return occasionForAudience(category, audience) === category
 }
 
 type Palette = [accent: string, hover: string, soft: string, surface: string, ink: string]
@@ -19,6 +28,14 @@ const palettes: Record<Occasion, Record<Audience, Palette>> = {
   spring: {
     her: ['#b33268', '#942752', '#f8dce7', '#fff7fa', '#92375d'],
     him: ['#a7466d', '#8d375a', '#f3dfe8', '#fbf6f8', '#87405d'],
+  },
+  defender: {
+    her: ['#526747', '#43573a', '#e4eadb', '#f7f9f3', '#45583b'],
+    him: ['#345d7d', '#284b67', '#dce8f2', '#f4f8fb', '#304f6b'],
+  },
+  valentine: {
+    her: ['#ad315e', '#8f264b', '#f8dce7', '#fff6fa', '#913350'],
+    him: ['#783c64', '#633052', '#eee0ec', '#faf6fa', '#693653'],
   },
   winter: {
     her: ['#3b719c', '#305c80', '#dcecf9', '#f3f9fe', '#365e81'],
@@ -39,6 +56,8 @@ export function preferredTheme(occasion: Occasion, audience: Audience, themes: T
     date: { her: ['rose', 'peach', 'lavender'], him: ['sage', 'midnight', 'cream'] },
     birthday: { her: ['lavender', 'peach', 'rose'], him: ['cream', 'peach', 'midnight'] },
     spring: { her: ['rose', 'lavender', 'peach'], him: ['rose', 'lavender', 'cream'] },
+    defender: { her: ['olive', 'navy', 'cream'], him: ['navy', 'olive', 'midnight'] },
+    valentine: { her: ['berry', 'rose', 'lavender'], him: ['berry', 'navy', 'midnight'] },
     winter: { her: ['lavender', 'midnight', 'cream'], him: ['midnight', 'lavender', 'cream'] },
   }
   return preferences[occasion][audience].find(theme => themes.includes(theme))

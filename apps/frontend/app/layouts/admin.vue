@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard } from '@lucide/vue'
+import { LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
@@ -9,21 +9,47 @@ const account = useState<AccountView | null>('admin-account', () => null)
 const pending = ref(true)
 const error = ref('')
 const route = useRoute()
+const mobile = ref(false)
+const desktopCollapsed = useState('admin-sidebar-collapsed', () => false)
+const mobileExpanded = ref(false)
+const collapsed = computed(() => mobile.value ? !mobileExpanded.value : desktopCollapsed.value)
+let viewport: MediaQueryList | undefined
+function syncViewport() {
+  mobile.value = viewport?.matches ?? false
+  mobileExpanded.value = false
+}
+function toggleSidebar() {
+  if (mobile.value) mobileExpanded.value = !mobileExpanded.value
+  else desktopCollapsed.value = !desktopCollapsed.value
+}
+function closeMobile() { if (mobile.value) mobileExpanded.value = false }
+function onEscape(event: KeyboardEvent) { if (event.key === 'Escape') closeMobile() }
+onMounted(() => {
+  viewport = window.matchMedia('(max-width: 799px)')
+  syncViewport()
+  viewport.addEventListener('change', syncViewport)
+  window.addEventListener('keydown', onEscape)
+})
+onBeforeUnmount(() => {
+  viewport?.removeEventListener('change', syncViewport)
+  window.removeEventListener('keydown', onEscape)
+})
+watch(() => route.path, closeMobile)
 const links = [
-  { to: '/admin/community', label: 'Отзывы и партнёры', icon: Users },
   { to: '/admin', label: 'Обзор', icon: LayoutDashboard },
+  { to: '/admin/community', label: 'Отзывы и партнёры', icon: MessageSquareHeart },
   { to: '/admin/branding', label: 'Настройки бренда', icon: Palette },
-  { to: '/admin/accounts', label: 'Администраторы', icon: Users },
+  { to: '/admin/accounts', label: 'Администраторы', icon: ShieldCheck },
   { to: '/admin/creators', label: 'Пользователи', icon: Users },
   { to: '/admin/catalog', label: 'Шаблоны и категории', icon: Layers },
   { to: '/admin/payments', label: 'Платежи', icon: CreditCard },
-  { to: '/admin/stars', label: 'Telegram Stars', icon: CreditCard },
-  { to: '/admin/operations', label: 'Очереди и безопасность', icon: History },
+  { to: '/admin/stars', label: 'Telegram Stars', icon: Star },
+  { to: '/admin/operations', label: 'Очереди и безопасность', icon: Activity },
   { to: '/admin/invitations', label: 'Открытки', icon: Mail },
   { to: '/admin/media', label: 'Мультимедиа', icon: Image },
-  { to: '/admin/support', label: 'Поддержка', icon: Mail },
-  { to: '/admin/metrica', label: 'Яндекс Метрика', icon: LayoutDashboard },
-  { to: '/admin/legal', label: 'Юридические документы', icon: Layers },
+  { to: '/admin/support', label: 'Поддержка', icon: MessagesSquare },
+  { to: '/admin/metrica', label: 'Яндекс Метрика', icon: ChartNoAxesCombined },
+  { to: '/admin/legal', label: 'Юридические документы', icon: FileText },
   { to: '/admin/audit', label: 'Журнал изменений', icon: History },
 ]
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
@@ -51,18 +77,25 @@ async function logout() {
 </script>
 
 <template>
-  <div v-if="account && !pending" class="admin-layout">
+  <div v-if="account && !pending" class="admin-layout" :data-collapsed="collapsed" :data-mobile="mobile">
     <aside class="admin-sidebar">
-      <div class="admin-brand"><div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div><small>{{ account.login }}</small></div>
-      <nav class="admin-nav" aria-label="Разделы управления">
-        <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-current="route.path === link.to ? 'page' : undefined"><component :is="link.icon" :size="19" aria-hidden="true" /><span>{{ link.label }}</span></NuxtLink>
+      <div class="admin-sidebar-header">
+      <button type="button" class="admin-collapse" :aria-expanded="!collapsed" aria-controls="admin-navigation" :aria-label="collapsed ? 'Развернуть меню' : 'Свернуть меню'" :title="collapsed ? 'Развернуть меню' : 'Свернуть меню'" @click="toggleSidebar"><ChevronLeft :size="17" aria-hidden="true" /></button>
+      <div class="admin-brand"><div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div></div>
+      </div>
+      <nav id="admin-navigation" class="admin-nav" aria-label="Разделы управления">
+        <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" data-magnetic-group data-magnetic :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion" data-magnetic-motion><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
       </nav>
       <div class="admin-sidebar-actions">
-        <NuxtLink to="/" class="admin-external"><ExternalLink :size="17" aria-hidden="true" /> На сайт</NuxtLink>
-        <BaseButton variant="secondary" @click="logout"><LogOut :size="17" aria-hidden="true" /> Выйти</BaseButton>
+        <div class="admin-profile" aria-label="Текущий аккаунт">
+          <strong class="admin-profile-login" :title="account.login">{{ account.login }}</strong>
+          <NuxtLink to="/" class="admin-profile-action" aria-label="На сайт" title="На сайт"><ExternalLink :size="18" aria-hidden="true" /></NuxtLink>
+          <button type="button" class="admin-profile-action" aria-label="Выйти" title="Выйти" @click="logout"><LogOut :size="18" aria-hidden="true" /></button>
+        </div>
       </div>
     </aside>
-    <div class="admin-main"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><slot /></div>
+    <button v-if="mobile && !collapsed" type="button" class="admin-mobile-dismiss" aria-label="Закрыть меню" @click="closeMobile" />
+    <div class="admin-main" :inert="mobile && !collapsed"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><slot /></div>
   </div>
   <main v-else class="site-shell auth-shell">
     <p v-if="pending" role="status">Проверка сессии…</p>

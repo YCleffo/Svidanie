@@ -20,11 +20,13 @@ Decision = Literal["accepted", "declined", "finished"]
 ResponseMode = Literal["greeting", "invitation"]
 MEETING_FIELDS: tuple[Choice, ...] = ("date", "time", "place", "food", "drinks", "activity")
 ChoiceOwner = Literal["author", "recipient", "omitted"]
-GiftKind = Literal["birthday", "winter", "spring"]
+GiftKind = Literal["birthday", "winter", "spring", "defender", "valentine"]
 GIFT_CATEGORIES: dict[str, GiftKind] = {
     "birthday": "birthday",
     "new-year": "winter",
     "spring": "spring",
+    "february-23": "defender",
+    "valentine": "valentine",
 }
 
 

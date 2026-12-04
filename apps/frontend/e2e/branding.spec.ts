@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import type { BrandingView } from '../shared/types/branding'
+import { neutralBranding, type BrandingView } from '../shared/types/branding'
 
 test('public branding is neutral and administrative settings require authentication', async ({ request, baseURL }) => {
   const result = await request.get('/api/branding')
@@ -68,4 +68,24 @@ test('administrator updates branding, SSR and feature flag without rebuild', asy
     const restored = await page.request.put('/api/admin/branding', { headers: { Origin: baseURL }, data: { ...original, revision: current.revision } })
     expect(restored.ok()).toBeTruthy()
   }
+})
+
+
+test('branding editor preserves existing global accent without exposing an ambiguous color field', async ({ page }) => {
+  const branding: BrandingView = { ...neutralBranding(), primaryColor: '#654789', revision: 1 }
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/branding', async route => {
+    if (route.request().method() === 'PUT') {
+      const body = route.request().postDataJSON() as BrandingView
+      expect(body.primaryColor).toBe(branding.primaryColor)
+      expect(body.name).toBe('Тестовый бренд')
+      await route.fulfill({ json: { ...body, revision: 2 } })
+    } else await route.fulfill({ json: branding })
+  })
+  await page.goto('/admin/branding')
+  await expect(page.getByLabel('Название сервиса')).toHaveValue('Lovrenta')
+  await expect(page.locator('input[type="color"]')).toHaveCount(0)
+  await page.getByLabel('Название сервиса').fill('Тестовый бренд')
+  await page.getByRole('button', { name: 'Сохранить', exact: true }).click()
+  await expect(page.getByText('Настройки сохранены.')).toBeVisible()
 })

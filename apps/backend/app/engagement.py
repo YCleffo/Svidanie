@@ -293,6 +293,8 @@ async def moderation_queue(
     review_status: Literal["all", "pending", "approved", "rejected"] = "all",
     review_offset: Annotated[int | None, Field(ge=0)] = None,
     partner_offset: Annotated[int | None, Field(ge=0)] = None,
+    review_limit: Annotated[int, Field(ge=1, le=100)] = 30,
+    partner_limit: Annotated[int, Field(ge=1, le=100)] = 30,
 ) -> dict[str, object]:
     response.headers["Cache-Control"] = "private, no-store"
     async with sessions() as db:
@@ -307,7 +309,7 @@ async def moderation_queue(
                     Review.id,
                 )
                 .offset(offset if review_offset is None else review_offset)
-                .limit(31)
+                .limit(review_limit + 1)
             )
         )
         partners = list(
@@ -315,20 +317,21 @@ async def moderation_queue(
                 select(Partner)
                 .order_by(Partner.created_at.desc(), Partner.id)
                 .offset(offset if partner_offset is None else partner_offset)
-                .limit(31)
+                .limit(partner_limit + 1)
             )
         )
         counts = dict(
             (await db.execute(select(Review.status, func.count()).group_by(Review.status))).all()
         )
         return {
-            "reviews": [review_view(r) for r in reviews[:30]],
-            "partners": [partner_view(r) for r in partners[:30]],
+            "reviews": [review_view(r) for r in reviews[:review_limit]],
+            "partners": [partner_view(r) for r in partners[:partner_limit]],
             "review_counts": {
                 status: counts.get(status, 0) for status in ("pending", "approved", "rejected")
             },
-            "reviews_more": len(reviews) > 30,
-            "partners_more": len(partners) > 30,
+            "partners_total": await db.scalar(select(func.count()).select_from(Partner)) or 0,
+            "reviews_more": len(reviews) > review_limit,
+            "partners_more": len(partners) > partner_limit,
         }
 
 

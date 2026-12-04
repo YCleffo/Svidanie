@@ -136,12 +136,14 @@ export function meetingAnswers(plan: MeetingPlan | null | undefined, answers: Re
   return collectAnswers(choiceFields.map(field => field.id), result)
 }
 
-export type GiftKind = 'birthday' | 'winter' | 'spring'
+export type GiftKind = 'birthday' | 'winter' | 'spring' | 'defender' | 'valentine'
 export interface GiftPlan { kind: GiftKind, surprise: string, handover: string }
 export interface GiftReply { choice: string, note: string }
-export const giftKinds = new Map<string, GiftKind>([['birthday', 'birthday'], ['new-year', 'winter'], ['spring', 'spring']])
+export const giftKinds = new Map<string, GiftKind>([['birthday', 'birthday'], ['new-year', 'winter'], ['spring', 'spring'], ['february-23', 'defender'], ['valentine', 'valentine']])
 export const giftProfiles = {
   birthday: { heading: 'Подарок на день рождения', question: 'Какой подарок тебя порадует?', choices: ['Впечатление', 'Книга', 'Что-то для хобби', 'Сюрприз на твой выбор'] },
   winter: { heading: 'Сюрприз под ёлкой', question: 'Что добавит новогоднего настроения?', choices: ['Зимняя прогулка', 'Вечер с какао', 'Подарок под ёлкой', 'Новогодний сюрприз'] },
+  defender: { heading: 'Сюрприз к 23 Февраля', question: 'Что тебя порадует?', choices: ['Впечатление', 'Подарок для хобби', 'Вечер вдвоём', 'Сюрприз на твой выбор'] },
+  valentine: { heading: 'Романтический сюрприз', question: 'Что тебе хотелось бы?', choices: ['Ужин вдвоём', 'Прогулка', 'Любимый десерт', 'Сюрприз на твой выбор'] },
   spring: { heading: 'Весенний сюрприз', question: 'Что тебя порадует 8 Марта?', choices: ['Букет', 'Любимый десерт', 'Прогулка вдвоём', 'Сюрприз на твой выбор'] },
 } satisfies Record<GiftKind, { heading: string, question: string, choices: string[] }>

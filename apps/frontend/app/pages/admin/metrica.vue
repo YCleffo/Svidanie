@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { MetricaStatus, MetricaCounter, MetricaReport } from '#shared/types/metrica'
@@ -18,7 +19,7 @@ const report = ref<MetricaReport | null>(null)
 const trend = ref<MetricaReport | null>(null)
 const tab = ref('overview')
 const offset = ref(1)
-const pageSize = 20
+const pageSize = ref(15)
 const today = () => new Date().toISOString().slice(0, 10)
 const end = ref(today())
 const start = ref(new Date(Date.now() - 29 * 86400000).toISOString().slice(0, 10))
@@ -71,7 +72,7 @@ async function fetchReport(force = false) {
   if (!status.value?.counter_id) return
   if (!validPeriod.value) { error.value = 'Выберите период не более 366 дней без будущих дат.'; return }
   report.value = null; trend.value = null
-  const query = { start: start.value, end: end.value, limit: pageSize, offset: offset.value, force }
+  const query = { start: start.value, end: end.value, limit: pageSize.value, offset: offset.value, force }
   report.value = await $fetch<MetricaReport>(api + '/report/' + tab.value, { query })
   if (tab.value === 'overview') {
     try { trend.value = await $fetch<MetricaReport>(api + '/report/timeseries', { query }) }
@@ -131,10 +132,11 @@ function applyPreset(days: number) {
   period.value = days; end.value = today(); start.value = new Date(Date.parse(end.value) - (days - 1) * 86400000).toISOString().slice(0, 10)
   offset.value = 1; void refresh()
 }
-function changePage(delta: number) {
-  offset.value = Math.max(1, offset.value + delta * pageSize)
-  void refresh()
+function changePage(value: { offset: number, limit: number }) {
+  offset.value = value.offset + 1; pageSize.value = value.limit
+  if (tab.value !== 'timeseries') void refresh()
 }
+const tableRows = computed(() => tab.value === 'timeseries' ? (report.value?.rows ?? []).slice(offset.value - 1, offset.value - 1 + pageSize.value) : report.value?.rows ?? [])
 const chartRows = computed(() => trend.value?.rows ?? [])
 const chartSeries = computed(() => {
   const rows = chartRows.value
@@ -222,10 +224,10 @@ onMounted(initialize)
           </div>
           <template v-if="showTable && report">
             <div v-if="report.rows.length" class="metrica-table-wrap">
-              <table class="metrica-table"><thead><tr><th scope="col">{{ tab === 'timeseries' ? 'Дата' : activeLabel }}</th><th v-for="metric in report.columns" :key="metric" scope="col">{{ metricLabels[metric] || metric }}</th></tr></thead><tbody><tr v-for="(row, index) in report.rows" :key="index"><th scope="row">{{ row.label }}</th><td v-for="(value, column) in row.values" :key="column">{{ formatMetric(value, report.columns[column] || '') }}</td></tr></tbody></table>
+              <table class="metrica-table"><thead><tr><th scope="col">{{ tab === 'timeseries' ? 'Дата' : activeLabel }}</th><th v-for="metric in report.columns" :key="metric" scope="col">{{ metricLabels[metric] || metric }}</th></tr></thead><tbody><tr v-for="(row, index) in tableRows" :key="index"><th scope="row">{{ row.label }}</th><td v-for="(value, column) in row.values" :key="column">{{ formatMetric(value, report.columns[column] || '') }}</td></tr></tbody></table>
             </div>
             <p v-else class="metrica-muted">За выбранный период данных нет.</p>
-            <div v-if="tab !== 'timeseries'" class="metrica-actions"><small>{{ report.total_rows ? 'Строк: ' + report.total_rows : '' }}</small><BaseButton v-if="offset > 1" variant="secondary" :disabled="busy" @click="changePage(-1)">Назад</BaseButton><BaseButton v-if="offset - 1 + report.rows.length < report.total_rows && report.rows.length === pageSize" variant="secondary" :disabled="busy" @click="changePage(1)">Далее</BaseButton></div>
+            <BasePagination :total="tab === 'timeseries' ? report.rows.length : Math.min(report.total_rows, 10000)" :offset="offset - 1" :limit="pageSize" :disabled="busy" @change="changePage" />
           </template>
           <p v-if="!busy && !report && !error" class="metrica-muted">Выберите период и отчёт.</p>
         </section>

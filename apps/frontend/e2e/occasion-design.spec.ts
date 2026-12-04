@@ -11,7 +11,7 @@ for (const item of [
       await page.goto(item.path)
       await expect(page.locator('.landing-page')).toHaveAttribute('data-occasion', item.kind)
       await expect(page.locator('.cta-mascot')).toHaveAttribute('data-mascot', item.mascot)
-      await expect(page.locator('.landing-step')).toHaveCount(item.steps)
+      await expect(page.locator('article.landing-step')).toHaveCount(item.steps)
       await expect(page.getByRole('button', { name: item.question })).toBeVisible()
       await expect(page.locator('.landing-action')).toHaveCSS('background-image', 'none')
       const video = page.locator('.occasion-demo video')

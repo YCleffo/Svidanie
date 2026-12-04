@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Heart } from '@lucide/vue'
+defineProps<{ audience?: 'her' | 'him' }>()
 const { branding, displayName } = useBranding()
 const opened = useState('cookie-settings-open', () => false)
 </script>
@@ -7,7 +8,7 @@ const opened = useState('cookie-settings-open', () => false)
   <footer class="legal-footer site-shell">
     <NuxtLink to="/" class="footer-brand" :aria-label="displayName + ' — на главную'"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" width="88" height="88"><Heart v-else :size="36" aria-hidden="true" /></NuxtLink>
     <nav aria-label="Правовая информация" class="flex flex-wrap justify-center gap-x-5 gap-y-3">
-      <NuxtLink to="/offer">Публичная оферта</NuxtLink><NuxtLink to="/privacy">Конфиденциальность</NuxtLink><NuxtLink to="/cookies">Политика cookies</NuxtLink><NuxtLink to="/consent">Обработка данных</NuxtLink><button type="button" @click="opened = true">Настройки cookies</button><NuxtLink to="/date">Свидания</NuxtLink><NuxtLink to="/birthday">День рождения</NuxtLink><NuxtLink to="/march-8">8 Марта</NuxtLink><NuxtLink to="/partners">Партнёрская программа</NuxtLink><NuxtLink to="/account">Личный кабинет</NuxtLink>
+      <NuxtLink to="/offer">Публичная оферта</NuxtLink><NuxtLink to="/privacy">Конфиденциальность</NuxtLink><NuxtLink to="/cookies">Политика cookies</NuxtLink><NuxtLink to="/consent">Обработка данных</NuxtLink><button type="button" @click="opened = true">Настройки cookies</button><NuxtLink to="/date">Свидания</NuxtLink><NuxtLink to="/birthday">День рождения</NuxtLink><NuxtLink v-if="audience !== 'him'" to="/march-8">8 Марта</NuxtLink><NuxtLink v-if="audience !== 'her'" to="/february-23">23 Февраля</NuxtLink><NuxtLink to="/valentine">День святого Валентина</NuxtLink><NuxtLink to="/partners">Партнёрская программа</NuxtLink><NuxtLink to="/account">Личный кабинет</NuxtLink>
       <NuxtLink to="/support">Поддержка</NuxtLink>
       <a v-if="branding.supportTelegram" :href="'https://t.me/' + branding.supportTelegram" target="_blank" rel="noopener noreferrer">Поддержка в Telegram</a>
       <a v-if="branding.contactEmail" :href="'mailto:' + branding.contactEmail">{{ branding.contactEmail }}</a>

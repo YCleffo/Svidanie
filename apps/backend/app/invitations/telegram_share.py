@@ -32,7 +32,7 @@ from app.invitations.models import Invitation
 
 router = APIRouter(prefix="/api", tags=["telegram"])
 Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
-Kind = Literal["date", "birthday", "spring", "winter", "surprise"]
+Kind = Literal["date", "birthday", "spring", "winter", "defender", "valentine", "surprise"]
 
 
 class PreparedShare(BaseModel):
@@ -55,6 +55,10 @@ def preview_kind(row: Invitation) -> Kind:
         return "birthday"
     if category == "spring":
         return "spring"
+    if category == "february-23":
+        return "defender"
+    if category == "valentine":
+        return "valentine"
     if category == "new-year":
         return "winter"
     return "surprise"
@@ -65,6 +69,8 @@ def share_copy(kind: Kind) -> tuple[str, str]:
         "date": ("У меня к тебе предложение 💌", "Тык сюда — там кое-что для тебя"),
         "birthday": ("Для тебя маленький праздничный сюрприз 🎁", "Тык сюда — открывай!"),
         "spring": ("Для тебя немного весны 🌷", "Тык сюда — открывай!"),
+        "defender": ("Для тебя праздничный сюрприз ⭐", "Тык сюда — открывай!"),
+        "valentine": ("Для тебя маленькая валентинка 💌", "Тык сюда — открывай!"),
         "winter": ("Для тебя немного новогоднего волшебства ✨", "Тык сюда — открывай!"),
         "surprise": ("Псс… тут кое-что для тебя 💌", "Тык сюда — это тебе!"),
     }[kind]

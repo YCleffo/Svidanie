@@ -6,15 +6,44 @@ interface Magnetic {
   position: Point
   target: Point
   velocity: Point
+  settleAt: number | null
+  originalTranslate: string
+  originalTransform: string
+  originalWillChange: string
 }
 const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .cookie-actions button'
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
+const settleDelay = 120
+
+// Snap the actual painted origin, not just its displacement, to the device grid.
+// Pick a grid point inside the original travel bounds.
+function pixelTarget(origin: number, target: number, min: number, max: number, dpr: number) {
+  const first = Math.ceil((origin + min) * dpr - 1e-6)
+  const last = Math.floor((origin + max) * dpr + 1e-6)
+  if (first > last) return target
+  return Math.max(first, Math.min(last, Math.round((origin + target) * dpr))) / dpr - origin
+}
+
+function settledTarget(state: Magnetic): Point {
+  const bounds = state.motion.getBoundingClientRect()
+  const x = bounds.left - state.position.x
+  const y = bounds.top - state.position.y
+  const cap = limits(state.host)
+  const dpr = window.devicePixelRatio || 1
+  const minX = Math.max(-cap.x, Math.min(0, -x))
+  const maxX = Math.min(cap.x, Math.max(0, document.documentElement.clientWidth - x - bounds.width))
+  return {
+    x: pixelTarget(x, state.target.x, minX, maxX, dpr),
+    y: pixelTarget(y, state.target.y, -cap.y, cap.y, dpr),
+  }
+}
 const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .constructor-shell .ui-button, .cookie-actions button'
 function limits(host: HTMLElement) {
+  if (host.matches('.admin-nav a')) return { strength: .025, x: 2, y: 1 }
   if (host.matches('.faq-item')) return { strength: .035, x: 4, y: 2 }
   if (host.matches('.base-segmented, .player-controls button')) return { strength: .04, x: 2, y: 2 }
   if (host.matches(compactSelector)) return { strength: .025, x: 1.5, y: 1.5 }
-  if (host.matches('.landing-card-wrap, .local-media-preview')) return { strength: .055, x: 5, y: 5 }
+  if (host.matches('.landing-card-host, .local-media-preview')) return { strength: .055, x: 5, y: 5 }
   return { strength: .12, x: 12, y: 7 }
 }
 
@@ -39,7 +68,9 @@ export default defineNuxtPlugin((nuxtApp) => {
   let previous = 0
 
   function clear(state: Magnetic) {
-    state.motion.style.removeProperty('translate')
+    state.motion.style.translate = state.originalTranslate
+    if (state.host.matches('.admin-nav a')) state.motion.style.transform = state.originalTransform
+    state.motion.style.willChange = state.originalWillChange
     states.delete(state.host)
   }
   function reset() {
@@ -58,6 +89,12 @@ export default defineNuxtPlugin((nuxtApp) => {
         if (active === state) active = undefined
         continue
       }
+      if (state === active && state.settleAt !== null) {
+        if (now >= state.settleAt) {
+          state.target = settledTarget(state)
+          state.settleAt = null
+        } else moving = true
+      }
       const duration = state === active ? 75 : 95
       const x = spring(state.position.x, state.velocity.x, state.target.x, dt, duration)
       const y = spring(state.position.y, state.velocity.y, state.target.y, dt, duration)
@@ -67,27 +104,37 @@ export default defineNuxtPlugin((nuxtApp) => {
         x: state.position.x === x.position ? x.velocity : 0,
         y: state.position.y === y.position ? y.velocity : 0,
       }
-      const done = Math.abs(state.target.x - state.position.x) < .035 && Math.abs(state.target.y - state.position.y) < .035
+      const adminFace = state.host.matches('.admin-nav a')
+      const epsilon = .005
+      const done = Math.abs(state.target.x - state.position.x) < epsilon && Math.abs(state.target.y - state.position.y) < epsilon
         && Math.abs(state.velocity.x) < .001 && Math.abs(state.velocity.y) < .001
       if (done) {
         state.position = { ...state.target }
         state.velocity = { x: 0, y: 0 }
         if (state !== active) { clear(state); continue }
       } else moving = true
-      state.motion.style.translate = state.position.x.toFixed(3) + 'px ' + state.position.y.toFixed(3) + 'px'
+      if (adminFace) {
+        // Paint the entire face together, including its background and text.
+        state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', transform' : 'transform'
+        state.motion.style.transform = 'translate3d(' + state.position.x.toFixed(5) + 'px, ' + state.position.y.toFixed(5) + 'px, 0)'
+      } else {
+        state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', translate' : 'translate'
+        state.motion.style.translate = state.position.x.toFixed(5) + 'px ' + state.position.y.toFixed(5) + 'px'
+      }
     }
     if (moving) frame = requestAnimationFrame(tick)
     else previous = 0
   }
   function schedule() { if (!frame) frame = requestAnimationFrame(tick) }
   function release() {
-    if (active) { active.target = { x: 0, y: 0 }; active = undefined; schedule() }
+    if (active) { active.target = { x: 0, y: 0 }; active.settleAt = null; active = undefined; schedule() }
   }
   function pointer(event: PointerEvent) {
     if (event.pointerType !== 'mouse' || !media.matches || paused.value || document.hidden) {
       reset(); return
     }
     const element = event.target instanceof Element ? event.target : null
+    if (element?.closest('.admin-layout') && !element.closest('.admin-nav')) { release(); return }
     // Grouped decorations and their button share one translation and a stable hit area.
     const group = element?.closest<HTMLElement>('[data-magnetic-group]')
     let host = group ?? element?.closest<HTMLElement>(selector)
@@ -100,9 +147,17 @@ export default defineNuxtPlugin((nuxtApp) => {
           && event.clientY >= rect.top && event.clientY <= rect.bottom
       })
     }
+    const adminNav = element?.closest<HTMLElement>('.admin-nav')
+    if (adminNav) {
+      host = Array.from(adminNav.querySelectorAll<HTMLElement>('a[data-magnetic]')).find(item => {
+        const rect = item.getBoundingClientRect()
+        return event.clientX >= rect.left && event.clientX <= rect.right
+          && event.clientY >= rect.top && event.clientY <= rect.bottom
+      })
+    }
     // A translated control must not lose hover simply because it moved under the cursor.
     // Keep the original layout rectangle as a hit area until the pointer actually leaves it.
-    if (!host && !faq && active?.host.isConnected) {
+    if (!host && !faq && !adminNav && active?.host.isConnected) {
       const bounds = active.host.getBoundingClientRect()
       const own = active.motion === active.host ? active.position : { x: 0, y: 0 }
       const x = event.clientX - bounds.left + own.x
@@ -115,7 +170,11 @@ export default defineNuxtPlugin((nuxtApp) => {
     if (active?.host !== host) {
       release()
       const motion = host.querySelector<HTMLElement>('[data-magnetic-motion]') ?? host
-      active = states.get(host) ?? { host, motion, position: { x: 0, y: 0 }, target: { x: 0, y: 0 }, velocity: { x: 0, y: 0 } }
+      active = states.get(host) ?? {
+        host, motion, position: { x: 0, y: 0 }, target: { x: 0, y: 0 }, velocity: { x: 0, y: 0 },
+        settleAt: null, originalTranslate: motion.style.translate,
+        originalTransform: motion.style.transform, originalWillChange: motion.style.willChange,
+      }
       states.set(host, active)
     }
     // An accordion's answer changes its height, but not its magnetic origin.
@@ -127,6 +186,19 @@ export default defineNuxtPlugin((nuxtApp) => {
     const x = bounds.left - own.x
     const y = bounds.top - own.y
     const cap = limits(host)
+    active.settleAt = performance.now() + settleDelay
+    if (host.matches('.landing-card-host, .admin-nav a')) {
+      const region = host.getBoundingClientRect()
+      const edge = Math.min(event.clientX - region.left, region.right - event.clientX, event.clientY - region.top, region.bottom - event.clientY)
+      const t = Math.max(0, Math.min(1, edge / 12))
+      const weight = t * t * (3 - 2 * t)
+      active.target = {
+        x: cap.x * Math.tanh((event.clientX - x - bounds.width / 2) / (bounds.width * .25)) * weight,
+        y: cap.y * Math.tanh((event.clientY - y - bounds.height / 2) / (bounds.height * .25)) * weight,
+      }
+      schedule()
+      return
+    }
     if (host.matches('.faq-item')) {
       const region = host.getBoundingClientRect()
       // Fade to zero at the fixed card edges so crossing gaps cannot switch

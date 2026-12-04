@@ -4,7 +4,7 @@ import { Heart, Sparkles, Gift, Flower2 } from '@lucide/vue'
 import type { LocalMedia } from '#shared/utils/media-preview'
 import { previewTitle, type PreviewDraft } from '#shared/utils/invitation-preview'
 
-const props = withDefaults(defineProps<{ draft: PreviewDraft, live?: boolean, backgroundMedia?: LocalMedia, active?: boolean }>(), { active: true, backgroundMedia: undefined })
+const props = withDefaults(defineProps<{ draft: PreviewDraft, live?: boolean, backgroundMedia?: LocalMedia, active?: boolean, copyVariants?: { title: string, message: string }[] }>(), { active: true, backgroundMedia: undefined })
 const video = useTemplateRef<HTMLVideoElement>('backgroundVideo')
 const paused = useState('ambient-disabled', () => false)
 const reduced = ref(false)
@@ -35,8 +35,20 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
       <div class="envelope-front" />
     </div>
     <p class="preview-kicker">Личное послание</p>
-    <h2>{{ previewTitle(draft) }}</h2>
-    <p class="preview-message">{{ draft.message.trim() || draft.defaultMessage }}</p>
+    <template v-if="copyVariants?.length">
+      <div class="card-copy-slot">
+        <span v-for="(item, index) in copyVariants" :key="index" class="card-title-measure" aria-hidden="true" inert>{{ item.title }}</span>
+        <h2>{{ previewTitle(draft) }}</h2>
+      </div>
+      <div class="card-copy-slot">
+        <span v-for="(item, index) in copyVariants" :key="index" class="preview-message card-copy-measure" aria-hidden="true" inert>{{ item.message }}</span>
+        <p class="preview-message">{{ draft.message.trim() || draft.defaultMessage }}</p>
+      </div>
+    </template>
+    <template v-else>
+      <h2>{{ previewTitle(draft) }}</h2>
+      <p class="preview-message">{{ draft.message.trim() || draft.defaultMessage }}</p>
+    </template>
     <span v-if="!live" class="preview-pill">Предпросмотр</span>
   </div>
 </template>
@@ -44,4 +56,8 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
 .card-media-background{position:absolute;inset:0;z-index:-2;overflow:hidden;pointer-events:none;border-radius:inherit}
 .card-media-background img,.card-media-background video{display:block;width:100%;height:100%;object-fit:cover;opacity:.42}
 .card-media-background::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--card-bg) 18%,transparent)}
+.card-copy-slot{display:grid;justify-items:center;align-items:center;width:100%;min-width:0}
+.card-copy-slot>*{grid-area:1/1;min-width:0;margin:0}
+.card-copy-slot h2,.card-title-measure{width:100%;font-family:var(--display-font);font-size:clamp(1.55rem,4vw,2.25rem);font-weight:750;line-height:1.18;overflow-wrap:anywhere;text-wrap:balance;min-height:2.36em;display:grid;place-items:center}
+.card-title-measure,.card-copy-measure{visibility:hidden;pointer-events:none;user-select:none}
 </style>

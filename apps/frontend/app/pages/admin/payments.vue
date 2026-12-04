@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -13,6 +14,7 @@ const addons = ref<AddonTariff[]>([])
 const rows = ref<AdminOrder[]>([])
 const total = ref(0)
 const offset = ref(0)
+const pageSize = ref(15)
 const filter = ref('')
 const modeFilter = ref('')
 const busy = ref(false)
@@ -21,6 +23,7 @@ const success = ref('')
 interface FinanceEvent { id: string, order_id: string, kind: 'capture' | 'refund', mode: string, amount_minor: number, cumulative_minor: number, source: string, created_at: string }
 const journal = ref<AdminPage<FinanceEvent>>({ items: [], total: 0 })
 const journalOffset = ref(0)
+const journalSize = ref(15)
 const target = ref<AdminOrder | null>(null)
 const confirmRefund = ref(false)
 const refunds = ref<Record<string, number>>({})
@@ -57,7 +60,7 @@ async function refundStars(row: AdminOrder) {
   finally { busy.value = false }
 }
 async function loadJournal() {
-  journal.value = await $fetch('/api/admin/finance/events', { query: { limit: 30, offset: journalOffset.value } })
+  journal.value = await $fetch('/api/admin/finance/events', { query: { limit: journalSize.value, offset: journalOffset.value } })
 }
 async function reconcile(row: AdminOrder, refund = false) {
   if (busy.value) return
@@ -80,7 +83,7 @@ async function load() {
   await loadJournal()
 }
 async function loadOrders() {
-  try { const result = await $fetch<AdminPage<AdminOrder>>('/api/admin/payments', { query: { limit: 30, offset: offset.value, status: filter.value || undefined, payment_mode: modeFilter.value || undefined } }); rows.value = result.items; total.value = result.total } catch { error.value = 'Не удалось загрузить заказы.' }
+  try { const result = await $fetch<AdminPage<AdminOrder>>('/api/admin/payments', { query: { limit: pageSize.value, offset: offset.value, status: filter.value || undefined, payment_mode: modeFilter.value || undefined } }); rows.value = result.items; total.value = result.total } catch { error.value = 'Не удалось загрузить заказы.' }
 }
 onMounted(async () => { try { await load() } catch { error.value = 'Не удалось загрузить платежи.' } })
 async function save() {
@@ -135,14 +138,14 @@ async function refresh(id: string) {
     </section>
     <section class="editor-panel editor-content"><h2>Заказы</h2><div class="analytics-toolbar"><label>Статус<select v-model="filter" class="ui-input" @change="offset = 0; loadOrders()"><option value="">Все</option><option v-for="(label, value) in paymentLabels" :key="value" :value="value">{{ label }}</option></select></label><label>Режим<select v-model="modeFilter" class="ui-input" @change="offset = 0; loadOrders()"><option value="">Все</option><option value="telegram_stars">Telegram Stars</option><option value="yookassa_live">Реальные</option><option value="yookassa_test">ЮKassa тест</option><option value="mock">Имитация</option></select></label></div><p>Всего: {{ total }}</p><p v-if="!rows.length">Заказов пока нет.</p>
       <article v-for="row in rows" :key="row.id" class="admin-record"><div><strong>{{ row.label }} · {{ paymentAmount(row.amount_minor, row.mode) }} · {{ paymentLabels[row.status] }}</strong><small>{{ row.mode }} · {{ row.id }}</small><small v-if="row.provider_id">ЮKassa ID: {{ row.provider_id }}</small></div><BaseButton v-if="['creating','pending'].includes(row.status)" variant="secondary" :disabled="busy" @click="refresh(row.id)">Проверить статус</BaseButton><div v-if="['succeeded','review'].includes(row.status)" class="flex flex-wrap gap-2"><small v-if="refunds[row.id] !== undefined">Возвращено: {{ paymentAmount(refunds[row.id]!, row.mode) }}</small><BaseButton variant="secondary" :disabled="busy" @click="reconcile(row)">Сверить</BaseButton><BaseButton v-if="row.mode === 'telegram_stars' && stars?.refunds_available && !row.benefits_revoked && refunds[row.id] !== row.amount_minor" variant="secondary" :disabled="busy" @click="starsTarget = row; confirmStarsRefund = true">Вернуть Stars</BaseButton><BaseButton v-if="config?.mode === 'mock' && row.mode === 'mock' && row.status === 'succeeded' && refunds[row.id] !== row.amount_minor" variant="secondary" :disabled="busy" @click="target = row; confirmRefund = true">Тестовый возврат</BaseButton><small v-if="providerRefunds[row.id]">{{ refundLabels[providerRefunds[row.id]!.status] ?? providerRefunds[row.id]!.status }}</small><BaseButton v-if="config?.test_refunds_available && row.mode === 'yookassa_test' && row.status === 'succeeded'" variant="secondary" :disabled="busy" @click="providerRefund = row; confirmProviderRefund = true">{{ providerRefunds[row.id] ? 'Проверить тестовый возврат ЮKassa' : 'Тестовый возврат ЮKassa' }}</BaseButton></div></article>
-      <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="offset === 0 || busy" @click="offset -= 30; loadOrders()">Назад</BaseButton><BaseButton variant="secondary" :disabled="offset + 30 >= total || busy" @click="offset += 30; loadOrders()">Далее</BaseButton></div>
+      <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="busy" label="Страницы заказов" @change="offset = $event.offset; pageSize = $event.limit; loadOrders()" />
     </section>
     <section class="editor-panel editor-content">
       <h2>Финансовый журнал</h2>
       <p>Подтверждённые поступления и возвраты. Возвраты Stars требуют отдельного разрешения на сервере и явного подтверждения.</p>
       <p>Всего: {{ journal.total }}</p>
       <article v-for="event in journal.items" :key="event.id" class="admin-record"><div><strong>{{ event.kind === 'capture' ? 'Поступление' : 'Возврат' }} · {{ paymentAmount(event.amount_minor, event.mode) }}</strong><small>{{ event.mode }} · {{ event.source }} · {{ new Date(event.created_at).toLocaleString('ru-RU') }}</small><small>{{ event.order_id }}</small></div></article>
-      <div class="analytics-toolbar"><BaseButton variant="secondary" :disabled="busy || journalOffset === 0" @click="journalOffset -= 30; loadJournal()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || journalOffset + 30 >= journal.total" @click="journalOffset += 30; loadJournal()">Далее</BaseButton></div>
+      <BasePagination :total="journal.total" :offset="journalOffset" :limit="journalSize" :disabled="busy" label="Страницы журнала" @change="journalOffset = $event.offset; journalSize = $event.limit; loadJournal()" />
     </section>
     <BaseDialog v-model="confirmStarsRefund" title="Возврат Telegram Stars"><p v-if="starsTarget">Вернуть {{ paymentAmount(starsTarget.amount_minor, starsTarget.mode) }} покупателю? Оплаченные права будут отменены после подтверждения Telegram.</p><BaseButton :disabled="busy || !starsTarget" @click="starsTarget && refundStars(starsTarget)">Подтвердить возврат Stars</BaseButton><BaseButton variant="secondary" @click="confirmStarsRefund = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="confirmProviderRefund" title="Тестовый возврат ЮKassa"><p v-if="providerRefund">Запросить или проверить полный возврат {{ rubles(providerRefund.amount_minor) }} в тестовом магазине? Операция не затрагивает реальные деньги.</p><BaseButton :disabled="busy || !providerRefund" @click="providerRefund && testProviderRefund(providerRefund)">Подтвердить тестовый возврат ЮKassa</BaseButton><BaseButton variant="secondary" @click="confirmProviderRefund = false">Отмена</BaseButton></BaseDialog>

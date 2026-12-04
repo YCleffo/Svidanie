@@ -2,7 +2,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from app.admin.contracts import AdminCreate
+from app.admin.contracts import AdminCreate, AdminEdit
 
 
 def test_login_normalization() -> None:
@@ -24,3 +24,20 @@ async def test_admin_api_anonymous(asgi_client: httpx.AsyncClient) -> None:
             headers={"Origin": "http://localhost:8077"},
         )
     ).status_code == 401
+
+
+def test_admin_edit_validation() -> None:
+    assert AdminEdit(login="  TEST ").login == "test"
+    assert AdminEdit(login="test").password is None
+    with pytest.raises(ValidationError):
+        AdminEdit(login="bad login")
+    with pytest.raises(ValidationError):
+        AdminEdit(login="test", password="short")
+
+
+@pytest.mark.anyio
+async def test_admin_mutation_anonymous(asgi_client: httpx.AsyncClient) -> None:
+    url = "/api/admin/accounts/00000000-0000-0000-0000-000000000001"
+    headers = {"Origin": "http://localhost:8077"}
+    assert (await asgi_client.put(url, json={"login": "test"}, headers=headers)).status_code == 401
+    assert (await asgi_client.delete(url, headers=headers)).status_code == 401

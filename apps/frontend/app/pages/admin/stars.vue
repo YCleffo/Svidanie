@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { RefreshCw, Star } from '@lucide/vue'
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { StarsConfig, AddonProduct } from '#shared/types/payments'
@@ -41,22 +43,21 @@ onMounted(load)
 </script>
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Telegram Stars</h1><p>Отдельные тарифы цифровых услуг в XTR.</p></div>
+    <div class="admin-page-toolbar"><div class="section-heading"><h1>Telegram Stars</h1><p>Тарифы цифровых услуг в XTR.</p></div><BaseButton variant="secondary" :disabled="busy" @click="load"><RefreshCw :size="16" aria-hidden="true" /> Обновить тарифы</BaseButton></div>
     <BaseNotice kind="info">{{ available ? "Приём Stars разрешён сервером. Доступны только включённые тарифы." : "Приём оплаты отключён. Настройка тарифов не активирует реальные платежи." }}</BaseNotice>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
-    <BaseButton variant="secondary" :disabled="busy" @click="load">Обновить тарифы</BaseButton>
     <div class="stars-tariffs">
       <form v-for="row in rows" :key="row.product" class="editor-panel editor-content" @submit.prevent="save(row)">
-        <h2>{{ titles[row.product] }}</h2>
+        <h2 class="stars-title"><Star :size="19" aria-hidden="true" />{{ titles[row.product] }}</h2>
         <label class="field">Название для счёта<input v-model="row.label" class="ui-input" required maxlength="100" :disabled="busy"></label>
         <label class="field">Цена, Stars (XTR)<input v-model.number="row.amount_xtr" class="ui-input" type="number" min="1" max="10000" step="1" required :disabled="busy"></label>
-        <label class="scenario-option"><input v-model="row.enabled" type="checkbox" :disabled="busy"> Подготовить тариф к запуску</label>
+        <BaseSwitch v-model="row.enabled" label="Тариф включён" :description="available ? 'Доступен для оплаты после сохранения.' : 'Станет доступен только после включения Stars на сервере.'" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить тариф</BaseButton>
       </form>
     </div>
   </main>
 </template>
 <style scoped>
-.stars-tariffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px;margin-top:14px}.stars-tariffs h2{font-weight:750}
+.stars-tariffs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:12px}.stars-tariffs form{align-content:start;grid-template-rows:auto auto auto 1fr auto}.stars-title{display:flex;align-items:center;gap:8px;font-weight:750}.stars-title svg{flex:none;color:var(--brand-primary)}
 </style>

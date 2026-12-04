@@ -17,6 +17,7 @@ const seo = computed(() => publicPage(canonicalPath.value))
 const title = computed(() => seo.value?.title || branding.value.seoTitle || displayName.value)
 const description = computed(() => seo.value?.description || branding.value.description)
 useHead(() => ({
+  htmlAttrs: { style: { '--site-brand-accent': branding.value.primaryColor } },
   title: title.value,
   titleTemplate: value => !value || value === displayName.value || value === branding.value.seoTitle ? (value || displayName.value) : value + ' — ' + displayName.value,
   meta: [

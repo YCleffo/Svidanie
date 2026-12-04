@@ -7,7 +7,7 @@ const paused = useState('ambient-disabled', () => false)
 <template>
   <WinterMascot v-if="kind === 'winter'" data-mascot="winter" :data-audience="audience" />
   <svg v-else class="occasion-mascot" :data-mascot="kind" :data-paused="paused" :data-audience="audience" viewBox="0 0 120 126" fill="none" aria-hidden="true">
-    <g v-if="kind === 'date'">
+    <g v-if="kind === 'date' || kind === 'valentine'">
       <ellipse cx="60" cy="116" rx="40" ry="5" fill="var(--occasion-accent)" opacity=".15"/>
       <path d="M14 57Q14 34 35 34Q49 34 60 49Q71 34 85 34Q106 34 106 57Q106 82 60 113Q14 82 14 57Z" fill="var(--occasion-soft)" stroke="var(--occasion-accent)" stroke-width="2.5"/>
       <path d="M26 54Q29 44 39 44" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
@@ -15,6 +15,13 @@ const paused = useState('ambient-disabled', () => false)
       <path d="M53 77Q60 84 67 77" stroke="#493d46" stroke-width="2.5" stroke-linecap="round"/>
       <path class="mascot-detail" d="M60 9Q48 0 43 10Q38 21 60 35Q82 21 77 10Q72 0 60 9Z" fill="var(--occasion-accent)" opacity=".8"/>
       <path d="m17 28 3-9m-6 3 9 3m76-9 3 9m-7-3 9-3" stroke="var(--occasion-accent)" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+    <g v-else-if="kind === 'defender'">
+      <ellipse cx="60" cy="116" rx="39" ry="5" fill="var(--occasion-accent)" opacity=".15"/>
+      <path d="M60 8 74 42 111 45 83 70 91 107 60 88 29 107 37 70 9 45 46 42Z" fill="var(--occasion-soft)" stroke="var(--occasion-accent)" stroke-width="3" stroke-linejoin="round"/>
+      <circle cx="48" cy="60" r="3" fill="var(--occasion-ink)"/><circle cx="72" cy="60" r="3" fill="var(--occasion-ink)"/>
+      <path d="M53 72Q60 79 67 72" stroke="var(--occasion-ink)" stroke-width="2.5" stroke-linecap="round"/>
+      <path class="mascot-detail" d="M18 16v14m-7-7h14m77 3v14m-7-7h14" stroke="var(--occasion-accent)" stroke-width="2.5" stroke-linecap="round"/>
     </g>
     <g v-else-if="kind === 'birthday'">
       <ellipse cx="60" cy="116" rx="40" ry="5" fill="#be9b91" opacity=".2"/>

@@ -10,6 +10,8 @@ const font = (family, subset) => readFileSync('node_modules/@fontsource-variable
 const latin = font('nunito', 'latin'), cyrillic = font('nunito', 'cyrillic')
 const fredoka = font('fredoka', 'latin')
 const designs = [
+  { name: 'defender', label: 'ЛИЧНОЕ ПОЗДРАВЛЕНИЕ', lines: ['Для тебя', 'сюрприз!'], lead: 'Тёплые слова уже ждут внутри.', bg: '#dce8f2', paper: '#f5f9ff', ink: '#345d7d', accent: '#7899b5', icon: 'star' },
+  { name: 'valentine', label: 'ЛИЧНАЯ ВАЛЕНТИНКА', lines: ['Маленькая', 'валентинка'], lead: 'Внутри — кое-что только для тебя.', bg: '#f8dce7', paper: '#fff6fa', ink: '#ad315e', accent: '#d45485', icon: 'heart' },
   { name: 'date', label: 'ЛИЧНОЕ ПРИГЛАШЕНИЕ', lines: ['Пойдём на', 'свидание?'], lead: 'Внутри — кое-что только для тебя.', bg: '#fcebf0', paper: '#fffafc', ink: '#8e2858', accent: '#d45485', icon: 'heart' },
   { name: 'birthday', label: 'ПРАЗДНИЧНЫЙ СЮРПРИЗ', lines: ['Для тебя', 'сюрприз!'], lead: 'Открой, чтобы узнать, что внутри.', bg: '#fbeedc', paper: '#fffcf7', ink: '#8c4f83', accent: '#c88854', icon: 'gift' },
   { name: 'spring', label: 'ВЕСЕННЕЕ ПОСЛАНИЕ', lines: ['Немного', 'весны для тебя'], lead: 'Тёплые слова уже ждут внутри.', bg: '#eaf3e6', paper: '#fafff8', ink: '#366c4e', accent: '#85a66b', icon: 'flower' },

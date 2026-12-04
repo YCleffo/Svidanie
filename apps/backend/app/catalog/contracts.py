@@ -3,7 +3,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Slug = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
-Theme = Literal["rose", "sage", "cream", "midnight", "lavender", "peach"]
+Theme = Literal["rose", "sage", "cream", "midnight", "lavender", "peach", "navy", "olive", "berry"]
 Choice = Literal["date", "time", "place", "food", "drinks", "activity"]
 Icon = Literal["heart", "gift", "flower"]
 Animation = Literal["none", "fade", "unfold", "celebrate", "bloom"]
@@ -86,7 +86,7 @@ class TemplateContent(Contract):
     label: str = Field(min_length=1, max_length=80)
     title: str = Field(min_length=1, max_length=120)
     message: str = Field(min_length=1, max_length=240)
-    themes: list[Theme] = Field(min_length=1, max_length=6)
+    themes: list[Theme] = Field(min_length=1, max_length=9)
     default_theme: Theme
     mode: Literal["greeting", "invitation"]
     animation: Animation = "none"

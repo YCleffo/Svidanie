@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import type { ModerationQueue, ModerationStatus } from '#shared/types/community'
 import { communityStatus } from '#shared/types/community'
@@ -12,6 +13,10 @@ const data = ref<ModerationQueue>({ reviews: [], partners: [], review_counts: { 
 const filter = ref<ReviewFilter>('pending')
 const reviewOffset = ref(0)
 const partnerOffset = ref(0)
+const reviewSize = ref(15)
+const partnerSize = ref(15)
+const reviewTotal = computed(() => filter.value === 'all' ? Object.values(data.value.review_counts).reduce((a,b) => a+b, 0) : data.value.review_counts[filter.value])
+const partnerTotal = computed(() => data.value.partners_total ?? partnerOffset.value + data.value.partners.length + Number(data.value.partners_more))
 const error = ref('')
 const busy = ref(false)
 const loaded = ref(false)
@@ -19,10 +24,10 @@ const notice = ref('')
 async function load() {
   busy.value = true
   try {
-    const query = { review_status: filter.value, review_offset: reviewOffset.value, partner_offset: partnerOffset.value }
+    const query = { review_status: filter.value, review_offset: reviewOffset.value, partner_offset: partnerOffset.value, review_limit: reviewSize.value, partner_limit: partnerSize.value }
     data.value = await $fetch<ModerationQueue>('/api/admin/community', { query })
     if (!data.value.reviews.length && reviewOffset.value > 0) {
-      reviewOffset.value = Math.max(0, reviewOffset.value - 30)
+      reviewOffset.value = Math.max(0, reviewOffset.value - reviewSize.value)
       data.value = await $fetch<ModerationQueue>('/api/admin/community', { query: { ...query, review_offset: reviewOffset.value } })
     }
     error.value = ''; loaded.value = true
@@ -61,10 +66,10 @@ async function moderate(kind: 'review' | 'partner', id: string, status: 'approve
       <strong>{{ row.alias }} · {{ row.rating }}/5 · {{ communityStatus[row.status] }}</strong><p class="review-text">{{ row.body }}</p>
       <div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div>
     </article>
-    <div v-if="reviewOffset || data.reviews_more" class="flex gap-2"><BaseButton variant="secondary" :disabled="busy || reviewOffset === 0" @click="reviewOffset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || !data.reviews_more" @click="reviewOffset += 30; load()">Далее</BaseButton></div>
+    <BasePagination :total="reviewTotal" :offset="reviewOffset" :limit="reviewSize" :disabled="busy || !!error" label="Страницы отзывов" @change="reviewOffset = $event.offset; reviewSize = $event.limit; load()" />
     <h2>Заявки партнёров</h2><p v-if="loaded && !busy && !error && !data.partners.length">Заявок пока нет.</p>
     <article v-for="row in data.partners" :key="row.id" class="editor-panel editor-content"><strong>{{ communityStatus[row.status] }}</strong><p>{{ row.description }}</p><p v-if="row.code">Код: {{ row.code }}</p><div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('partner',row.id,'approved')">Одобрить партнёра</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('partner',row.id,'rejected')">Отклонить партнёра</BaseButton></div></article>
-    <div v-if="partnerOffset || data.partners_more" class="flex gap-2"><BaseButton variant="secondary" :disabled="busy || partnerOffset === 0" @click="partnerOffset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || !data.partners_more" @click="partnerOffset += 30; load()">Далее</BaseButton></div>
+    <BasePagination :total="partnerTotal" :offset="partnerOffset" :limit="partnerSize" :disabled="busy || !!error" label="Страницы партнёров" @change="partnerOffset = $event.offset; partnerSize = $event.limit; load()" />
   </section>
 </template>
 <style scoped>

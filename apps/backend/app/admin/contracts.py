@@ -4,10 +4,9 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
-class AdminCreate(BaseModel):
+class AdminLogin(BaseModel):
     model_config = ConfigDict(extra="forbid")
     login: str = Field(min_length=1, max_length=100)
-    password: str = Field(min_length=12, max_length=128)
 
     @field_validator("login")
     @classmethod
@@ -18,6 +17,14 @@ class AdminCreate(BaseModel):
         ):
             raise ValueError("Invalid login")
         return normalized
+
+
+class AdminCreate(AdminLogin):
+    password: str = Field(min_length=12, max_length=128)
+
+
+class AdminEdit(AdminLogin):
+    password: str | None = Field(default=None, min_length=12, max_length=128)
 
 
 class AdminStatus(BaseModel):

@@ -10,6 +10,8 @@ const font = name => readFileSync('node_modules/@fontsource-variable/nunito/file
 const latin = font('latin'), cyrillic = font('cyrillic')
 const browser = await chromium.launch({ channel: process.env.E2E_USE_SYSTEM_CHROME === '1' ? 'chrome' : undefined })
 const designs = [
+  ['defender','С 23 Февраля!','Личное поздравление для него','#dce8f2','#345d7d','★'],
+  ['valentine','С Днём святого\nВалентина!','Подари маленькую валентинку','#f8dce7','#ad315e','♡'],
   ['home','Онлайн-открытки','Личное послание в один клик','#fcf1f4','#a8295e','♡'],
   ['date','Приглашение\nна свидание','Маленький сюрприз, большие чувства','#fcf1f4','#a8295e','♡'],
   ['birthday','С днём\nрождения!','Подари праздник близкому человеку','#faf0e6','#8052a0','✦'],

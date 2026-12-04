@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admin.audit import record
 from app.admin.contracts import (
     AdminCreate,
+    AdminEdit,
     AdminPage,
     AdminStatus,
     AdminView,
@@ -128,6 +129,59 @@ async def change_status(account_id: UUID, payload: AdminStatus, actor: Actor) ->
                 account.login,
             )
         return account_view(account)
+
+
+async def lock_other_account(db: AsyncSession, actor: AccountView, account_id: UUID) -> Account:
+    if account_id == actor.id:
+        raise HTTPException(409, "Cannot manage own account")
+    rows = await db.scalars(
+        select(Account)
+        .where(Account.id.in_([actor.id, account_id]))
+        .order_by(Account.id)
+        .with_for_update()
+    )
+    accounts_by_id = {row.id: row for row in rows}
+    admin = accounts_by_id.get(actor.id)
+    if admin is None or not admin.active or admin.role != "admin":
+        raise HTTPException(403, "Access denied")
+    account = accounts_by_id.get(account_id)
+    if account is None:
+        raise HTTPException(404, "Account not found")
+    return account
+
+
+@router.put("/accounts/{account_id}", dependencies=[Depends(same_origin)])
+async def edit_account(account_id: UUID, payload: AdminEdit, actor: Actor) -> AdminView:
+    if account_id == actor.id:
+        raise HTTPException(409, "Cannot manage own account")
+    encoded = None
+    if payload.password is not None:
+        encoded = await to_thread.run_sync(
+            hash_password, payload.password, limiter=password_limiter
+        )
+    try:
+        async with sessions() as db, db.begin():
+            account = await lock_other_account(db, actor, account_id)
+            if account.login != payload.login or encoded is not None:
+                account.login = payload.login
+                if encoded is not None:
+                    account.password_hash = encoded
+                account.failed_attempts = 0
+                account.locked_until = None
+                await db.execute(delete(Session).where(Session.account_id == account.id))
+                record(db, actor, "account.updated", str(account.id), account.login)
+                await db.flush()
+            return account_view(account)
+    except IntegrityError as exc:
+        raise HTTPException(409, "Login already exists") from exc
+
+
+@router.delete("/accounts/{account_id}", status_code=204, dependencies=[Depends(same_origin)])
+async def delete_account(account_id: UUID, actor: Actor) -> None:
+    async with sessions() as db, db.begin():
+        account = await lock_other_account(db, actor, account_id)
+        record(db, actor, "account.deleted", str(account.id), account.login)
+        await db.delete(account)
 
 
 @router.get("/audit")
