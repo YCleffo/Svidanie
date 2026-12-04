@@ -4,7 +4,7 @@ import { Heart, Sparkles, Gift, Flower2 } from '@lucide/vue'
 import type { LocalMedia } from '#shared/utils/media-preview'
 import { previewTitle, type PreviewDraft } from '#shared/utils/invitation-preview'
 
-const props = withDefaults(defineProps<{ draft: PreviewDraft, live?: boolean, backgroundMedia?: LocalMedia, active?: boolean, copyVariants?: { title: string, message: string }[] }>(), { active: true, backgroundMedia: undefined })
+const props = withDefaults(defineProps<{ draft: PreviewDraft, live?: boolean, backgroundMedia?: LocalMedia, active?: boolean, copyVariants?: { title: string, message: string }[] }>(), { active: true, backgroundMedia: undefined, copyVariants: undefined })
 const video = useTemplateRef<HTMLVideoElement>('backgroundVideo')
 const paused = useState('ambient-disabled', () => false)
 const reduced = ref(false)

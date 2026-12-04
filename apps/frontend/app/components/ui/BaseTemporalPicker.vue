@@ -18,7 +18,6 @@ watch(expanded, async (open, _, onCleanup) => {
   if (!open || !floating.value) return
   let cancelled = false
   let frame = 0
-  let observer: ResizeObserver | undefined
   const viewport = window.visualViewport
   const schedule = () => {
     if (!frame) frame = requestAnimationFrame(position)
@@ -53,18 +52,20 @@ watch(expanded, async (open, _, onCleanup) => {
   onCleanup(() => {
     cancelled = true
     cancelAnimationFrame(frame)
-    observer?.disconnect()
-    window.removeEventListener('scroll', onScroll, true)
-    window.removeEventListener('resize', schedule)
-    viewport?.removeEventListener('resize', schedule)
-    viewport?.removeEventListener('scroll', schedule)
   })
   await nextTick()
   if (cancelled || !panel.value || !input.value) return
   panel.value.showPopover()
   position()
   if (cancelled) return
-  observer = new ResizeObserver(schedule)
+  const observer = new ResizeObserver(schedule)
+  onCleanup(() => {
+    observer.disconnect()
+    window.removeEventListener('scroll', onScroll, true)
+    window.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('scroll', schedule)
+  })
   observer.observe(input.value)
   window.addEventListener('scroll', onScroll, { capture: true, passive: true })
   window.addEventListener('resize', schedule, { passive: true })

@@ -289,7 +289,9 @@ def tunnel(values: dict[str, str]) -> None:
     )
 
 
-def start(values: dict[str, str]) -> None:
+def start(values: dict[str, str], origin_override: str | None = None) -> None:
+    if origin_override:
+        values = {**values, "TELEGRAM_TEST_ORIGIN": origin_override}
     token = test_token(values)
     user_id, origin = validate_details(values)
     check_tunnel_port()
@@ -335,7 +337,11 @@ def start(values: dict[str, str]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="Отдельный тестовый стенд Lovrenta")
     parser.add_argument("action", choices=("doctor", "tunnel", "identify", "start", "logs", "stop"))
-    action = str(parser.parse_args().action)
+    parser.add_argument("--origin", help="HTTPS-адрес текущего туннеля для команды start")
+    args = parser.parse_args()
+    action = str(args.action)
+    if args.origin and action != "start":
+        parser.error("--origin используется только с командой start")
     values = configuration()
     try:
         if action == "doctor":
@@ -345,7 +351,7 @@ def main() -> None:
         elif action == "identify":
             identify(test_token(values))
         elif action == "start":
-            start(values)
+            start(values, args.origin)
         elif action == "logs":
             compose("logs", "--tail", "30", "backend", "bot", "nginx")
         else:

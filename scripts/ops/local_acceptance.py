@@ -230,8 +230,8 @@ def main() -> None:
     print("ISOLATION_PREFLIGHT_PASS", flush=True)
     if args.preflight:
         return
-    reports = Path(tempfile.mkdtemp(prefix="lovrenta-test-"))
-    print("REPORT_DIR", reports, flush=True)
+    temp = tempfile.TemporaryDirectory(prefix="lovrenta-test-")
+    reports = Path(temp.name)
     env["PLAYWRIGHT_JSON_OUTPUT_NAME"] = str(reports / "e2e.json")
     npm = "npm.cmd" if os.name == "nt" else "npm"
 
@@ -416,7 +416,10 @@ def main() -> None:
         print("LOCAL_ACCEPTANCE_PASS", flush=True)
     finally:
         # Project was verified absent before startup. Never remove other projects.
-        compose("down", "-v", "--remove-orphans")
+        try:
+            compose("down", "-v", "--remove-orphans")
+        finally:
+            temp.cleanup()
 
 
 if __name__ == "__main__":

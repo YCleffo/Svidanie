@@ -131,9 +131,9 @@ jobs:
         working-directory: apps/frontend
         run: |
           npm ci --no-fund --no-audit
-          npx playwright install --with-deps chromium
+          npx playwright install --with-deps chromium firefox webkit
           mkdir -p "$RUNNER_TEMP/e2e-reports"
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline.json" npm run test:e2e -- --reporter=line,json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline.json" npm run test:e2e -- --workers=1 --reporter=line,json
       - name: Configured geocoder and strict E2E coverage
         run: |
           restore_maps() {
@@ -143,7 +143,7 @@ jobs:
           trap restore_maps EXIT
           GEOAPIFY_PUBLIC_KEY=synthetic-geocoder-fixture docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
-          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --reporter=line,json)
+          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --workers=1 --reporter=line,json)
           python scripts/ci/check-e2e.py "$RUNNER_TEMP/e2e-reports/baseline.json" "$RUNNER_TEMP/e2e-reports/geocoder.json"
           restore_maps
           trap - EXIT
@@ -156,7 +156,9 @@ jobs:
           trap restore_seo EXIT
           SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
-          (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts)
+          for browser in chromium firefox webkit; do
+            (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts --browser="$browser" --workers=1)
+          done
           restore_seo
           trap - EXIT
       - name: Invitation expiry enforcement (isolated)
@@ -217,23 +219,50 @@ jobs:
           python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci
       - name: Privacy quota smoke
         run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-json-reports
-          path: ${{ runner.temp }}/e2e-reports/*.json
-          if-no-files-found: ignore
-          retention-days: 7
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-failure-artifacts
-          path: |
-            apps/frontend/test-results
-            apps/frontend/playwright-report
-          if-no-files-found: ignore
-          retention-days: 7
       - if: failure() && env.CI_STACK_OWNED == 'true'
         run: docker compose logs --no-color --tail=200
       - if: always() && env.CI_STACK_OWNED == 'true'
         run: docker compose down -v --remove-orphans
+
+  production:
+    name: Production deployment smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: svidanie-production-ci-${{ github.run_id }}-${{ github.run_attempt }}
+      SVIDANIE_PYTHON_IMAGE: svidanie-production-ci-python:local
+      PUBLIC_ORIGIN: https://lovrenta.example
+      TLS_BIND_ADDRESS: 127.0.0.1
+      TLS_PORT: '18443'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start the production stack with temporary TLS and Docker secrets
+        run: |
+          export SECRET_DIR="$RUNNER_TEMP/lovrenta-secrets"
+          export TLS_CERT_DIR="$RUNNER_TEMP/lovrenta-tls"
+          install -d -m 700 "$SECRET_DIR" "$TLS_CERT_DIR"
+          openssl rand -hex 32 > "$SECRET_DIR/postgres_password"
+          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key"
+          chmod 644 "$SECRET_DIR"/*
+          openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
+            -subj /CN=lovrenta.example -addext subjectAltName=DNS:lovrenta.example \
+            -keyout "$TLS_CERT_DIR/privkey.pem" -out "$TLS_CERT_DIR/fullchain.pem"
+          compose() { docker compose --env-file infrastructure/production.env.example -f compose.yml -f compose.production.yml "$@"; }
+          cleanup() {
+            if [[ "$1" != 0 ]]; then compose logs --no-color --tail=100 || true; fi
+            compose down -v --remove-orphans
+          }
+          compose config --quiet
+          trap 'cleanup "$?"' EXIT
+          compose up -d --build --wait --wait-timeout 180
+          compose exec -T backend alembic check
+          compose exec -T nginx nginx -t
+          request() {
+            curl --noproxy '*' --cacert "$TLS_CERT_DIR/fullchain.pem" \
+              --connect-to lovrenta.example:443:127.0.0.1:18443 --silent --show-error "$@"
+          }
+          request --fail "$PUBLIC_ORIGIN/healthz"
+          request --fail "$PUBLIC_ORIGIN/api/ready" | jq -e '.database == "connected"'
+          request --fail --dump-header - --output /dev/null "$PUBLIC_ORIGIN/" | grep -i 'strict-transport-security: max-age='
+          request --fail "$PUBLIC_ORIGIN/api/payments/config" | jq -e '.mode == "disabled" and .available == false'
+          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/admin/payments")" = 401

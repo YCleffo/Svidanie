@@ -14,7 +14,11 @@ describe('SEO policy', () => {
     expect(publicPage('/birthday/')).not.toBeNull()
     for (const path of ['/invite/secret', '/admin', '/account', '/constructor', '/offer', '/unknown', '/constructor?token=x', '/__proto__']) expect(privatePath(path)).toBe(true)
     const xml = sitemapXml('https://example.com', true)
-    expect(xml.match(/<loc>/g)).toHaveLength(5)
+    expect(Array.from(xml.matchAll(/<loc>([^<]+)<\/loc>/g), match => match[1])).toEqual([
+      'https://example.com/', 'https://example.com/date', 'https://example.com/birthday',
+      'https://example.com/march-8', 'https://example.com/february-23',
+      'https://example.com/valentine', 'https://example.com/partners',
+    ])
     expect(xml).not.toMatch(/invite|account|admin|constructor|offer/)
     expect(xml.match(/<loc>[^<]+<\/loc>/g)?.every(loc => !loc.includes("?"))).toBe(true)
     expect(sitemapXml('https://example.com', false)).not.toContain('<loc>')

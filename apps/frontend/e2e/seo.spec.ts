@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 const origin = process.env.E2E_SITE_ORIGIN || ''
 const enabled = process.env.E2E_INDEX_PUBLIC === 'true' && !!origin
-const publicRoutes = ['/', '/date', '/birthday', '/march-8', '/partners']
+const publicRoutes = ['/', '/date', '/birthday', '/march-8', '/february-23', '/valentine', '/partners']
 test('SSR public metadata, canonical URLs and sitemap use only configured origin', async ({ page, request }) => {
   const descriptions = new Set<string>()
   for (const path of publicRoutes) {
@@ -31,12 +31,12 @@ test('SSR public metadata, canonical URLs and sitemap use only configured origin
       await expect(page.locator('meta[property="og:image"]')).toHaveCount(0)
     }
   }
-  expect(descriptions.size).toBe(5)
+  expect(descriptions.size).toBe(publicRoutes.length)
   const robots = await (await request.get('/robots.txt')).text()
   const sitemap = await request.get('/sitemap.xml')
   expect(sitemap.headers()['content-type']).toContain('application/xml')
   const xml = await sitemap.text()
-  expect(xml.match(/<loc>/g)?.length ?? 0).toBe(enabled ? 5 : 0)
+  expect(xml.match(/<loc>/g)?.length ?? 0).toBe(enabled ? publicRoutes.length : 0)
   if (enabled) {
     expect(robots).toContain('Sitemap: ' + origin + '/sitemap.xml')
     for (const path of publicRoutes) expect(xml).toContain('<loc>' + origin + path + '</loc>')
