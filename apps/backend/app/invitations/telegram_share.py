@@ -23,6 +23,7 @@ from qrcode.image.pil import PilImage
 from sqlalchemy import Select, select
 
 from app.auth.router import same_origin, sessions
+from app.branding.models import Branding
 from app.config import settings
 from app.identity.models import Creator
 from app.identity.router import CreatorView, enabled, me
@@ -109,7 +110,7 @@ async def share_preview(token: Token, response: Response) -> SharePreview:
         return SharePreview(kind=preview_kind(row))
 
 
-def qr_jpeg(url: str) -> bytes:
+def qr_jpeg(url: str, brand_name: str = "Lovrenta") -> bytes:
     qr = QRCode(error_correction=ERROR_CORRECT_M, box_size=10, border=4)
     qr.add_data(url)
     qr.make(fit=True)
@@ -124,8 +125,12 @@ def qr_jpeg(url: str) -> bytes:
     draw = ImageDraw.Draw(image)
     draw.rounded_rectangle((24, 24, width - 25, width - 25), radius=38, fill="#ffffff")
     image.paste(code, ((width - code.width) // 2, (width - code.height) // 2 + 12))
-    font = ImageFont.load_default(size=30)
-    draw.text((width / 2, 55), "Lovrenta", fill="#a8295e", font=font, anchor="mm")
+    font_size = 30
+    font = ImageFont.load_default(size=font_size)
+    while font.getlength(brand_name) > width - 80 and font_size > 10:
+        font_size -= 2
+        font = ImageFont.load_default(size=font_size)
+    draw.text((width / 2, 55), brand_name, fill="#a8295e", font=font, anchor="mm")
     draw.text(
         (width / 2, width - 49),
         "SCAN ME",
@@ -144,10 +149,12 @@ async def share_qr(token: Token) -> Response:
         exists = await db.scalar(
             live_invitation().with_only_columns(Invitation.id).where(Invitation.token == token)
         )
+        branding = await db.get(Branding, 1)
+        brand_name = (branding.name or "").strip() if branding else ""
     if exists is None:
         raise HTTPException(404, "Invitation unavailable")
     url = share_origin() + "/invite/" + token
-    content = await to_thread.run_sync(qr_jpeg, url)
+    content = await to_thread.run_sync(qr_jpeg, url, brand_name or "Lovrenta")
     return Response(
         content,
         media_type="image/jpeg",
@@ -159,12 +166,14 @@ async def share_qr(token: Token) -> Response:
     )
 
 
-def share_article(invitation_id: UUID, url: str, kind: Kind) -> InlineQueryResultArticle:
+def share_article(
+    invitation_id: UUID, url: str, kind: Kind, brand_name: str = "Lovrenta"
+) -> InlineQueryResultArticle:
     lead, cta = share_copy(kind)
     message = f'{escape(lead)}\n\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>'
     return InlineQueryResultArticle(
         id=str(invitation_id),
-        title="Lovrenta",
+        title=brand_name,
         description=lead,
         input_message_content=InputTextMessageContent(
             message_text=message,
@@ -195,6 +204,8 @@ async def prepare_share(
         if not row or not row.token or not creator:
             raise HTTPException(404, "Invitation unavailable")
         token, telegram_id, kind = row.token, creator.telegram_id, preview_kind(row)
+        branding = await db.get(Branding, 1)
+        brand_name = ((branding.name or "").strip() if branding else "") or "Lovrenta"
     origin = share_origin()
     url = origin + "/invite/" + token
     if format == "qr":
@@ -204,12 +215,12 @@ async def prepare_share(
             id=str(invitation_id) + "-qr",
             photo_url=photo_url,
             thumbnail_url=photo_url,
-            title="Lovrenta · QR",
+            title=f"{brand_name} · QR",
             caption=f'{escape(lead)}\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>',
             parse_mode="HTML",
         )
     else:
-        result = share_article(invitation_id, url, kind)
+        result = share_article(invitation_id, url, kind, brand_name)
     try:
         async with Bot(settings.telegram_bot_token) as bot:
             prepared = await bot.save_prepared_inline_message(

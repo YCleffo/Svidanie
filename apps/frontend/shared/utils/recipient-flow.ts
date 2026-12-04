@@ -11,7 +11,10 @@ export function isOptionField(field: ChoiceKey): field is OptionField {
   return field !== 'date' && field !== 'time'
 }
 export type OpeningMode = 'none' | 'envelope' | 'scheduled' | 'scratch' | 'pin'
+export const openingEffectLabels = { none: 'Без эффекта', confetti: 'Конфетти', hearts: 'Сердечки', sparkles: 'Искры', stars: 'Звёзды', petals: 'Лепестки', balloons: 'Шары' } as const
+export type OpeningEffect = keyof typeof openingEffectLabels
 export interface Opening {
+  effect?: OpeningEffect
   mode: OpeningMode
   timing: 'absolute' | 'on_open'
   delay_seconds: number
@@ -21,7 +24,7 @@ export interface Opening {
   pin_digits: number
 }
 export function defaultOpening(mode: OpeningMode = 'envelope'): Opening {
-  return { mode, timing: 'absolute', delay_seconds: 60, hint: '', scratch_color: '#D9A7B8', pin_question: '', pin_digits: 6 }
+  return { mode, effect: 'confetti', timing: 'absolute', delay_seconds: 60, hint: '', scratch_color: '#D9A7B8', pin_question: '', pin_digits: 6 }
 }
 export function openingError(opening: Opening, opensAt: string, pin: string, existingPin = false): string {
   if (opening.mode === 'pin' && !(existingPin && !pin) && !/^[0-9]{1,8}$/.test(pin)) return 'Введите цифровой ответ длиной от 1 до 8 цифр.'
@@ -50,7 +53,7 @@ export function normalizeCustomization(value: ScenarioCustomization, images: str
   const result = emptyCustomization()
   if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null }
   if (value.gift) result.gift = { kind: value.gift.kind, surprise: value.gift.surprise.trim(), handover: value.gift.handover.trim() }
-  if (value.opening) result.opening = { ...value.opening }
+  if (value.opening) result.opening = { ...value.opening, effect: value.opening.effect ?? 'confetti' }
   for (const [key, text] of Object.entries(value.titles)) if (text?.trim()) result.titles[key as RecipientStep] = text.trim()
   for (const [key, text] of Object.entries(value.buttons)) if (text?.trim()) result.buttons[key as FlowEvent] = text.trim()
   for (const [key, options] of Object.entries(value.options)) {

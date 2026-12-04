@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, func, select
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -287,19 +287,48 @@ async def claim_referral(payload: ClaimInput, owner: Owner, request: Request) ->
 
 @router.get("/admin/community")
 async def moderation_queue(
-    _: Actor, response: Response, offset: Annotated[int, Field(ge=0)] = 0
+    _: Actor,
+    response: Response,
+    offset: Annotated[int, Field(ge=0)] = 0,
+    review_status: Literal["all", "pending", "approved", "rejected"] = "all",
+    review_offset: Annotated[int | None, Field(ge=0)] = None,
+    partner_offset: Annotated[int | None, Field(ge=0)] = None,
 ) -> dict[str, object]:
     response.headers["Cache-Control"] = "private, no-store"
     async with sessions() as db:
-        reviews = await db.scalars(
-            select(Review).order_by(Review.created_at.desc(), Review.id).offset(offset).limit(30)
+        review_query = select(Review)
+        if review_status != "all":
+            review_query = review_query.where(Review.status == review_status)
+        reviews = list(
+            await db.scalars(
+                review_query.order_by(
+                    case((Review.status == "pending", 0), else_=1),
+                    Review.created_at.desc(),
+                    Review.id,
+                )
+                .offset(offset if review_offset is None else review_offset)
+                .limit(31)
+            )
         )
-        partners = await db.scalars(
-            select(Partner).order_by(Partner.created_at.desc(), Partner.id).offset(offset).limit(30)
+        partners = list(
+            await db.scalars(
+                select(Partner)
+                .order_by(Partner.created_at.desc(), Partner.id)
+                .offset(offset if partner_offset is None else partner_offset)
+                .limit(31)
+            )
+        )
+        counts = dict(
+            (await db.execute(select(Review.status, func.count()).group_by(Review.status))).all()
         )
         return {
-            "reviews": [review_view(r) for r in reviews],
-            "partners": [partner_view(r) for r in partners],
+            "reviews": [review_view(r) for r in reviews[:30]],
+            "partners": [partner_view(r) for r in partners[:30]],
+            "review_counts": {
+                status: counts.get(status, 0) for status in ("pending", "approved", "rejected")
+            },
+            "reviews_more": len(reviews) > 30,
+            "partners_more": len(partners) > 30,
         }
 
 

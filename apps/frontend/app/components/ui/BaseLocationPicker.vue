@@ -53,7 +53,10 @@ function selectPoint(value: MeetingLocation) {
   reverseState.value = 'idle'
   draft.value = value
   draftLabel.value = canAutofill() ? '' : null
-  if (value.address) return
+  if (value.address) {
+    if (canAutofill()) draftLabel.value = value.address.slice(0, 120)
+    return
+  }
   reverseState.value = 'loading'
   reverseDelay = setTimeout(() => { void reverse() }, 450)
 }
@@ -89,13 +92,15 @@ function search() {
 watch([text, searchEnabled], search)
 watch(text, () => { if (expanded.value) draftLabel.value = null })
 async function reverse() {
+  if (reverseDelay) clearTimeout(reverseDelay)
+  reverseDelay = undefined
   const position = draft.value
   if (!position || !expanded.value) return
   reverseRequest?.abort()
   const request = new AbortController()
   reverseRequest = request
   reverseState.value = 'loading'
-  const timeout = setTimeout(() => { if (reverseRequest === request && !request.signal.aborted) { reverseState.value = 'error'; request.abort() } }, 6000)
+  const timeout = setTimeout(() => { if (reverseRequest === request && !request.signal.aborted) { reverseState.value = 'error'; request.abort() } }, 8000)
   try {
     let address = ''
     if (apiKey) {
@@ -126,11 +131,16 @@ function open() {
   draftLabel.value = null
   expanded.value = true
   void loadMap()
+  if (draft.value) {
+    if (!draft.value.address) selectPoint(draft.value)
+    else if (!text.value.trim()) draftLabel.value = draft.value.address.slice(0, 120)
+  }
 }
 function confirm() {
-  if (!draft.value) return
+  if (!draft.value || reverseState.value === 'loading') return
+  const label = draftLabel.value || (!text.value.trim() ? draft.value.address.slice(0, 120) : null)
   emit('update:location', draft.value)
-  if (draftLabel.value !== null) text.value = draftLabel.value
+  if (label) text.value = label
   close(true)
 }
 function clearPoint() {

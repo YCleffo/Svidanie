@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const out = resolve('public/og')
 mkdirSync(out, { recursive: true })
-const logo = readFileSync('public/brand/lovrenta.svg').toString('base64')
+const logo = readFileSync('public/brand/Lovrenta-transparent.svg').toString('base64')
 const font = name => readFileSync('node_modules/@fontsource-variable/nunito/files/nunito-' + name + '-wght-normal.woff2').toString('base64')
 const latin = font('latin'), cyrillic = font('cyrillic')
 const browser = await chromium.launch({ channel: process.env.E2E_USE_SYSTEM_CHROME === '1' ? 'chrome' : undefined })

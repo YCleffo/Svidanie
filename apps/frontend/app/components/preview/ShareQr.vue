@@ -5,6 +5,7 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 
+const { displayName } = useBranding()
 const props = defineProps<{ url: string, telegramShare?: boolean, sharing?: boolean }>()
 const emit = defineEmits<{ telegram: [] }>()
 const open = ref(false)
@@ -30,7 +31,7 @@ async function makeCard(raw: string): Promise<Blob> {
   ctx.fillStyle = '#faeff3'; ctx.fillRect(0, 0, 760, 860)
   ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.roundRect(26, 26, 708, 808, 40); ctx.fill()
   ctx.textAlign = 'center'; ctx.fillStyle = '#a8295e'; ctx.font = '700 42px Fredoka Variable, sans-serif'
-  ctx.fillText('Lovrenta', 380, 95)
+  ctx.fillText(displayName.value, 380, 95, 650)
   ctx.fillStyle = '#352630'; ctx.font = '800 40px Nunito Variable, sans-serif'
   ctx.fillText('Псс… это для тебя!', 380, 168)
   ctx.imageSmoothingEnabled = false

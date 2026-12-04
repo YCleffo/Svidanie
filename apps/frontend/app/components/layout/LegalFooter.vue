@@ -5,7 +5,7 @@ const opened = useState('cookie-settings-open', () => false)
 </script>
 <template>
   <footer class="legal-footer site-shell">
-    <NuxtLink to="/" class="footer-brand" :aria-label="displayName + ' — на главную'"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" width="44" height="44"><Heart v-else :size="36" aria-hidden="true" /></NuxtLink>
+    <NuxtLink to="/" class="footer-brand" :aria-label="displayName + ' — на главную'"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" width="88" height="88"><Heart v-else :size="36" aria-hidden="true" /></NuxtLink>
     <nav aria-label="Правовая информация" class="flex flex-wrap justify-center gap-x-5 gap-y-3">
       <NuxtLink to="/offer">Публичная оферта</NuxtLink><NuxtLink to="/privacy">Конфиденциальность</NuxtLink><NuxtLink to="/cookies">Политика cookies</NuxtLink><NuxtLink to="/consent">Обработка данных</NuxtLink><button type="button" @click="opened = true">Настройки cookies</button><NuxtLink to="/date">Свидания</NuxtLink><NuxtLink to="/birthday">День рождения</NuxtLink><NuxtLink to="/march-8">8 Марта</NuxtLink><NuxtLink to="/partners">Партнёрская программа</NuxtLink><NuxtLink to="/account">Личный кабинет</NuxtLink>
       <NuxtLink to="/support">Поддержка</NuxtLink>
@@ -15,6 +15,6 @@ const opened = useState('cookie-settings-open', () => false)
   </footer>
 </template>
 <style scoped>
-.legal-footer{display:grid;justify-items:center;text-align:center;gap:16px;padding-block:42px 100px;color:var(--occasion-ink,#786570);font-size:.8rem;transition:color .3s ease}.footer-brand{display:grid;place-items:center;width:44px;height:44px;color:var(--occasion-accent,#840645)}.footer-brand img{width:44px;height:44px;object-fit:contain}.legal-footer nav{width:100%;min-width:0;row-gap:0}.legal-footer nav :is(a,button){display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;white-space:normal}.legal-footer a:hover,.legal-footer button:hover{color:var(--occasion-hover,#a8295e);text-decoration:underline}
+.legal-footer{display:grid;justify-items:center;text-align:center;gap:16px;padding-block:42px 100px;color:var(--occasion-ink,#786570);font-size:.8rem;transition:color .3s ease}.footer-brand{display:grid;place-items:center;width:88px;height:88px;color:var(--occasion-accent,#840645)}.footer-brand img{width:88px;height:88px;object-fit:contain}.legal-footer nav{width:100%;min-width:0;row-gap:0}.legal-footer nav :is(a,button){display:inline-flex;align-items:center;justify-content:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;white-space:normal}.legal-footer a:hover,.legal-footer button:hover{color:var(--occasion-hover,#a8295e);text-decoration:underline}
 @media(prefers-reduced-motion:reduce){.legal-footer{transition:none}}
 </style>

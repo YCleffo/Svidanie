@@ -7,7 +7,6 @@ import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 const props = defineProps<{ policy: BackgroundPolicy }>()
 const model = defineModel<Background>({ required: true })
 const view = defineModel<'effects' | 'palette'>('view', { default: 'effects' })
-const activePreview = ref(true)
 const paletteView = computed(() => view.value === 'palette' && model.value.effect !== 'none')
 const paletteOptions = Object.keys(paletteLabels) as Palette[]
 const gridSlots = computed(() => Math.max(props.policy.effects.length, props.policy.effects.some(effect => effect !== 'none') ? paletteOptions.length + 1 : 0))
@@ -53,13 +52,12 @@ function nearest(values: number[], value: number) {
       </template>
       <template v-else>
         <button v-for="effect in props.policy.effects" :key="effect" type="button" class="ambient-option" :data-effect-option="effect" :aria-pressed="model.effect === effect" @click="selectEffect(effect)">
-          <span class="ambient-sample" :data-sample="effect" aria-hidden="true"><DecorativeBackground v-if="effect !== 'none'" :config="sample(effect)" :paused="!activePreview" /></span>
+          <span class="ambient-sample" :data-sample="effect" aria-hidden="true"><DecorativeBackground v-if="effect !== 'none'" :config="sample(effect)" /></span>
           {{ effectLabels[effect] }}
         </button>
       </template>
       <span v-for="slot in emptySlots" :key="'empty-' + slot" class="ambient-grid-empty" aria-hidden="true" />
     </div>
-    <button type="button" class="ambient-toggle" :class="{ 'ambient-toggle-hidden': paletteView }" :disabled="paletteView" :aria-hidden="paletteView || undefined" :aria-pressed="activePreview" @click="activePreview = !activePreview">{{ activePreview ? 'Остановить анимацию' : 'Запустить анимацию' }}</button>
     <template v-if="model.effect !== 'none'">
       <div v-for="level in levels" :key="level.key" class="ambient-level">
         <p class="ambient-level-label">{{ level.label }}</p>
@@ -75,7 +73,6 @@ function nearest(values: number[], value: number) {
 .ambient-grid-empty { visibility: hidden; pointer-events: none; }
 .ambient-back-label { display: grid; gap: 2px; }
 .ambient-back-label small { font-size: .73rem; color: var(--muted); line-height: 1.1; }
-.ambient-toggle-hidden { visibility: hidden; }
 .ambient-palette-sample { display: flex; align-items: center; justify-content: center; gap: 3px; padding: 5px; background: color-mix(in srgb, var(--occasion-soft, #f7eef2) 45%, transparent); }
 .ambient-palette-color { flex: 0 1 17px; width: 17px; aspect-ratio: 1; border-radius: 50%; border: 1px solid #0002; }
 .ambient-back .ambient-sample { color: var(--brand-primary); }

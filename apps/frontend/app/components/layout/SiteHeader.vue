@@ -8,9 +8,8 @@ const { branding, displayName } = useBranding()
   <header class="site-header" :class="{ 'site-header--minimal': minimal }">
     <div class="site-shell header-inner">
       <NuxtLink to="/" class="brand" aria-label="На главную">
-        <img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" class="brand-icon" width="38" height="38">
+        <img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="108" height="108">
         <span v-else class="brand-icon brand-mark"><Heart :size="20" aria-hidden="true" /></span>
-        <span class="brand-name">{{ displayName }}</span>
       </NuxtLink>
       <div v-if="!minimal" class="header-links"><NuxtLink to="/account" class="header-action">Кабинет</NuxtLink><NuxtLink to="/constructor" class="header-action">Создать <ArrowRight :size="16" aria-hidden="true" /></NuxtLink></div>
     </div>
@@ -18,5 +17,18 @@ const { branding, displayName } = useBranding()
 </template>
 
 <style scoped>
-.site-header--minimal{border:0;background:transparent}.site-header--minimal .header-inner{justify-content:center;min-height:100px}.site-header--minimal .brand-name{font-size:2rem}.site-header--minimal .brand-icon{width:48px;height:48px;flex-basis:48px}@media(max-width:480px){.site-header--minimal .header-inner{min-height:88px}.site-header--minimal .brand-name{font-size:1.8rem}.site-header--minimal .brand-icon{width:43px;height:43px;flex-basis:43px}}
+.site-header .header-inner{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);min-height:96px;gap:12px}
+.site-header .brand{grid-column:2;justify-self:center;justify-content:center}
+.site-header .brand-icon{width:84px;height:84px;flex:0 0 84px;object-fit:contain}
+.site-header .header-links{grid-column:3;justify-self:end}
+.site-header--minimal{border:0;background:transparent}
+.site-header--minimal .header-inner{display:flex;justify-content:center;min-height:116px}
+.site-header--minimal .brand-icon{width:112px;height:112px;flex-basis:112px}
+@media(max-width:600px){
+  .site-header:not(.site-header--minimal) .header-inner{grid-template-columns:1fr;gap:0;padding-block:4px}
+  .site-header:not(.site-header--minimal) .brand,.site-header .header-links{grid-column:1;justify-self:center}
+  .site-header .brand-icon{width:76px;height:76px;flex-basis:76px}
+  .site-header--minimal .header-inner{min-height:100px}
+  .site-header--minimal .brand-icon{width:96px;height:96px;flex-basis:96px}
+}
 </style>

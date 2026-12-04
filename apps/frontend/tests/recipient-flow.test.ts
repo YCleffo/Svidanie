@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest'
-import { collectAnswers, defaultScenario, transition } from '../shared/utils/recipient-flow'
+import { collectAnswers, defaultScenario, defaultOpening, emptyCustomization, normalizeCustomization, openingEffectLabels, transition } from '../shared/utils/recipient-flow'
 
 describe('recipient flow', () => {
+  it('persists every opening effect and defaults legacy drafts to confetti', () => {
+    const legacy = defaultOpening()
+    delete legacy.effect
+    expect(normalizeCustomization({ ...emptyCustomization(), opening: legacy }, []).opening?.effect).toBe('confetti')
+    for (const effect of Object.keys(openingEffectLabels) as (keyof typeof openingEffectLabels)[]) {
+      expect(normalizeCustomization({ ...emptyCustomization(), opening: { ...defaultOpening(), effect } }, []).opening?.effect).toBe(effect)
+    }
+  })
   it('runs an invitation including preferences', () => {
     const settings = defaultScenario('meeting')
     expect(transition('opening', 'open', settings)).toBe('message')

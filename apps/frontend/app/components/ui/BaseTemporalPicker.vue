@@ -9,6 +9,69 @@ const root = useTemplateRef<HTMLElement>('root')
 const input = useTemplateRef<HTMLInputElement>('input')
 const trigger = useTemplateRef<HTMLButtonElement>('trigger')
 const expanded = ref(false)
+const panel = useTemplateRef<HTMLElement>('panel')
+const floating = ref(false)
+
+// The native top layer escapes sticky/overflow containers while preserving
+// the component's DOM ancestry, theme, focus handling and native scrolling.
+watch(expanded, async (open, _, onCleanup) => {
+  if (!open || !floating.value) return
+  let cancelled = false
+  let frame = 0
+  let observer: ResizeObserver | undefined
+  const viewport = window.visualViewport
+  const schedule = () => {
+    if (!frame) frame = requestAnimationFrame(position)
+  }
+  function position() {
+    frame = 0
+    const popup = panel.value
+    const anchor = input.value
+    if (cancelled || !popup || !anchor || !popup.matches(':popover-open')) return
+    const rect = anchor.getBoundingClientRect()
+    const margin = 8
+    const gap = 6
+    const top = viewport?.offsetTop ?? 0
+    const left = viewport?.offsetLeft ?? 0
+    const bottom = top + (viewport?.height ?? window.innerHeight)
+    const right = left + (viewport?.width ?? document.documentElement.clientWidth)
+    if (rect.bottom <= top || rect.top >= bottom || rect.right <= left || rect.left >= right) { close(); return }
+    const width = Math.min(rect.width, right - left - 2 * margin)
+    popup.style.width = Math.max(0, width) + 'px'
+    const below = Math.max(0, bottom - margin - rect.bottom - gap)
+    const above = Math.max(0, rect.top - top - margin - gap)
+    const desired = popup.scrollHeight + popup.offsetHeight - popup.clientHeight
+    const up = below < desired && above > below
+    popup.style.maxHeight = Math.max(0, up ? above : below) + 'px'
+    popup.style.left = Math.max(left + margin, Math.min(rect.left, right - margin - width)) + 'px'
+    popup.style.top = (up ? rect.top - gap - popup.offsetHeight : rect.bottom + gap) + 'px'
+  }
+  const onScroll = (event: Event) => {
+    if (event.target instanceof Node && panel.value?.contains(event.target)) return
+    schedule()
+  }
+  onCleanup(() => {
+    cancelled = true
+    cancelAnimationFrame(frame)
+    observer?.disconnect()
+    window.removeEventListener('scroll', onScroll, true)
+    window.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('resize', schedule)
+    viewport?.removeEventListener('scroll', schedule)
+  })
+  await nextTick()
+  if (cancelled || !panel.value || !input.value) return
+  panel.value.showPopover()
+  position()
+  if (cancelled) return
+  observer = new ResizeObserver(schedule)
+  observer.observe(input.value)
+  window.addEventListener('scroll', onScroll, { capture: true, passive: true })
+  window.addEventListener('resize', schedule, { passive: true })
+  viewport?.addEventListener('resize', schedule, { passive: true })
+  viewport?.addEventListener('scroll', schedule, { passive: true })
+}, { flush: 'post' })
+
 const months = ['Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь', 'Июль', 'Август', 'Сентябрь', 'Октябрь', 'Ноябрь', 'Декабрь']
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс']
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -141,7 +204,11 @@ function commit() {
   input.value?.setCustomValidity(invalid.value ? 'Выберите дату и время.' : '')
   publish(invalid.value ? '' : value)
 }
-function close(restore = false) { expanded.value = false; if (restore) trigger.value?.focus({ preventScroll: true }) }
+function close(restore = false) {
+  if (floating.value && panel.value?.matches(':popover-open')) panel.value.hidePopover()
+  expanded.value = false
+  if (restore) trigger.value?.focus({ preventScroll: true })
+}
 function toggle() {
   if (expanded.value) { close(); return }
   refreshNow()
@@ -236,7 +303,7 @@ function dayKeys(event: KeyboardEvent, key: string) {
   nextTick(() => root.value?.querySelector<HTMLElement>('[data-day="' + next + '"]')?.focus())
 }
 function outside(event: Event) { if (expanded.value && event.target instanceof Node && !root.value?.contains(event.target)) close() }
-onMounted(() => { refreshNow(); ticker = setInterval(refreshNow, 1000); revalidate(); document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside) })
+onMounted(() => { floating.value = typeof HTMLElement.prototype.showPopover === 'function'; refreshNow(); ticker = setInterval(refreshNow, 1000); revalidate(); document.addEventListener('pointerdown', outside); document.addEventListener('focusin', outside) })
 onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventListener('pointerdown', outside); document.removeEventListener('focusin', outside) })
 </script>
 
@@ -251,7 +318,7 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
     </div>
     <p v-if="visibleInvalid" class="temporal-note" role="alert">Введите корректную дату и время в будущем.</p>
 
-    <div v-if="expanded" :id="id + '-panel'" class="temporal-panel" role="group" :aria-label="'Выбор: ' + label">
+    <div v-if="expanded" :id="id + '-panel'" ref="panel" :popover="floating ? 'manual' : undefined" class="temporal-panel" role="group" :aria-label="'Выбор: ' + label">
       <template v-if="mode !== 'time'">
         <div class="temporal-month">
           <button type="button" aria-label="Предыдущий месяц" :disabled="month.slice(0, 7) <= todayKey().slice(0, 7)" @click="shiftMonth(-1)"><ChevronLeft :size="20" aria-hidden="true"/></button>
@@ -286,6 +353,9 @@ onBeforeUnmount(() => { if (ticker) clearInterval(ticker); document.removeEventL
 .temporal-icon:hover{background:var(--occasion-soft,#f0e9ed)}
 .temporal-trigger{inset-inline-end:3px}.temporal-clear{inset-inline-end:calc(var(--ui-target-size) + 4px);color:var(--muted)}
 .temporal-panel{display:grid;gap:10px;padding:12px;border:1px solid var(--line);border-radius:16px;background:var(--surface,#fff);box-shadow:0 8px 24px #30252a0b;min-width:0}
+.temporal-panel[popover]{position:fixed;inset:auto;margin:0;box-sizing:border-box;max-width:none;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;color:var(--ink);box-shadow:none}
+.temporal-panel[popover]:not(:popover-open){display:none}
+.temporal-panel[popover]:popover-open{display:grid}
 .temporal-month{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:.95rem}
 .temporal-month button{width:var(--ui-target-size);height:var(--ui-target-size);display:grid;place-items:center;border-radius:10px;color:var(--brand-primary)}
 .temporal-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center}

@@ -11,7 +11,7 @@ async function geometry(preview: Locator) {
 }
 
 for (const width of [390, 1280]) {
-  test('date, time and map expand inline without shifting preview at ' + width, async ({ page }) => {
+  test('date and time float without resizing preview; map expands inline at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.route(/https:\/\/(tile\.openstreetmap\.org|maps\.geoapify\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }))
@@ -40,22 +40,25 @@ for (const width of [390, 1280]) {
       const panel = preview.getByRole('group', { name: panelName, exact: true })
       await expect(panel).toBeVisible()
       if (name === 'Открыть карту') await expect(panel.getByRole('region', { name: 'Карта выбора места' })).toBeVisible()
-      await expect.poll(async () => (await geometry(growing)).height).toBeGreaterThan(beforeContent.height + 100)
       await expect.poll(async () => Math.abs((await geometry(sticky)).top - before.top)).toBeLessThan(2)
       expect(await page.evaluate(() => window.scrollY)).toBe(before.scroll)
       const input = trigger.locator('..').locator('input').first()
       const inputBox = (await input.boundingBox())!
       const panelBox = (await panel.boundingBox())!
-      expect(panelBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height)
       expect(panelBox.width).toBeCloseTo(inputBox.width, 0)
-      expect((await finish.boundingBox())!.y - (await geometry(growing)).top).toBeGreaterThan(oldFinish + 100)
-      if (width >= 760) {
-        const scroll = sticky.locator('.live-preview-body')
-        expect(await scroll.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true)
-        expect((await sticky.boundingBox())!.y + (await sticky.boundingBox())!.height).toBeLessThanOrEqual(901)
+      if (name === 'Открыть карту') {
+        await expect.poll(async () => (await geometry(growing)).height).toBeGreaterThan(beforeContent.height + 100)
+        expect((await finish.boundingBox())!.y - (await geometry(growing)).top).toBeGreaterThan(oldFinish + 100)
+        expect(panelBox.y).toBeGreaterThanOrEqual(inputBox.y + inputBox.height)
+      } else {
+        await expect(panel).toHaveCSS('position', 'fixed')
+        expect(await panel.evaluate(el => el.matches(':popover-open'))).toBe(true)
+        await expect.poll(async () => Math.abs((await geometry(growing)).height - beforeContent.height)).toBeLessThan(2)
+        expect(Math.abs((await finish.boundingBox())!.y - (await geometry(growing)).top - oldFinish)).toBeLessThan(2)
+        expect(panelBox.y).toBeGreaterThanOrEqual(0)
+        expect(panelBox.y + panelBox.height).toBeLessThanOrEqual(901)
+        expect(panelBox.y >= inputBox.y + inputBox.height || panelBox.y + panelBox.height <= inputBox.y + 1).toBe(true)
       }
-      expect(await panel.evaluate(el => getComputedStyle(el).position)).not.toBe('absolute')
-      expect(await panel.evaluate(el => getComputedStyle(el).overflowY)).toBe('visible')
       await page.keyboard.press('Escape')
       await expect(panel).toHaveCount(0)
       await expect.poll(async () => Math.abs((await geometry(sticky)).top - before.top)).toBeLessThan(2)

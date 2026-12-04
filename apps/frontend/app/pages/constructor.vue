@@ -23,7 +23,7 @@ import AttachmentPicker from '~/components/preview/AttachmentPicker.vue'
 import { utcDateTime } from '#shared/utils/invitation-access'
 import GiftPlanEditor from '~/components/preview/GiftPlanEditor.vue'
 import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
-import { choiceFields, defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, type GiftPlan } from '#shared/utils/recipient-flow'
+import { choiceFields, defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, type GiftPlan, type OpeningEffect } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
@@ -191,6 +191,15 @@ watch([previewPanel, mobile], ([panel, isMobile], _, onCleanup) => {
 const previewMode = ref<'scenario' | 'card'>('scenario')
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
+let effectPreviewRequest = 0
+async function previewOpeningEffect(effect: OpeningEffect) {
+  const request = ++effectPreviewRequest
+  previewMode.value = 'scenario'
+  await nextTick()
+  if (mobile.value) await openPreview()
+  await nextTick()
+  if (request === effectPreviewRequest) experience.value?.previewOpeningEffect(effect)
+}
 async function showRecipient() {
   previewMode.value = 'scenario'
   await nextTick()
@@ -600,11 +609,12 @@ async function restartDraft() {
     <DecorativeBackground :config="draft.background" page />
     <SiteHeader minimal />
   <main class="site-shell constructor-shell">
-    <NuxtLink to="/" class="back-link"><ArrowLeft :size="17" aria-hidden="true" /> На главную</NuxtLink>
-    <div class="section-heading"><p class="eyebrow">Конструктор</p><h1>Создайте послание</h1><p>Настройте оформление и текст, затем сохраните открытку в личном кабинете.</p></div>
-    <div v-if="!saved" class="draft-recovery-bar">
-      <p class="demo-note" role="status">{{ !hydrated ? 'Проверяем черновик…' : !storageAvailable ? 'Автосохранение недоступно' : draftStored ? 'Черновик сохранён в этой вкладке.' : 'Автосохранение в этой вкладке' }}</p>
-      <BaseButton variant="ghost" :disabled="!draftStored || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
+    <div class="constructor-heading">
+      <h1>Создайте послание</h1>
+      <div v-if="!saved" class="draft-recovery-bar">
+        <p class="demo-note" role="status">{{ !hydrated ? 'Проверяем черновик…' : !storageAvailable ? 'Автосохранение недоступно' : draftStored ? 'Черновик сохранён в этой вкладке.' : 'Автосохранение в этой вкладке' }}</p>
+        <BaseButton variant="ghost" :disabled="!draftStored || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
+      </div>
     </div>
     <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
     <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
@@ -648,7 +658,7 @@ async function restartDraft() {
             <p>Проверьте вложения: некоторые файлы не удалось восстановить. Добавьте их заново или подтвердите текущий список.</p>
             <BaseButton variant="secondary" @click="confirmRecoveredMedia">Подтвердить текущие вложения</BaseButton>
           </BaseNotice>
-          <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" />
+          <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" preview-on-select @preview-effect="previewOpeningEffect" />
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
           <MediaPicker v-if="branding.mediaEnabled" :media="media" :allow-heic="authenticated" :error="mediaError || error" @select="pick" @clear="clearPicked" />
@@ -731,8 +741,7 @@ async function restartDraft() {
 </template>
 
 <style scoped>
-.occasion-constructor{background:var(--occasion-surface);transition:background-color .45s ease}
-.occasion-constructor :deep(.brand-name){color:var(--occasion-accent)}
+.occasion-constructor{background-color:var(--occasion-surface);transition:background-color .45s ease}
 @media(prefers-reduced-motion:reduce){.occasion-constructor{transition:none}}
 .live-preview-panel{scroll-margin-top:16px;gap:12px;min-width:0}
 .live-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
@@ -746,7 +755,7 @@ async function restartDraft() {
 @media(min-width:760px){
   .constructor-grid > .live-preview-panel{position:sticky;top:18px;display:flex;flex-direction:column;max-height:max(160px,calc(100dvh - var(--preview-viewport-top,18px) - 18px));min-height:0;overflow:hidden;box-sizing:border-box}
   .live-preview-heading{flex:none}
-  .live-preview-body{display:grid;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:contain;scrollbar-gutter:stable;padding:2px 5px 2px 2px;overflow-anchor:none}
+  .live-preview-body{display:grid;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:auto;scrollbar-gutter:stable;padding:2px 5px 2px 2px;overflow-anchor:none}
 }
 @media(max-width:759px){
   .occasion-constructor{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}

@@ -10,7 +10,8 @@ export default defineNuxtConfig({
   experimental: { emitRouteChunkError: 'manual' },
   routeRules: {
     '/_nuxt/builds/latest.json': { headers: { 'cache-control': 'no-store' } },
-    '/brand/loventra.svg': { redirect: { to: '/brand/lovrenta.svg', statusCode: 308 } },
+    '/brand/loventra.svg': { redirect: { to: '/brand/Lovrenta-transparent.svg', statusCode: 308 } },
+    '/brand/lovrenta.svg': { redirect: { to: '/brand/Lovrenta-transparent.svg', statusCode: 308 } },
   },
   typescript: {
     strict: true,

@@ -31,7 +31,7 @@ export default defineEventHandler(async event => {
     url.searchParams.set('lon', lon)
     url.searchParams.set('lang', 'default')
     url.searchParams.set('limit', '1')
-    const response = await fetch(url, { headers: { 'User-Agent': 'Lovrenta-location/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(3500), redirect: 'error' })
+    const response = await fetch(url, { headers: { 'User-Agent': 'Lovrenta-location/1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(5500), redirect: 'error' })
     if (!response.ok) throw createError({ statusCode: 503, statusMessage: 'Location lookup unavailable' })
     const value: unknown = await response.json()
     const address = photonAddress(value)

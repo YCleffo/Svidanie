@@ -299,12 +299,24 @@ def drill(folder: Path, backend_image: str, postgres_image: str, upgrade: bool =
                 key = ordering_key(table)
                 sql = f"SELECT row_to_json(t)::text FROM (SELECT {fields} FROM public.{table}{where} ORDER BY {key}) t"
                 stable[table] = (sql, hashlib.sha256(query(sql)).hexdigest())
-                if previous_revision < "0031" and table == "platform_branding":
+                if previous_revision < "0032" and table == "platform_branding":
                     # Check all deterministic values, including the complete custom branding.
                     retained = [col for col in columns if col != "updated_at"]
                     actual_fields = ", ".join(f'"{col}"' for col in retained)
+                    expressions = BRAND_UPGRADE_COLUMNS.copy() if previous_revision < "0031" else {}
+                    old_assets = "'/brand/lovrenta.svg', '/brand/loventra.svg'"
+                    logo = expressions.get("logo_url", "logo_url")
+                    favicon = expressions.get("favicon_url", "favicon_url")
+                    changed = f"(({logo}) IN ({old_assets}) OR ({favicon}) IN ({old_assets}))"
+                    for field, value in (("logo_url", logo), ("favicon_url", favicon)):
+                        expressions[field] = (
+                            f"CASE WHEN ({value}) IN ({old_assets}) THEN '/brand/Lovrenta-transparent.svg' ELSE ({value}) END"
+                        )
+                    expressions["revision"] = (
+                        f"({expressions.get('revision', 'revision')}) + CASE WHEN {changed} THEN 1 ELSE 0 END"
+                    )
                     expected_fields = ", ".join(
-                        f'{BRAND_UPGRADE_COLUMNS.get(col, col)} AS "{col}"' for col in retained
+                        f'{expressions.get(col, col)} AS "{col}"' for col in retained
                     )
                     snapshot = "SELECT row_to_json(t)::text FROM (SELECT {} FROM public.platform_branding ORDER BY id) t"
                     brand_upgrade[table] = (

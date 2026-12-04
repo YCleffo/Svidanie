@@ -99,3 +99,17 @@ async def test_relative_opening_timer_and_variable_pin() -> None:
     await configure_opening(row, AccessSettings(), none, code)
     assert row.pin_hash is None
     assert status(row, request).state == "ready"
+
+
+@pytest.mark.parametrize(
+    "effect", ["none", "confetti", "hearts", "sparkles", "stars", "petals", "balloons"]
+)
+def test_opening_effect_round_trip(effect: str) -> None:
+    opening = Opening.model_validate({"mode": "envelope", "effect": effect})
+    assert opening.model_dump()["effect"] == effect
+    assert Opening(mode="envelope").effect == "confetti"
+
+
+def test_invalid_opening_effect() -> None:
+    with pytest.raises(ValidationError):
+        Opening.model_validate({"mode": "envelope", "effect": "invalid"})

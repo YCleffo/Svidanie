@@ -10,6 +10,7 @@ import type { LocalMedia } from '#shared/utils/media-preview'
 import { invitationShare, isShareKind, type ShareKind } from '#shared/utils/invitation-share'
 import { siteOrigin } from '#shared/utils/site-seo'
 
+const { displayName } = useBranding()
 const route = useRoute()
 const token = String(route.params.token ?? '')
 const data = ref<PublicInvitation | null>(null)
@@ -56,7 +57,7 @@ useHead(() => {
       { name: 'referrer', content: 'no-referrer' },
       ...(meta ? [
         { property: 'og:type', content: 'website' },
-        { property: 'og:site_name', content: 'Lovrenta' },
+        { property: 'og:site_name', content: displayName.value },
         { property: 'og:locale', content: 'ru_RU' },
         { property: 'og:title', content: meta.title },
         { property: 'og:description', content: meta.description },

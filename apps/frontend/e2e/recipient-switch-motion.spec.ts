@@ -5,6 +5,12 @@ for (const path of ['/', '/constructor']) {
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto(path)
     const track = page.locator('.recipient-switch')
+    await expect(track.locator('label svg.segmented-icon')).toHaveCount(2)
+    for (const svg of await track.locator('label svg.segmented-icon').all()) {
+      await expect(svg).toHaveCSS('width', '20px')
+      await expect(svg).toHaveCSS('height', '20px')
+    }
+
     const capsule = track.locator('.recipient-capsule')
     await expect(capsule).toBeVisible()
     await page.evaluate(() => document.fonts.ready)

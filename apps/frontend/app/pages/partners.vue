@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import SiteHeader from '~/components/layout/SiteHeader.vue'
+const { displayName } = useBranding()
 const route = useRoute()
 const refCode = computed(() => typeof route.query.ref === 'string' && /^[a-f0-9]{24}$/.test(route.query.ref) ? route.query.ref : '')
 useHead({ title: 'Партнёрская программа' })
@@ -9,7 +10,7 @@ useHead({ title: 'Партнёрская программа' })
     <SiteHeader minimal />
     <main class="site-shell partner-landing">
       <div class="partner-art" aria-hidden="true">♡</div>
-      <h1>Делись теплом.<br>Стань партнёром Lovrenta.</h1>
+      <h1>Делись теплом.<br>Стань партнёром {{ displayName }}.</h1>
       <p>Рассказывай о сервисе, делись собственной ссылкой и отслеживай подтверждённые покупки привлечённых клиентов.</p>
       <NuxtLink :to="{ path: '/account', query: refCode ? { ref: refCode } : {} }" class="ui-button ui-button--primary">{{ refCode ? 'Принять приглашение партнёра' : 'Подать заявку в кабинете' }}</NuxtLink>
       <section class="partner-steps"><h2>Как это работает</h2><p>1. Подай заявку после входа через Telegram.</p><p>2. После одобрения получишь персональную ссылку.</p><p>3. Статистика учитывает подтверждённые реальные покупки, за вычетом полностью возвращённых заказов.</p><p>Условия вознаграждения и выплаты ещё не утверждены. Сейчас доступна регистрация интереса и статистика, без обещания выплат.</p></section>

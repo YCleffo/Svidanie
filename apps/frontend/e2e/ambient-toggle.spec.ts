@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
 
-test('ambient controls have soft shadow feedback without border or colour changes', async ({ page }) => {
+test('ambient controls have flat accent feedback without shadows or borders', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/constructor?category=meeting')
   const controls = page.locator('.ambient-toggle:visible')
   await expect(controls.first()).toBeVisible()
-  expect(await controls.count()).toBeGreaterThanOrEqual(2)
+  await expect(controls).toHaveCount(1)
+  await expect(page.locator('.ambient-editor .ambient-toggle')).toHaveCount(0)
   for (const control of await controls.all()) {
     await control.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)
@@ -15,12 +16,20 @@ test('ambient controls have soft shadow feedback without border or colour change
       return { color: css.color, shadow: css.boxShadow, width: el.clientWidth, height: el.clientHeight }
     })
     await control.hover()
-    await expect(control).not.toHaveCSS('box-shadow', idle.shadow)
+    expect(idle.shadow).toBe('none')
+    await expect(control).toHaveCSS('box-shadow', 'none')
+    await expect(control).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
+    await page.mouse.down()
+    await expect(control).toHaveCSS('box-shadow', 'none')
+    await page.mouse.move(0, 0)
+    await page.mouse.up()
+    await control.hover()
     await expect(control).toHaveCSS('color', idle.color)
     await expect(control).toHaveCSS('border-top-width', '0px')
     expect(await control.evaluate(el => ({ width: el.clientWidth, height: el.clientHeight }))).toEqual({ width: idle.width, height: idle.height })
     await page.mouse.move(0, 0)
-    await expect(control).toHaveCSS('box-shadow', idle.shadow)
+    await expect(control).toHaveCSS('box-shadow', 'none')
+    await expect(control).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
     await control.focus()
     await page.keyboard.press('Tab')
     await page.keyboard.press('Shift+Tab')

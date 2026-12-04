@@ -52,6 +52,9 @@ OptionField = Literal["place", "food", "drinks", "activity"]
 
 class Opening(Contract):
     mode: Literal["none", "envelope", "scheduled", "scratch", "pin"]
+    effect: Literal["none", "confetti", "hearts", "sparkles", "stars", "petals", "balloons"] = (
+        "confetti"
+    )
     timing: Literal["absolute", "on_open"] = "absolute"
     delay_seconds: int = Field(default=60, ge=60, le=86400)
     hint: str = Field(default="", max_length=240)

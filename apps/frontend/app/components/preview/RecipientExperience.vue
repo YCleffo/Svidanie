@@ -17,7 +17,7 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type ChoiceKey, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
@@ -61,6 +61,8 @@ function openEnvelope() {
   const envelope = stageElement.value?.querySelector('.opening-envelope')?.getBoundingClientRect()
   burstOrigin.value = host && envelope ? { x: envelope.left + envelope.width / 2 - host.left, y: envelope.top + envelope.height * .32 - host.top } : undefined
   envelopeBurst.value = true
+  openingBurst.value = true
+  burstEffect.value = opening.value?.effect ?? 'confetti'
   burst.value++
   envelopeTimer = setTimeout(() => { envelopeMoving.value = false; void go('open') }, 360)
 }
@@ -72,11 +74,15 @@ onMounted(startOpening)
 onBeforeUnmount(stopOpeningTimers)
 const burst = ref(0)
 const envelopeBurst = ref(false)
+const openingBurst = ref(false)
+const burstEffect = ref<OpeningEffect>('confetti')
 const burstOrigin = ref<{ x: number, y: number }>()
 watch(step, (value, previous) => {
   if (['message', 'wish', 'accepted', 'finished'].includes(value) && !props.answered) {
     if (previous === 'opening' && value === 'message' && opening.value?.mode === 'envelope' && envelopeBurst.value) return
     envelopeBurst.value = previous === 'opening' && value === 'message' && (!opening.value || opening.value.mode === 'envelope')
+    openingBurst.value = previous === 'opening' && value === 'message'
+    burstEffect.value = openingBurst.value ? opening.value?.effect ?? 'confetti' : 'confetti'
     burstOrigin.value = undefined
     burst.value++
   }
@@ -233,9 +239,121 @@ async function go(event: FlowEvent) {
     busy.value = false
   }
 }
+// The demonstration has its own scene and burst. Never mutate the actual
+// step, answers, timer, preference index or live request state.
+const demoVisible = ref(false)
+const demoRunning = ref(false)
+const demoFading = ref(false)
+const demoOpened = ref(false)
+const demoEffect = ref<OpeningEffect>('confetti')
+const demoBurst = ref(0)
+const demoOrigin = ref<{ x: number, y: number }>()
+const flowContent = useTemplateRef<HTMLElement>('flowContent')
+const demoStage = useTemplateRef<HTMLElement>('demoStage')
+const demoHeight = ref<number>()
+const displayedProgress = computed(() => demoVisible.value ? 1 : progress.value)
+let demoRequest = 0
+let demoTimer: ReturnType<typeof setTimeout> | undefined
+let finishWait: (() => void) | undefined
+let savedScroll: { element: HTMLElement, top: number } | undefined
+function interruptDemo() {
+  demoRequest++
+  if (demoTimer) clearTimeout(demoTimer)
+  demoTimer = undefined
+  finishWait?.()
+  finishWait = undefined
+}
+function demoWait(ms: number) {
+  return new Promise<void>(resolve => {
+    finishWait = resolve
+    demoTimer = setTimeout(() => {
+      demoTimer = undefined
+      finishWait = undefined
+      resolve()
+    }, ms)
+  })
+}
+function restoreDemoScroll() {
+  if (savedScroll) savedScroll.element.scrollTop = savedScroll.top
+}
+function cancelOpeningDemo() {
+  interruptDemo()
+  demoBurst.value = 0
+  demoVisible.value = false
+  demoRunning.value = false
+  demoFading.value = false
+  demoOpened.value = false
+  demoHeight.value = undefined
+  const saved = savedScroll
+  savedScroll = undefined
+  if (saved) void nextTick(() => { if (!demoRunning.value) saved.element.scrollTop = saved.top })
+}
+async function previewOpeningEffect(effect: OpeningEffect) {
+  if (props.live || busy.value || envelopeMoving.value || !props.active || motionPaused.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  interruptDemo()
+  const request = demoRequest
+  const current = () => request === demoRequest
+  if (!demoRunning.value) {
+    demoHeight.value = flowContent.value?.offsetHeight
+    const element = root.value?.closest<HTMLElement>('.live-preview-body')
+    if (element) savedScroll = { element, top: element.scrollTop }
+  }
+  demoRunning.value = true
+  burst.value = 0
+  demoFading.value = true
+  await demoWait(180)
+  if (!current()) return
+  demoBurst.value = 0
+  demoOpened.value = false
+  demoEffect.value = effect
+  demoVisible.value = true
+  await nextTick()
+  if (!current()) return
+  if (savedScroll) savedScroll.element.scrollTop = 0
+  demoFading.value = false
+  await demoWait(220)
+  if (!current()) return
+  const stage = demoStage.value?.getBoundingClientRect()
+  const envelope = demoStage.value?.querySelector('.opening-envelope')?.getBoundingClientRect()
+  demoOrigin.value = stage && envelope ? { x: envelope.left + envelope.width / 2 - stage.left, y: envelope.top + envelope.height * .32 - stage.top } : undefined
+  demoOpened.value = true
+  if (effect !== 'none') demoBurst.value = request
+  await demoWait(effect === 'balloons' ? 1900 : effect === 'none' ? 650 : 1450)
+  if (!current()) return
+  demoFading.value = true
+  await demoWait(180)
+  if (!current()) return
+  demoBurst.value = 0
+  demoVisible.value = false
+  demoHeight.value = undefined
+  await nextTick()
+  if (!current()) return
+  restoreDemoScroll()
+  demoFading.value = false
+  await demoWait(180)
+  if (!current()) return
+  demoRunning.value = false
+  demoOpened.value = false
+  savedScroll = undefined
+}
+watch(() => props.active, active => { if (!active) cancelOpeningDemo() })
+watch(motionPaused, paused => { if (paused) cancelOpeningDemo() })
+let demoMotion: MediaQueryList | undefined
+function onDemoMotionChange() { if (demoMotion?.matches) cancelOpeningDemo() }
+onMounted(() => {
+  demoMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  demoMotion.addEventListener('change', onDemoMotionChange)
+})
+onBeforeUnmount(() => {
+  demoMotion?.removeEventListener('change', onDemoMotionChange)
+  cancelOpeningDemo()
+})
 function reset() {
+  cancelOpeningDemo()
   burst.value = 0
   envelopeBurst.value = false
+  openingBurst.value = false
+  burstEffect.value = 'confetti'
   burstOrigin.value = undefined
   error.value = ''; refreshRequired.value = false; retryEvent.value = null
   focusNext = false
@@ -251,7 +369,7 @@ function reset() {
   previewPinError.value = false
   startOpening()
 }
-defineExpose({ reset })
+defineExpose({ reset, previewOpeningEffect })
 watch([() => opening.value?.mode, () => opening.value?.timing, () => props.settings.mode, () => props.draft.category], () => { if (!props.live) reset() })
 watch([() => opening.value?.delay_seconds, () => props.previewOpensAt], () => { if (!props.live && step.value === 'opening' && opening.value?.mode === 'scheduled') startOpening() })
 watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = ''; previewPinError.value = false } })
@@ -260,11 +378,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 <template>
   <section ref="root" class="recipient-experience" :data-theme="draft.theme" :data-occasion="draft.icon" :data-mood="mood" aria-label="Сценарий получателя">
     <DecorativeBackground :config="draft.background" />
-    <CelebrationBurst :trigger="burst" :envelope="envelopeBurst" :origin="burstOrigin" :fountain="step === 'accepted' || step === 'finished'" />
+    <CelebrationBurst :trigger="burst" :envelope="envelopeBurst" :opening="openingBurst" :effect="burstEffect" :origin="burstOrigin" :fountain="step === 'accepted' || step === 'finished'" />
     <MotionToggle v-if="!embedded" />
     <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" :disabled="busy" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
-    <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ progress }} из {{ progressTotal }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressTotal" :key="index" :data-complete="index <= progress" /></div></div>
-    <div ref="stageElement" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton><BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
+    <div ref="flowContent" class="recipient-flow-content" :data-fading="demoFading" :data-opening-demo="demoRunning" :style="demoHeight === undefined ? undefined : { minHeight: demoHeight + 'px' }">
+    <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ displayedProgress }} из {{ progressTotal }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressTotal" :key="index" :data-complete="index <= displayedProgress" /></div></div>
+    <div v-show="!demoVisible" ref="stageElement" :inert="demoRunning" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton><BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
         <template v-if="opening?.mode === 'scratch'">
           <h2>{{ title('Сотри фон') }}</h2>
@@ -294,12 +413,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         </template>
       </template>
       <template v-else-if="step === 'message'">
-        <MessageMedia :draft="messageDraft" :items="generalMedia" :layout="customization?.media_layout" :live="live" :active="active" />
+        <MessageMedia :draft="messageDraft" :items="generalMedia" :layout="customization?.media_layout" :live="live" :active="active && !demoRunning" />
         <BaseButton :disabled="busy || refreshRequired" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'media'">
         <h2>Для тебя</h2>
-        <LocalMediaPreview v-for="item in mediaLayout.separate" :key="item.url" :media="item" :active="active" data-media-placement="step" />
+        <LocalMediaPreview v-for="item in mediaLayout.separate" :key="item.url" :media="item" :active="active && !demoRunning" data-media-placement="step" />
         <BaseButton :disabled="busy || refreshRequired" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
       <template v-else-if="step === 'gift' && gift && giftProfile">
@@ -368,13 +487,29 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
       <p v-if="!live && ['accepted', 'declined', 'finished'].includes(step)" class="demo-note">Демонстрация: ответ никуда не отправлен.</p>
     </div>
-    <div v-if="step !== 'opening' && mediaLayout.audio.length" :key="previewRun" class="recipient-music" aria-label="Музыка">
-      <LocalMediaPreview v-for="item in mediaLayout.audio" :key="item.url" :media="item" :active="active" />
+    <div v-if="step !== 'opening' && mediaLayout.audio.length" v-show="!demoVisible" :key="previewRun" class="recipient-music" aria-label="Музыка">
+      <LocalMediaPreview v-for="item in mediaLayout.audio" :key="item.url" :media="item" :active="active && !demoRunning" />
+    </div>
+    <div v-if="demoVisible" ref="demoStage" class="recipient-stage opening-effect-demo" data-step="opening" :data-opened="demoOpened" aria-label="Демонстрация открытия">
+      <CelebrationBurst :trigger="demoBurst" opening :effect="demoEffect" :origin="demoOrigin" />
+      <div class="opening-envelope" aria-hidden="true"><div class="opening-envelope-paper"><Heart :size="30" /></div><svg class="opening-envelope-front" viewBox="0 0 140 78" aria-hidden="true"><path class="opening-envelope-face" d="M0 0 70 34 140 0V64A14 14 0 0 1 126 78H14A14 14 0 0 1 0 64Z"/><path class="opening-envelope-seam" d="M.7 1.1 70 34.8 139.3 1.1V64A13.3 13.3 0 0 1 126 77.3H14A13.3 13.3 0 0 1 .7 64Z"/></svg></div>
+      <h2>{{ customization?.titles.opening?.trim() || 'Для тебя кое-что есть' }}</h2>
+      <p>{{ opening?.hint || 'Небольшое личное послание.' }}</p>
+      <BaseButton disabled>{{ button('open') }} <ArrowRight :size="17" /></BaseButton>
+    </div>
     </div>
   </section>
 </template>
 
 <style scoped>
+.recipient-flow-content{min-width:0;transition:opacity .18s ease}
+.recipient-flow-content[data-fading=true]{opacity:0;pointer-events:none}
+.opening-effect-demo{position:relative;isolation:isolate;overflow:hidden}
+.opening-effect-demo > :not(.ambient-burst){animation:none!important}
+.opening-effect-demo .opening-envelope-paper,.opening-effect-demo .opening-envelope-front{transition:opacity .22s ease}
+.opening-effect-demo[data-opened=true] .opening-envelope-front{opacity:.35}
+@media(prefers-reduced-motion:reduce){.recipient-flow-content,.opening-effect-demo .opening-envelope-paper,.opening-effect-demo .opening-envelope-front{transition:none}}
+
 .recipient-preference { display: grid; gap: 12px; min-width: 0; }
 .recipient-preference-actions { display: flex; gap: 8px; }
 .recipient-preference-actions > button { flex: 1; min-width: 0; }

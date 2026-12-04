@@ -2,8 +2,9 @@
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import BaseColorPicker from '~/components/ui/BaseColorPicker.vue'
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
-import type { Opening, OpeningMode } from '#shared/utils/recipient-flow'
-defineProps<{ existingPin?: boolean }>()
+import { openingEffectLabels, type Opening, type OpeningMode, type OpeningEffect } from '#shared/utils/recipient-flow'
+defineProps<{ existingPin?: boolean, previewOnSelect?: boolean }>()
+const emit = defineEmits<{ previewEffect: [effect: OpeningEffect] }>()
 const opening = defineModel<Opening>({ required: true })
 const pin = defineModel<string>('pin', { required: true })
 const opensAt = defineModel<string>('opensAt', { required: true })
@@ -14,6 +15,13 @@ const choices: { value: OpeningMode, label: string }[] = [
   { value: 'scratch', label: 'Стереть фон' },
   { value: 'pin', label: 'Код из цифр' },
 ]
+const effects = Object.entries(openingEffectLabels) as [OpeningEffect, string][]
+const sampleColors = ['#e98795', '#e7bf61', '#91bde5', '#95c5a7', '#b29add', '#f0b37d']
+const samplePositions = [[22,25,-24],[48,16,15],[77,30,32],[15,65,-15],[52,57,10],[80,75,-35]]
+function selectEffect(effect: OpeningEffect) {
+  opening.value = { ...opening.value, effect }
+  emit('previewEffect', effect)
+}
 const timings = [{ value: 'absolute' as const, label: 'В выбранное время' }, { value: 'on_open' as const, label: 'Таймер с открытия' }]
 const minutes = computed({ get: () => opening.value.delay_seconds / 60, set: value => { opening.value.delay_seconds = Number(value) * 60 } })
 watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits = value.length })
@@ -40,10 +48,30 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
       <label class="field">Правильный ответ (только цифры)<input v-model="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{1,8}" class="ui-input" :placeholder="existingPin ? 'Пусто — сохранить текущий код' : 'От 1 до 8 цифр'"></label>
       <p class="demo-note">Получатель увидит вопрос и количество цифр, но не ответ.</p>
     </template>
+    <fieldset class="ambient-editor opening-effects">
+      <legend>Эффект при открытии</legend>
+      <div class="ambient-option-grid opening-effect-grid">
+        <button v-for="[effect, label] in effects" :key="effect" type="button" class="ambient-option" :data-opening-effect="effect" :aria-pressed="(opening.effect ?? 'confetti') === effect" @click="selectEffect(effect)">
+          <span class="ambient-sample opening-effect-sample" :data-burst-effect="effect" aria-hidden="true">
+            <i v-for="(point, index) in (effect === 'none' ? [] : samplePositions)" :key="index" class="opening-effect-piece" :style="{ left: point[0] + '%', top: point[1] + '%', '--sample-rotation': point[2] + 'deg', '--burst-color': sampleColors[index] }" />
+          </span>
+          {{ label }}
+        </button>
+      </div>
+      <p class="demo-note">{{ previewOnSelect ? 'Нажми на карточку, чтобы посмотреть эффект в живом предпросмотре. Повторное нажатие запускает его снова.' : 'Эффект проигрывается один раз при открытии.' }}</p>
+    </fieldset>
   </fieldset>
 </template>
 <style scoped>
 .opening-editor{border:0;padding:0;min-width:0}
 .opening-editor legend{font-weight:750;margin-bottom:12px}
+.opening-effects{display:grid;gap:10px}
+.opening-effect-grid{grid-auto-rows:108px}
+.opening-effect-grid .ambient-option{grid-template-rows:54px 1fr;line-height:1.2;align-items:start}
+.opening-effect-sample{position:relative;width:100%}
+.opening-effect-piece{position:absolute;width:12px;height:14px;background:var(--burst-color);border-radius:2px;transform:translate(-50%,-50%) rotate(var(--sample-rotation));opacity:.85}
+.opening-effect-grid [aria-pressed=true] .opening-effect-piece{animation:opening-sample-in .48s ease-out both}
+@keyframes opening-sample-in{from{opacity:0;transform:translate(-50%,0) rotate(0)}to{opacity:.85;transform:translate(-50%,-50%) rotate(var(--sample-rotation))}}
+@media(prefers-reduced-motion:reduce){.opening-effect-grid .opening-effect-piece{animation:none}}
 
 </style>

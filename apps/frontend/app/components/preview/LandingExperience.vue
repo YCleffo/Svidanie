@@ -139,7 +139,7 @@ watch(mood, () => { openQuestion.value = null })
   </div>
 </template>
 <style scoped>
-.landing-page { --occasion-accent:#b33268;--occasion-hover:#a8295e;--occasion-soft:#f8dce7;--occasion-surface:#fcfafb;--occasion-ink:#9b4870;background:var(--occasion-surface); }
+.landing-page { --occasion-accent:#b33268;--occasion-hover:#a8295e;--occasion-soft:#f8dce7;--occasion-surface:#fcfafb;--occasion-ink:#9b4870;background-color:var(--occasion-surface); }
 .landing-page[data-occasion=gift]{--occasion-accent:#8052a0;--occasion-hover:#684184;--occasion-soft:#ede1f5;--occasion-surface:#fdf9f5;--occasion-ink:#815c8f}
 .landing-page[data-occasion=flower]{--occasion-accent:#43795e;--occasion-hover:#34644c;--occasion-soft:#e3efe3;--occasion-surface:#f7faf4;--occasion-ink:#48765c}
 .landing-hero { max-width:1000px;margin:auto;grid-template-columns:minmax(0,1.22fr) minmax(0,.78fr);gap:clamp(28px,5vw,72px);padding:54px 0 76px; }
@@ -185,7 +185,7 @@ watch(mood, () => { openQuestion.value = null })
 @media(max-width:800px){.landing-cta-wrap{margin-top:52px}.landing-hero{grid-template-columns:1fr;gap:34px;padding:40px 0 38px}.landing-copy{grid-column:1;grid-row:1;gap:16px}.landing-preview{grid-column:1;grid-row:2;width:min(100%,330px)}.landing-card-wrap :deep(.invitation-card){min-height:300px;padding:22px 15px}.landing-title,.landing-title-measure{font-size:clamp(2.05rem,7.8vw,3.5rem)}.landing-lead,.landing-lead-measure{max-width:32ch;font-size:.98rem}.landing-section{padding:36px 0}.landing-eyebrow,.landing-eyebrow-measure{font-size:.75rem}}
 @media(prefers-reduced-motion:reduce){.preview-sparkle,.step-art span,.landing-card-wrap :deep(.envelope){animation:none}.landing-card-wrap,.landing-action,.landing-category,.faq-answer,.faq-item svg{transition:none}}
 /* Palette is inherited by every landing section, not by saved recipient cards. */
-.landing-page{background:var(--occasion-surface);transition:background-color .45s ease,color .3s ease}
+.landing-page{background-color:var(--occasion-surface);transition:background-color .45s ease,color .3s ease}
 .landing-page :deep(.brand-name){color:var(--occasion-accent);transition:color .3s ease}
 .landing-lead,.landing-caption,.landing-preview-caption,.landing-section-heading p,.landing-step p,.landing-publication,.faq-answer p{color:var(--occasion-ink)}
 .landing-page .landing-category{background:color-mix(in srgb,var(--occasion-soft) 45%,white);color:var(--occasion-ink)}

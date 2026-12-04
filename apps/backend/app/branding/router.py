@@ -8,7 +8,7 @@ from app.admin.audit import record
 from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
-from app.branding.contracts import BrandingUpdate, BrandingView, PublicBranding
+from app.branding.contracts import BrandingUpdate, BrandingView, LandingVideos, PublicBranding
 from app.branding.models import Branding
 
 router = APIRouter(prefix="/api", tags=["branding"])
@@ -25,6 +25,7 @@ def view(row: Branding) -> BrandingView:
         contactEmail=row.contact_email,
         supportTelegram=row.support_telegram,
         mediaEnabled=row.media_enabled,
+        landingVideos=LandingVideos.model_validate(row.landing_videos),
         revision=row.revision,
     )
 
@@ -75,6 +76,8 @@ async def update_branding(
         if "supportTelegram" in payload.model_fields_set:
             row.support_telegram = payload.supportTelegram
         row.media_enabled = payload.mediaEnabled
+        if "landingVideos" in payload.model_fields_set:
+            row.landing_videos = payload.landingVideos.model_dump()
         row.updated_by = account.id
         row.updated_at = datetime.now(UTC)
         row.revision += 1

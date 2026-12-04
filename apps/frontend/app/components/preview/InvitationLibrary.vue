@@ -23,6 +23,7 @@ import MeetingPlanEditor from './MeetingPlanEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
 import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
 
+const { displayName } = useBranding()
 const telegram = useTelegram()
 const sharing = ref(false)
 const shareOpen = ref(false)
@@ -342,7 +343,7 @@ async function copy(row: Invitation) {
       <template v-if="shareRow && shareDesign && shareable(shareRow)">
         <div class="share-social-preview">
           <img :src="'/og/' + shareDesign.image + '.png'" :alt="shareDesign.title" width="1200" height="630">
-          <div><small>Lovrenta</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
+          <div><small>{{ displayName }}</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
         </div>
         <div class="share-message-preview">
           <p>{{ shareDesign.lead }}</p>

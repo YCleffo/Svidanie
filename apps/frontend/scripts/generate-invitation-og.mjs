@@ -5,7 +5,7 @@ import { resolve } from 'node:path'
 
 const out = resolve('public/og')
 mkdirSync(out, { recursive: true })
-const logo = readFileSync('public/brand/lovrenta.svg').toString('base64')
+const logo = readFileSync('public/brand/Lovrenta-transparent.svg').toString('base64')
 const font = (family, subset) => readFileSync('node_modules/@fontsource-variable/' + family + '/files/' + family + '-' + subset + '-wght-normal.woff2').toString('base64')
 const latin = font('nunito', 'latin'), cyrillic = font('nunito', 'cyrillic')
 const fredoka = font('fredoka', 'latin')

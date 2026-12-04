@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { Heart, Sparkle } from '@lucide/vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 
 const model = defineModel<'her' | 'him'>({ required: true })
 const options = [
-  { value: 'her' as const, label: 'Для неё', symbol: '♡' },
-  { value: 'him' as const, label: 'Для него', symbol: '✦' },
+  { value: 'her' as const, label: 'Для неё', icon: Heart },
+  { value: 'him' as const, label: 'Для него', icon: Sparkle },
 ]
 </script>
 

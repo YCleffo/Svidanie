@@ -9,8 +9,17 @@ def test_branding_validation() -> None:
     assert PublicBranding(name="   ", primaryColor="#ABCDEF").name is None
     assert PublicBranding(primaryColor="#ABCDEF").primaryColor == "#abcdef"
     assert PublicBranding(logoUrl="https://example.com/logo.png").logoUrl is not None
-    assert PublicBranding(logoUrl="/brand/lovrenta.svg").logoUrl == "/brand/lovrenta.svg"
-    assert PublicBranding(faviconUrl="/brand/loventra.svg").faviconUrl == "/brand/lovrenta.svg"
+    assert (
+        PublicBranding(logoUrl="/brand/lovrenta.svg").logoUrl == "/brand/Lovrenta-transparent.svg"
+    )
+    assert (
+        PublicBranding(logoUrl="/brand/Lovrenta-transparent.svg").logoUrl
+        == "/brand/Lovrenta-transparent.svg"
+    )
+    assert (
+        PublicBranding(faviconUrl="/brand/loventra.svg").faviconUrl
+        == "/brand/Lovrenta-transparent.svg"
+    )
 
 
 @pytest.mark.parametrize(
@@ -64,3 +73,35 @@ def test_telegram_support_username() -> None:
 def test_invalid_telegram_support(value: str) -> None:
     with pytest.raises(ValidationError):
         PublicBranding(supportTelegram=value)
+
+
+def test_landing_video_defaults_and_customization() -> None:
+    assert PublicBranding().landingVideos.meeting == "/demos/meeting.mp4"
+    videos = PublicBranding.model_validate(
+        {
+            "landingVideos": {
+                "meeting": "https://example.com/demo.webm?v=2",
+                "birthday": "",
+                "spring": None,
+            }
+        }
+    ).landingVideos
+    assert videos.meeting == "https://example.com/demo.webm?v=2"
+    assert videos.birthday is None
+    assert videos.spring is None
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://example.com/a.mp4",
+        "javascript:alert(1)",
+        "//example.com/a.mp4",
+        "/private/a.mp4",
+        "https://user:pass@example.com/a.mp4",
+        "https://example.com/a.html",
+    ],
+)
+def test_unsafe_landing_video(url: str) -> None:
+    with pytest.raises(ValidationError):
+        PublicBranding.model_validate({"landingVideos": {"meeting": url}})

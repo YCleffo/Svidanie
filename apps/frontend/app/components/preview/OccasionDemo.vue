@@ -1,5 +1,7 @@
 <script setup lang="ts">
 import { Play } from '@lucide/vue'
+import { defaultLandingVideos, type LandingVideoKind } from '#shared/types/branding'
+const { branding } = useBranding()
 
 const props = defineProps<{ kind: 'heart' | 'gift' | 'flower' }>()
 const paused = useState('ambient-disabled', () => false)
@@ -19,6 +21,9 @@ const demos = {
   flower: { id: 'spring', title: 'Как выглядит открытка к 8 Марта', text: 'Открытие, весеннее послание и финальное пожелание.' },
 }
 const demo = computed(() => demos[props.kind])
+const demoId = computed(() => demo.value.id as LandingVideoKind)
+const source = computed(() => (branding.value.landingVideos ?? defaultLandingVideos())[demoId.value])
+const poster = computed(() => source.value === defaultLandingVideos()[demoId.value] ? '/demos/' + demoId.value + '.webp' : undefined)
 const shouldPlay = computed(() => inView.value && visible.value && !paused.value && !manualPause.value && (!reduced.value || manualPlay.value))
 let attempt = 0
 let observer: IntersectionObserver | undefined
@@ -50,7 +55,7 @@ function toggle() {
 function visibility() { visible.value = !document.hidden }
 function motionPreference() { reduced.value = preference?.matches ?? false; manualPlay.value = false }
 watch([shouldPlay, video], () => { void syncPlayback() }, { flush: 'post' })
-watch(() => props.kind, () => {
+watch([() => props.kind, source], () => {
   video.value?.pause()
   playing.value = false
   failed.value = false
@@ -64,13 +69,18 @@ onMounted(() => {
   motionPreference()
   preference.addEventListener('change', motionPreference)
   document.addEventListener('visibilitychange', visibility)
-  if ('IntersectionObserver' in window && frame.value) {
+  if ('IntersectionObserver' in window) {
     observer = new IntersectionObserver(entries => {
       inView.value = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= .45)
     }, { threshold: [0, .45] })
-    observer.observe(frame.value)
+    if (frame.value) observer.observe(frame.value)
   } else inView.value = true
 })
+watch(frame, (current, previous) => {
+  if (previous) observer?.unobserve(previous)
+  inView.value = !observer && !!current
+  if (current) observer?.observe(current)
+}, { flush: 'post' })
 onBeforeUnmount(() => {
   ++attempt
   observer?.disconnect()
@@ -80,7 +90,7 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <section class="occasion-demo" aria-labelledby="occasion-demo-title">
+  <section v-if="source" class="occasion-demo" aria-labelledby="occasion-demo-title">
     <div class="demo-copy">
       <p class="demo-eyebrow">Маленькое кино</p>
       <h2 id="occasion-demo-title">{{ demo.title }}</h2>
@@ -88,7 +98,7 @@ onBeforeUnmount(() => {
     </div>
     <div class="demo-film">
       <button ref="frame" class="demo-frame" type="button" :disabled="failed || paused" :aria-label="playing ? 'Приостановить демонстрацию' : 'Воспроизвести демонстрацию'" @click="toggle">
-        <video :key="demo.id" ref="video" muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback :poster="'/demos/' + demo.id + '.webp'" :src="'/demos/' + demo.id + '.mp4'" aria-hidden="true" @play="playing = true" @pause="playing = false" @error="failed = true" />
+        <video :key="source" ref="video" muted loop playsinline preload="none" disablepictureinpicture disableremoteplayback :poster="poster" :src="source" aria-hidden="true" @play="playing = true" @pause="playing = false" @error="failed = true" />
         <span v-if="!failed && !playing && !paused && (manualPause || reduced || blocked)" class="film-play" aria-hidden="true"><Play :size="22" fill="currentColor" /></span>
       </button>
       <p v-if="failed" class="film-caption" role="status">Видео недоступно. Попробуйте интерактивный предпросмотр в конструкторе.</p>

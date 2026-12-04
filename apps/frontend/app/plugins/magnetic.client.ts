@@ -7,9 +7,9 @@ interface Magnetic {
   target: Point
   velocity: Point
 }
-const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .ambient-editor .ambient-toggle, .cookie-actions button'
+const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .cookie-actions button'
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
-const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .ambient-editor .ambient-toggle, .constructor-shell .ui-button, .cookie-actions button'
+const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .constructor-shell .ui-button, .cookie-actions button'
 function limits(host: HTMLElement) {
   if (host.matches('.faq-item')) return { strength: .035, x: 4, y: 2 }
   if (host.matches('.base-segmented, .player-controls button')) return { strength: .04, x: 2, y: 2 }

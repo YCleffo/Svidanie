@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('compact constructor controls stay separated and preview has independent scroll', async ({ page }) => {
+test('compact constructor controls stay separated and native preview scroll chains to the page', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
   await page.goto('/constructor')
   await page.evaluate(() => document.fonts.ready)
@@ -34,13 +34,33 @@ test('compact constructor controls stay separated and preview has independent sc
   await expect(body).toHaveCSS('overflow-y', 'auto')
   await expect(panel.locator('.invitation-card')).toHaveCSS('pointer-events', 'none')
   await panel.scrollIntoViewIfNeeded()
-  // Force overflow independently of the selected template's initial height.
-  await body.evaluate(el => { const spacer = document.createElement('div'); spacer.style.height = '900px'; el.append(spacer) })
+  // Native wheel scrolls the page when the preview fits, and scrolls the inner body when it overflows.
+  await page.evaluate(() => {
+    const editor = document.querySelector('#constructor-editor') as HTMLElement
+    editor.style.minHeight = '2400px'
+  })
+  await page.setViewportSize({ width: 1280, height: 1100 })
+  await page.evaluate(() => {
+    const grid = document.querySelector('.constructor-grid')!
+    window.scrollTo({ top: grid.getBoundingClientRect().top + scrollY - 18, behavior: 'instant' })
+  })
+  await expect(body).toHaveCSS('overscroll-behavior-y', 'auto')
+  await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
   await body.hover()
-  const oldScroll = await page.evaluate(() => window.scrollY)
-  await page.mouse.wheel(0, 320)
+  const before = await page.evaluate(() => scrollY)
+  await page.mouse.wheel(0, 180)
+  await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(before + 50)
+  await body.evaluate(el => {
+    const spacer = document.createElement('div')
+    spacer.style.height = '1600px'
+    el.append(spacer)
+  })
+  await expect.poll(() => body.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(300)
+  await body.hover()
+  const oldScroll = await page.evaluate(() => scrollY)
+  await page.mouse.wheel(0, 180)
   await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(50)
-  expect(await page.evaluate(() => window.scrollY)).toBe(oldScroll)
+  expect(await page.evaluate(() => scrollY)).toBe(oldScroll)
 })
 test('desktop preview fits below its current top and scrollbar follows the theme', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })

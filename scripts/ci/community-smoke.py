@@ -209,6 +209,20 @@ async def main():
         )
         submitted = check_object(await buyer.put("/api/community/review", json=review), 200)
         assert submitted["status"] == "pending"
+        queue = check_object(
+            await admin.get("/api/admin/community", params={"review_status": "pending"}), 200
+        )
+        assert any(
+            r["id"] == submitted["id"] for r in cast(list[dict[str, object]], queue["reviews"])
+        )
+        assert cast(dict[str, int], queue["review_counts"])["pending"] >= 1
+        queue = check_object(
+            await admin.get("/api/admin/community", params={"review_status": "approved"}), 200
+        )
+        assert all(
+            r["id"] != submitted["id"] for r in cast(list[dict[str, object]], queue["reviews"])
+        )
+
         assert all(
             r["id"] != string_field(submitted, "id")
             for r in check_reviews(await public.get("/api/reviews"))
@@ -223,6 +237,33 @@ async def main():
         assert any(
             r["id"] == string_field(submitted, "id")
             for r in check_reviews(await public.get("/api/reviews"))
+        )
+        check(
+            await admin.patch(
+                "/api/admin/community/review/" + string_field(submitted, "id"),
+                json={"status": "rejected"},
+            ),
+            200,
+        )
+        assert all(
+            r["id"] != submitted["id"] for r in check_reviews(await public.get("/api/reviews"))
+        )
+        edited = check_object(
+            await buyer.put(
+                "/api/community/review", json={**review, "body": "Updated synthetic review text"}
+            ),
+            200,
+        )
+        assert edited["status"] == "pending"
+        assert all(
+            r["id"] != submitted["id"] for r in check_reviews(await public.get("/api/reviews"))
+        )
+        check(
+            await admin.patch(
+                "/api/admin/community/review/" + string_field(submitted, "id"),
+                json={"status": "approved"},
+            ),
+            200,
         )
         async with sessions() as db, db.begin():
             db.add(

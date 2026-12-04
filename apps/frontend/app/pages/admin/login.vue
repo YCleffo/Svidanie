@@ -29,7 +29,7 @@ async function submit() {
   <main class="site-shell auth-shell">
     <NuxtLink to="/" class="back-link">На главную</NuxtLink>
     <section class="editor-panel editor-content">
-      <div class="brand"><img v-if="branding.logoUrl" :src="branding.logoUrl" alt="" class="brand-icon" width="38" height="38"><strong class="brand-name">{{ displayName }}</strong></div>
+      <div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div>
       <h1 class="auth-title">Вход в управление</h1>
       <p>Для администраторов сервиса.</p>
       <form class="editor-content" @submit.prevent="submit">

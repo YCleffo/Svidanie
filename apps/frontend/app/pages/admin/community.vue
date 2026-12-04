@@ -1,38 +1,73 @@
 <script setup lang="ts">
 import BaseButton from '~/components/ui/BaseButton.vue'
-import type { ModerationQueue } from '#shared/types/community'
+import type { ModerationQueue, ModerationStatus } from '#shared/types/community'
 import { communityStatus } from '#shared/types/community'
 definePageMeta({ layout: 'admin' })
-const data = ref<ModerationQueue>({ reviews: [], partners: [] })
-const offset = ref(0)
+type ReviewFilter = ModerationStatus | 'all'
+const filters: { key: ReviewFilter, label: string }[] = [
+  { key: 'pending', label: 'На модерации' }, { key: 'approved', label: 'Одобренные' },
+  { key: 'rejected', label: 'Отклонённые' }, { key: 'all', label: 'Все' },
+]
+const data = ref<ModerationQueue>({ reviews: [], partners: [], review_counts: { pending: 0, approved: 0, rejected: 0 }, reviews_more: false, partners_more: false })
+const filter = ref<ReviewFilter>('pending')
+const reviewOffset = ref(0)
+const partnerOffset = ref(0)
 const error = ref('')
 const busy = ref(false)
 const loaded = ref(false)
+const notice = ref('')
 async function load() {
   busy.value = true
-  try { data.value = await $fetch('/api/admin/community', { query: { offset: offset.value } }); error.value = ''; loaded.value = true }
-  catch { error.value = 'Не удалось загрузить заявки.' }
+  try {
+    const query = { review_status: filter.value, review_offset: reviewOffset.value, partner_offset: partnerOffset.value }
+    data.value = await $fetch<ModerationQueue>('/api/admin/community', { query })
+    if (!data.value.reviews.length && reviewOffset.value > 0) {
+      reviewOffset.value = Math.max(0, reviewOffset.value - 30)
+      data.value = await $fetch<ModerationQueue>('/api/admin/community', { query: { ...query, review_offset: reviewOffset.value } })
+    }
+    error.value = ''; loaded.value = true
+  } catch { error.value = 'Не удалось загрузить заявки.' }
   finally { busy.value = false }
+}
+function choose(value: ReviewFilter) {
+  if (busy.value || value === filter.value) return
+  filter.value = value; reviewOffset.value = 0; notice.value = ''; void load()
 }
 onMounted(load)
 async function moderate(kind: 'review' | 'partner', id: string, status: 'approved' | 'rejected') {
   if (busy.value) return
-  busy.value = true
-  try { await $fetch('/api/admin/community/' + kind + '/' + id, { method: 'PATCH', body: { status } }); await load() }
-  catch { error.value = 'Не удалось изменить статус.' }
+  busy.value = true; notice.value = ''
+  try {
+    await $fetch('/api/admin/community/' + kind + '/' + id, { method: 'PATCH', body: { status } })
+    notice.value = kind === 'review' ? (status === 'approved' ? 'Отзыв одобрен.' : 'Отзыв отклонён и скрыт с сайта.') : 'Статус заявки изменён.'
+    await load()
+  } catch { error.value = 'Не удалось изменить статус.' }
   finally { busy.value = false }
 }
 </script>
 <template>
   <section class="editor-content">
-    <h1 class="auth-title">Отзывы и партнёры</h1>
+    <div class="section-heading"><h1 class="auth-title">Отзывы и партнёры</h1><p>Новые и изменённые отзывы публикуются только после одобрения.</p></div>
     <p v-if="error" role="alert">{{ error }}</p>
-    <BaseButton v-if="error" variant="secondary" :disabled="busy" @click="load">Повторить загрузку</BaseButton>
+    <p v-if="notice" role="status">{{ notice }}</p>
+    <BaseButton variant="secondary" :disabled="busy" @click="load">Обновить</BaseButton>
     <p v-if="busy" role="status">Загрузка заявок…</p>
-    <h2>Отзывы клиентов</h2><p v-if="loaded && !busy && !error && !data.reviews.length">Отзывов пока нет.</p>
-    <article v-for="row in data.reviews" :key="row.id" class="editor-panel editor-content"><strong>{{ row.alias }} · {{ row.rating }}/5 · {{ communityStatus[row.status] }}</strong><p>{{ row.body }}</p><div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div></article>
+    <h2>Отзывы клиентов</h2>
+    <div class="review-filters" aria-label="Фильтр отзывов">
+      <BaseButton v-for="item in filters" :key="item.key" :variant="filter === item.key ? 'primary' : 'secondary'" :aria-pressed="filter === item.key" :disabled="busy" @click="choose(item.key)">{{ item.label }} ({{ item.key === 'all' ? Object.values(data.review_counts).reduce((a,b) => a+b, 0) : data.review_counts[item.key] }})</BaseButton>
+    </div>
+    <p v-if="loaded && !busy && !error && !data.reviews.length">{{ filter === 'pending' ? 'Нет отзывов на модерации.' : 'Нет отзывов с выбранным статусом.' }}</p>
+    <article v-for="row in data.reviews" :key="row.id" class="editor-panel editor-content">
+      <strong>{{ row.alias }} · {{ row.rating }}/5 · {{ communityStatus[row.status] }}</strong><p class="review-text">{{ row.body }}</p>
+      <div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div>
+    </article>
+    <div v-if="reviewOffset || data.reviews_more" class="flex gap-2"><BaseButton variant="secondary" :disabled="busy || reviewOffset === 0" @click="reviewOffset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || !data.reviews_more" @click="reviewOffset += 30; load()">Далее</BaseButton></div>
     <h2>Заявки партнёров</h2><p v-if="loaded && !busy && !error && !data.partners.length">Заявок пока нет.</p>
     <article v-for="row in data.partners" :key="row.id" class="editor-panel editor-content"><strong>{{ communityStatus[row.status] }}</strong><p>{{ row.description }}</p><p v-if="row.code">Код: {{ row.code }}</p><div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('partner',row.id,'approved')">Одобрить партнёра</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('partner',row.id,'rejected')">Отклонить партнёра</BaseButton></div></article>
-    <div class="flex gap-2"><BaseButton variant="secondary" :disabled="busy || offset === 0" @click="offset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || (data.reviews.length < 30 && data.partners.length < 30)" @click="offset += 30; load()">Далее</BaseButton></div>
+    <div v-if="partnerOffset || data.partners_more" class="flex gap-2"><BaseButton variant="secondary" :disabled="busy || partnerOffset === 0" @click="partnerOffset -= 30; load()">Назад</BaseButton><BaseButton variant="secondary" :disabled="busy || !data.partners_more" @click="partnerOffset += 30; load()">Далее</BaseButton></div>
   </section>
 </template>
+<style scoped>
+.review-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.review-text{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:650px){.review-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>

@@ -41,7 +41,7 @@ test('new timer and PIN protect public API, survive reloads and keep legacy comp
     expect((await receiver.request.post(path + '/open', { headers })).status()).toBe(423)
     expect((await receiver.request.post(path + '/reply', { headers, data: { decision: 'declined', answers: {} } })).status()).toBe(423)
     expect((await receiver.request.get(path + '/media/00000000-0000-4000-8000-000000000001')).status()).toBe(423)
-    const protectedRow = await publish({ ...defaultOpening('pin'), pin_digits: 3, pin_question: 'Which code?' }, { opening_pin: '007' })
+    const protectedRow = await publish({ ...defaultOpening('pin'), effect: 'hearts', pin_digits: 3, pin_question: 'Which code?' }, { opening_pin: '007' })
     const protectedPath = '/api/public/invitations/' + protectedRow.token
     expect(protectedRow.pin_enabled).toBe(true)
     expect(protectedRow).not.toHaveProperty('opening_pin')
@@ -53,6 +53,7 @@ test('new timer and PIN protect public API, survive reloads and keep legacy comp
     expect((await receiver.request.post(protectedPath + '/unlock', { headers, data: { pin: '007' } })).status()).toBe(204)
     const publicResponse = await receiver.request.get(protectedPath)
     expect(publicResponse.status()).toBe(200)
+    expect((await publicResponse.json()).content.scenario.opening.effect).toBe('hearts')
     expect(await publicResponse.text()).not.toContain('"opening_pin"')
     expect((await receiver.request.get(path)).status()).toBe(423)
   } finally { await receiver.close() }
