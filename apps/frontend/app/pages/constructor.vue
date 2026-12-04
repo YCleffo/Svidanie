@@ -32,7 +32,8 @@ definePageMeta({ themedFooter: true })
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
 const { branding } = useBranding()
 const route = useRoute()
-const audience = ref<'her' | 'him'>(route.query.recipient === 'him' || (route.query.recipient !== 'her' && route.query.category === 'february-23') ? 'him' : 'her')
+const requestedAudience = route.query.recipient
+const audience = ref<'her' | 'him'>(requestedAudience === 'him' || (requestedAudience !== 'her' && route.query.category === 'february-23') ? 'him' : 'her')
 const mood = computed(() => occasionKind(draft.category, draft.icon))
 const palette = computed(() => occasionPalette(mood.value, audience.value))
 // The viewport scrollbar belongs to html, outside the themed page.
@@ -49,7 +50,8 @@ if (typeof route.query.category === 'string') selectCategory(route.query.categor
 const requestedTemplate = route.query.template
 if (typeof requestedTemplate === 'string') selectTemplate(requestedTemplate)
 const hasRequestedTemplate = typeof requestedTemplate === 'string' && selected.value?.id === requestedTemplate
-if (!hasRequestedTemplate || occasionForAudience(draft.category, audience.value) !== draft.category) applyAudience()
+const hasRequestedAudience = requestedAudience === 'her' || requestedAudience === 'him'
+if (!hasRequestedTemplate || hasRequestedAudience || occasionForAudience(draft.category, audience.value) !== draft.category) applyAudience()
 watch(audience, applyAudience)
 // Category changes select a recipient-appropriate default; explicit template selection preserves its authored theme.
 watch(() => draft.category, applyAudience)
