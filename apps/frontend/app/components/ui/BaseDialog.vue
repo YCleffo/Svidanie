@@ -31,7 +31,7 @@ onBeforeUnmount(() => { previousFocus = null; if (dialog.value?.open) dialog.val
 
 <template>
   <dialog ref="dialog" class="ui-dialog" :class="{ 'ui-dialog--wide': size === 'wide' }" :aria-labelledby="id" @close="closed" @cancel.prevent="!closeDisabled && (open = false)">
-    <div class="dialog-heading"><h2 :id="id">{{ title }}</h2><button type="button" class="icon-button" aria-label="Закрыть" :disabled="closeDisabled" @click="open = false"><X :size="20" aria-hidden="true" /></button></div>
+    <div class="dialog-heading"><h2 :id="id">{{ title }}</h2><button type="button" class="icon-button" aria-label="Закрыть" title="Закрыть" :disabled="closeDisabled" @click="open = false"><X :size="20" aria-hidden="true" /></button></div>
     <div class="dialog-body"><slot /></div>
     <div v-if="$slots.footer" class="dialog-footer"><slot name="footer" /></div>
   </dialog>

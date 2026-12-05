@@ -1,7 +1,7 @@
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,6 +23,7 @@ from app.catalog.contracts import (
     TemplateCreate,
     TemplateUpdate,
     TemplateView,
+    VersionPage,
     VersionView,
 )
 from app.catalog.models import Category, Template, TemplateVersion
@@ -201,17 +202,25 @@ async def unpublish(template_id: Slug, payload: Revision, actor: Actor) -> Templ
 
 
 @router.get("/admin/catalog/templates/{template_id}/versions")
-async def versions(template_id: Slug, _: Actor) -> list[VersionView]:
+async def versions(
+    template_id: Slug,
+    _: Actor,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    include_total: bool = False,
+) -> list[VersionView] | VersionPage:
+    query = select(TemplateVersion).where(TemplateVersion.template_id == template_id)
     async with sessions() as db:
         if await db.get(Template, template_id) is None:
             raise HTTPException(404, "Template not found")
         rows = await db.scalars(
-            select(TemplateVersion)
-            .where(TemplateVersion.template_id == template_id)
-            .order_by(TemplateVersion.version.desc())
-            .limit(100)
+            query.order_by(TemplateVersion.version.desc()).limit(limit).offset(offset)
         )
-        return [
+        items = [
             VersionView(version=row.version, content=TemplateContent.model_validate(row.content))
             for row in rows
         ]
+        if not include_total:
+            return items
+        total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        return VersionPage(items=items, total=total)

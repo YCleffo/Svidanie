@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from pydantic import BaseModel, Field
-from sqlalchemy import Date, DateTime, String, Text, Uuid, select
+from sqlalchemy import Date, DateTime, String, Text, Uuid, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.admin.audit import record
@@ -164,6 +164,11 @@ class LegalView(LegalInput):
     model_config = {"from_attributes": True}
 
 
+class LegalPage(BaseModel):
+    items: list[LegalView]
+    total: int
+
+
 @router.get("/legal/{slug}", response_model=LegalView)
 async def public_document(slug: Slug) -> LegalView:
     async with sessions() as db:
@@ -186,22 +191,26 @@ async def public_document(slug: Slug) -> LegalView:
         return LegalView.model_validate(item)
 
 
-@router.get("/admin/legal/{slug}", response_model=list[LegalView])
+@router.get("/admin/legal/{slug}", response_model=LegalPage | list[LegalView])
 async def history(
     slug: Slug,
     _: Actor,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
-) -> list[LegalView]:
+    include_total: bool = False,
+) -> LegalPage | list[LegalView]:
+    query = select(LegalRevision).where(LegalRevision.slug == slug)
     async with sessions() as db:
         rows = await db.scalars(
-            select(LegalRevision)
-            .where(LegalRevision.slug == slug)
-            .order_by(LegalRevision.created_at.desc(), LegalRevision.id.desc())
+            query.order_by(LegalRevision.created_at.desc(), LegalRevision.id.desc())
             .offset(offset)
             .limit(limit)
         )
-        return [LegalView.model_validate(item) for item in rows]
+        items = [LegalView.model_validate(item) for item in rows]
+        if not include_total:
+            return items
+        total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        return LegalPage(items=items, total=total)
 
 
 @router.post(

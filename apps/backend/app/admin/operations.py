@@ -36,7 +36,11 @@ class QueueView(BaseModel):
 
 
 @router.get("/queues")
-async def queues(_: Actor, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> QueueView:
+async def queues(
+    _: Actor,
+    limit: Annotated[int, Query(ge=1, le=100)] = 30,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> QueueView:
     async with sessions() as db:
         receipts = dict(
             (
@@ -52,7 +56,8 @@ async def queues(_: Actor, limit: Annotated[int, Query(ge=1, le=100)] = 30) -> Q
         rows = await db.scalars(
             select(StarsReceipt)
             .where(StarsReceipt.status == "review")
-            .order_by(StarsReceipt.created_at.desc())
+            .order_by(StarsReceipt.created_at.desc(), StarsReceipt.id.desc())
+            .offset(offset)
             .limit(limit)
         )
         return QueueView(

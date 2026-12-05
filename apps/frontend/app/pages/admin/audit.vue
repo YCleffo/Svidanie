@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { RefreshCw } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -24,11 +25,14 @@ onMounted(load)
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Журнал изменений" description="История административных действий с момента запуска журнала." />
+    <AdminPageHeader title="Журнал изменений" description="История административных действий с момента запуска журнала.">
+      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
+    </AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseButton v-if="error" variant="secondary" :disabled="loading" @click="load">Повторить загрузку</BaseButton>
     <p v-if="loading" role="status">Загрузка журнала…</p>
     <section v-if="result && !error" class="editor-panel editor-content">
+      <p>Всего: {{ result.total }}</p>
       <p v-if="!loading && !result.items.length">Записей пока нет.</p>
       <article v-for="event in result.items" :key="event.id" class="admin-record">
         <div><strong>{{ labels[event.action] || event.action }}</strong><small>{{ event.actor_login }} · {{ event.detail }}</small></div>

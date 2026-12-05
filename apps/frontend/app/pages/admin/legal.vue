@@ -1,7 +1,11 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { RefreshCw } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
+import BasePagination from '~/components/ui/BasePagination.vue'
+import type { AdminPage } from '#shared/types/admin'
 import type { LegalInput, LegalRevision, LegalSlug } from '#shared/types/legal'
 
 definePageMeta({ layout: 'admin' })
@@ -14,13 +18,18 @@ const documents: { slug: LegalSlug, label: string }[] = [
 ]
 const slug = ref<LegalSlug>('offer')
 const history = ref<LegalRevision[]>([])
+const total = ref(0)
+const offset = ref(0)
+const pageSize = ref(15)
 const selected = ref<LegalRevision | null>(null)
 const editor = useTemplateRef<HTMLElement>('editor')
 const form = reactive<LegalInput>({ title: '', notice: '', body: '', effective_on: new Date().toISOString().slice(0, 10) })
 const busy = ref(false)
 const loaded = ref(false)
+const listError = ref('')
 const error = ref('')
 const saved = ref('')
+const publishDialog = ref(false)
 const baseline = ref('')
 const dirty = computed(() => loaded.value && JSON.stringify(form) !== baseline.value)
 const canLeave = useUnsavedChanges(() => dirty.value)
@@ -28,7 +37,6 @@ function markClean() {
   form.body = editor.value?.innerHTML ?? form.body
   baseline.value = JSON.stringify(form)
 }
-const hasMore = ref(false)
 const link = ref('')
 let selection: Range | null = null
 
@@ -70,15 +78,27 @@ function chooseRevision(item: LegalRevision, force = false) {
   if (editor.value) editor.value.innerHTML = item.body
   markClean(); saved.value = ''; error.value = ''
 }
-async function load(more = false) {
-  if (busy.value) return
-  busy.value = true; error.value = ''; saved.value = ''
+async function loadHistory() {
+  listError.value = ''
   try {
-    const rows = await $fetch<LegalRevision[]>('/api/admin/legal/' + slug.value, { query: { offset: more ? history.value.length : 0, limit: 30 } })
-    history.value = more ? [...history.value, ...rows] : rows
-    hasMore.value = rows.length === 30
-    if (!more) {
-      selected.value = rows[0] ?? null
+    const url = '/api/admin/legal/' + slug.value
+    const query = { offset: offset.value, limit: pageSize.value, include_total: true }
+    let result = await $fetch<AdminPage<LegalRevision>>(url, { query })
+    if (offset.value > 0 && offset.value >= result.total) {
+      offset.value = Math.max(0, Math.floor((result.total - 1) / pageSize.value) * pageSize.value)
+      if (result.total) result = await $fetch<AdminPage<LegalRevision>>(url, { query: { ...query, offset: offset.value } })
+    }
+    history.value = result.items
+    total.value = result.total
+  } catch { listError.value = 'Не удалось загрузить редакции.' }
+}
+async function load() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await loadHistory()
+    if (!loaded.value && !listError.value) {
+      selected.value = history.value[0] ?? null
       form.title = selected.value?.title ?? documents.find(item => item.slug === slug.value)!.label
       form.notice = selected.value?.notice ?? ''
       form.body = selected.value?.body ?? ''
@@ -89,13 +109,14 @@ async function load(more = false) {
       if (editor.value) editor.value.innerHTML = form.body
       markClean()
     }
-  } catch { error.value = 'Не удалось загрузить редакции.' }
+  }
   finally { busy.value = false }
 }
 async function changeDocument(value: LegalSlug) {
   if (busy.value || value === slug.value) return
   if (!canLeave()) return
-  slug.value = value; loaded.value = false; selected.value = null; history.value = []
+  slug.value = value; offset.value = 0; loaded.value = false; selected.value = null; history.value = []; total.value = 0
+  saved.value = ''; error.value = ''
   await load()
 }
 async function save() {
@@ -103,20 +124,21 @@ async function save() {
   busy.value = true; error.value = ''; saved.value = ''
   try {
     const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value, { method: 'POST', body: { ...form, body: editor.value?.innerHTML ?? form.body } })
-    history.value.unshift(item)
+    offset.value = 0
     chooseRevision(item, true)
     saved.value = 'Новая редакция сохранена как черновик.'
+    await loadHistory()
   } catch { error.value = 'Не удалось сохранить черновик. Проверьте поля и размер текста.' }
   finally { busy.value = false }
 }
 async function publish() {
   if (!selected.value || selected.value.published_at || dirty.value || busy.value) return
-  if (!window.confirm('Опубликовать эту редакцию с указанной датой вступления в силу?')) return
   busy.value = true; error.value = ''; saved.value = ''
   try {
     const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value + '/' + selected.value.id + '/publish', { method: 'POST' })
     history.value = history.value.map(row => row.id === item.id ? item : row)
     chooseRevision(item, true)
+    publishDialog.value = false
     saved.value = 'Редакция опубликована.'
   } catch { error.value = 'Не удалось опубликовать редакцию.' }
   finally { busy.value = false }
@@ -126,10 +148,14 @@ onMounted(() => load())
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Юридические документы" description="Редактирование, черновики, публикация и история редакций." />
+    <AdminPageHeader title="Юридические документы" description="Редактирование, черновики, публикация и история редакций.">
+      <template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
+    </AdminPageHeader>
     <div class="legal-tabs">
-      <button v-for="item in documents" :key="item.slug" type="button" class="ui-button ui-button--secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</button>
+      <BaseButton v-for="item in documents" :key="item.slug" variant="secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</BaseButton>
     </div>
+    <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice>
+    <BaseButton v-if="listError" variant="secondary" :disabled="busy" @click="load">Повторить загрузку</BaseButton>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="saved" kind="success">{{ saved }}</BaseNotice>
     <p v-if="busy" role="status">Обработка…</p>
@@ -158,21 +184,27 @@ onMounted(() => load())
       </div>
       <div class="legal-actions">
         <BaseButton :disabled="busy || !form.title || !form.effective_on" @click="save">Сохранить черновик</BaseButton>
-        <BaseButton variant="secondary" :disabled="busy || dirty || !selected || !!selected.published_at" @click="publish">Опубликовать редакцию</BaseButton>
+        <BaseButton variant="secondary" :disabled="busy || dirty || !selected || !!selected.published_at" @click="publishDialog = true">Опубликовать редакцию</BaseButton>
         <NuxtLink :to="'/' + slug" target="_blank">Публичная страница ↗</NuxtLink>
       </div>
     </section>
-    <section v-if="history.length" class="editor-panel editor-content">
+    <section v-if="loaded" class="editor-panel editor-content">
       <h2>История редакций</h2>
-      <div v-for="item in history" :key="item.id" class="legal-history">
-        <div><strong>{{ item.title }}</strong><p>{{ formatDate(item.created_at) }} · {{ item.published_at ? 'Опубликована' : 'Черновик' }} · с {{ item.effective_on }}</p></div>
-        <button type="button" class="ui-button ui-button--secondary" :disabled="busy" @click="chooseRevision(item)">Открыть</button>
-      </div>
-      <BaseButton v-if="hasMore" variant="secondary" :disabled="busy" @click="load(true)">Показать ещё</BaseButton>
+      <p v-if="!busy && !listError && !history.length">Редакций пока нет.</p>
+      <article v-for="item in history" :key="item.id" class="admin-record">
+        <div><strong>{{ item.title }}</strong><small>{{ formatDate(item.created_at) }} · {{ item.published_at ? 'Опубликована' : 'Черновик' }} · с {{ item.effective_on }}</small></div>
+        <BaseButton variant="secondary" :disabled="busy" @click="chooseRevision(item)">Открыть</BaseButton>
+      </article>
+      <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="busy || !!listError" label="Страницы редакций" @change="offset = $event.offset; pageSize = $event.limit; load()" />
     </section>
+    <BaseDialog v-model="publishDialog" title="Публикация редакции" :close-disabled="busy">
+      <p>Опубликовать выбранную редакцию с датой вступления в силу {{ form.effective_on }}?</p>
+      <BaseButton :loading="busy" @click="publish">Подтвердить</BaseButton>
+      <BaseButton variant="secondary" :disabled="busy" @click="publishDialog = false">Отмена</BaseButton>
+    </BaseDialog>
   </main>
 </template>
 
 <style scoped>
-.legal-tabs,.legal-tools,.legal-actions,.legal-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.legal-tabs button[aria-pressed=true]{border-color:var(--brand-primary);color:var(--brand-primary)}.legal-editor{margin-block:16px}.legal-tools button{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--surface);cursor:pointer}.legal-link input{flex:1;min-width:160px}.legal-rich-editor{min-height:320px;max-height:65dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);line-height:1.65;overflow-wrap:anywhere}.legal-rich-editor :deep(h2){font-size:1.3rem;font-weight:750;margin:16px 0 6px}.legal-rich-editor :deep(h3){font-size:1.1rem;font-weight:700}.legal-rich-editor :deep(ul){list-style:disc;padding-left:22px}.legal-rich-editor :deep(ol){list-style:decimal;padding-left:22px}.legal-rich-editor :deep(table){width:100%;border-collapse:collapse}.legal-rich-editor :deep(th),.legal-rich-editor :deep(td){border:1px solid var(--line);padding:6px}.legal-rich-editor :deep(a){text-decoration:underline;color:var(--brand-primary)}.legal-history{display:flex;justify-content:space-between;align-items:center;gap:12px;border-bottom:1px solid var(--line);padding:10px 0}.legal-history p{font-size:.8rem;color:var(--muted)}
+.legal-tabs,.legal-tools,.legal-actions,.legal-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.legal-tabs button[aria-pressed=true]{border-color:var(--brand-primary);color:var(--brand-primary)}.legal-editor{margin-block:16px}.legal-tools button{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--surface);cursor:pointer}.legal-link input{flex:1;min-width:160px}.legal-rich-editor{min-height:320px;max-height:65dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);line-height:1.65;overflow-wrap:anywhere}.legal-rich-editor :deep(h2){font-size:1.3rem;font-weight:750;margin:16px 0 6px}.legal-rich-editor :deep(h3){font-size:1.1rem;font-weight:700}.legal-rich-editor :deep(ul){list-style:disc;padding-left:22px}.legal-rich-editor :deep(ol){list-style:decimal;padding-left:22px}.legal-rich-editor :deep(table){width:100%;border-collapse:collapse}.legal-rich-editor :deep(th),.legal-rich-editor :deep(td){border:1px solid var(--line);padding:6px}.legal-rich-editor :deep(a){text-decoration:underline;color:var(--brand-primary)}
 </style>

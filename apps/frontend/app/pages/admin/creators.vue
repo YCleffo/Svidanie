@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { Search } from '@lucide/vue'
+import { RefreshCw, Search } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
@@ -40,7 +40,9 @@ async function revoke() {
 </script>
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Пользователи" description="Учётные записи создателей без доступа к личным посланиям и Telegram-данным." />
+    <AdminPageHeader title="Пользователи" description="Учётные записи создателей без доступа к личным посланиям и Telegram-данным.">
+      <template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
+    </AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section class="editor-panel editor-content">
       <form class="editor-content form-inline admin-search-form" @submit.prevent="offset = 0; load()"><label class="field">UUID пользователя<input v-model="search" class="ui-input" placeholder="Введите UUID или оставьте пустым"></label><BaseButton icon-only type="submit" :loading="busy" aria-label="Найти" title="Найти"><Search :size="19" aria-hidden="true" /></BaseButton></form>

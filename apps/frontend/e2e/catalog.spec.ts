@@ -51,6 +51,9 @@ test('catalog draft, publication, version history and category visibility', asyn
   expect((await find())?.version).toBe(2)
   const versions = await (await page.request.get('/api/admin/catalog/templates/' + original.id + '/versions')).json() as TemplateVersion[]
   expect(versions.map(item => [item.version, item.content.title])).toEqual([[2, 'Второй заголовок'], [1, 'Первый заголовок']])
+  const secondPage = await page.request.get('/api/admin/catalog/templates/' + original.id + '/versions?include_total=true&limit=1&offset=1')
+  expect(secondPage.ok()).toBeTruthy()
+  expect(await secondPage.json()).toEqual({ items: [versions[1]], total: 2 })
   await page.goto('/constructor')
   await page.getByRole('button', { name: categoryLabel, exact: true }).click()
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
@@ -90,7 +93,10 @@ for (const width of [320, 1280]) {
       catalog = { ...catalog, templates: [row] }
       await route.fulfill({ json: row })
     })
-    await page.route('**/api/admin/catalog/templates/test-card/versions', route => route.fulfill({ json: catalog.templates.map(row => ({ version: row.latest_version, content: row.content })) }))
+    await page.route('**/api/admin/catalog/templates/test-card/versions?*', route => {
+      const items = catalog.templates.map(row => ({ version: row.latest_version, content: row.content }))
+      return route.fulfill({ json: { items, total: items.length } })
+    })
     await page.route('**/api/admin/catalog/templates/test-card/publish', async route => {
       catalog.templates[0] = { ...catalog.templates[0]!, published_version: 1, revision: 2 }
       await route.fulfill({ json: catalog.templates[0] })

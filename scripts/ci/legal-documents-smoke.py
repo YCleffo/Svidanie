@@ -64,8 +64,16 @@ async def main() -> None:
         )
         assert response.status_code == 200, response.text
         assert (await client.get("/api/legal/offer")).json()["id"] == row["id"]
-        history = (await client.get("/api/admin/legal/offer")).json()
-        assert {item["id"] for item in history} == {initial["id"], row["id"], future["id"]}
+        history = (
+            await client.get("/api/admin/legal/offer", params={"include_total": "true"})
+        ).json()
+        assert history["total"] == 3
+        assert {item["id"] for item in history["items"]} == {initial["id"], row["id"], future["id"]}
+        assert (await client.get("/api/admin/legal/offer")).json() == history["items"]
+        second_page = await client.get(
+            "/api/admin/legal/offer", params={"include_total": "true", "offset": 1, "limit": 1}
+        )
+        assert second_page.json() == {"items": [history["items"][1]], "total": 3}
     async with sessions() as db:
         count = await db.scalar(
             select(func.count())

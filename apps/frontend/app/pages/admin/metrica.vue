@@ -4,6 +4,7 @@ import { RefreshCw, Download } from '@lucide/vue'
 import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { MetricaStatus, MetricaCounter, MetricaReport } from '#shared/types/metrica'
 
@@ -18,6 +19,7 @@ const code = ref('')
 const busy = ref(false)
 const error = ref('')
 const info = ref('')
+const disconnectDialog = ref(false)
 const report = ref<MetricaReport | null>(null)
 const trend = ref<MetricaReport | null>(null)
 const tab = ref('overview')
@@ -111,10 +113,10 @@ async function exchange() {
   })
 }
 async function disconnect() {
-  if (!window.confirm('Удалить сохранённые токены и отключить Метрику?')) return
   await run(async () => {
     status.value = await $fetch<MetricaStatus>(api + '/disconnect', { method: 'POST' })
     counters.value = []; selectedCounter.value = ''; oauthUrl.value = ''; code.value = ''; report.value = null; trend.value = null
+    disconnectDialog.value = false
     info.value = 'Интеграция отключена. При необходимости отзовите доступ в Яндекс ID.'
   })
 }
@@ -171,6 +173,7 @@ onMounted(initialize)
   <main class="admin-page metrica-page">
     <AdminPageHeader title="Яндекс Метрика" description="Посещаемость, аудитория, источники и конверсии." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <BaseButton v-if="error && !status" variant="secondary" :disabled="busy" @click="initialize">Повторить загрузку</BaseButton>
     <BaseNotice v-if="info" kind="success">{{ info }}</BaseNotice>
     <section class="editor-panel editor-content metrica-connection">
       <div class="metrica-heading"><div><h2>Подключение</h2><p class="metrica-muted">{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить статус" title="Обновить статус" @click="initialize"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></div>
@@ -178,7 +181,7 @@ onMounted(initialize)
       <template v-if="status?.configured">
         <div class="metrica-actions">
           <BaseButton :disabled="busy" @click="connect">{{ status.connected ? 'Подключить другой аккаунт' : 'Подключить Яндекс' }}</BaseButton>
-          <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnect">Отключить</BaseButton>
+          <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnectDialog = true">Отключить</BaseButton>
         </div>
         <div v-if="status.pending" class="metrica-oauth">
           <p>Откройте страницу авторизации Яндекса и вставьте полученный код. Он действует 10 минут.</p>
@@ -237,6 +240,11 @@ onMounted(initialize)
       </div>
     </template>
     <p class="metrica-muted">Токены не передаются в браузер. Отчёты кешируются на сервере до 10 минут. Аналитический счётчик на публичные страницы этим разделом не устанавливается.</p>
+    <BaseDialog v-model="disconnectDialog" title="Отключение Яндекс Метрики" :close-disabled="busy">
+      <p>Удалить сохранённые токены и отключить интеграцию с Яндекс Метрикой?</p>
+      <BaseButton :loading="busy" @click="disconnect">Подтвердить</BaseButton>
+      <BaseButton variant="secondary" :disabled="busy" @click="disconnectDialog = false">Отмена</BaseButton>
+    </BaseDialog>
   </main>
 </template>
 

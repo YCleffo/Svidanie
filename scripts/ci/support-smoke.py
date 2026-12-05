@@ -123,9 +123,11 @@ async def main() -> None:
                 "category": "payment",
                 "search": "payment",
                 "assigned": "unassigned",
+                "include_total": "true",
             },
         )
-        assert queue.status_code == 200 and len(queue.json()) == 1, queue.text
+        assert queue.status_code == 200 and queue.json()["total"] == 1, queue.text
+        assert len(queue.json()["items"]) == 1, queue.text
         assert (
             await admin.put(
                 f"{staff}/{ticket}/assignment", json={"assigned": True}, headers=headers
@@ -136,7 +138,14 @@ async def main() -> None:
                 f"{staff}/{ticket}/assignment", json={"assigned": True}, headers=headers
             )
         ).status_code == 409
-        assert len((await admin.get(staff, params={"assigned": "mine"})).json()) == 1
+        mine = (await admin.get(staff, params={"assigned": "mine", "include_total": "true"})).json()
+        assert mine["total"] == 1 and len(mine["items"]) == 1
+        assert (await admin.get(staff, params={"assigned": "mine"})).json() == mine["items"]
+        assert (
+            await admin.get(
+                staff, params={"assigned": "mine", "offset": 1, "include_total": "true"}
+            )
+        ).json() == {"items": [], "total": 1}
         message = {"request_id": str(uuid4()), "body": "Operator reply"}
         answer = await admin.post(f"{staff}/{ticket}/messages", json=message, headers=headers)
         assert answer.status_code == 200, answer.text

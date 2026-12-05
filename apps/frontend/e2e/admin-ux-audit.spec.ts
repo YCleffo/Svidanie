@@ -64,7 +64,7 @@ test('admin lists distinguish unavailable data from empty results and can recove
     { path: 'audit', empty: 'Записей пока нет.', data: { items: [], total: 0 } },
     { path: 'creators', retry: 'Найти', empty: 'Пользователей нет.', data: { items: [], total: 0 } },
     { path: 'invitations', empty: 'Открыток пока нет.', data: { items: [], total: 0 } },
-    { path: 'media', empty: 'Файлов пока нет.', data: [] },
+    { path: 'media', empty: 'Файлов пока нет.', data: { items: [], total: 0 } },
     {
       path: 'community', retry: 'Обновить', empty: 'Нет отзывов на модерации.',
       data: { reviews: [], partners: [], review_counts: { pending: 0, approved: 0, rejected: 0 }, reviews_more: false, partners_more: false },
@@ -83,4 +83,95 @@ test('admin lists distinguish unavailable data from empty results and can recove
     await expect(page.getByRole('alert').filter({ hasText: 'Не удалось' })).toHaveCount(0)
     await page.unroute(pattern)
   }
+})
+
+test('support, media and legal lists use unified pagination, search and clean trailing dividers', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'admin-1', login: 'test-admin', role: 'admin' } }))
+
+  const tickets = Array.from({ length: 40 }, (_, i) => ({
+    id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    subject: `Вопрос #${i + 1}`,
+    category: 'general',
+    status: 'waiting_operator',
+    assigned_to: null,
+    created_at: '2026-01-01T10:00:00Z',
+    updated_at: '2026-01-01T10:00:00Z',
+    creator_id: 'creator-1',
+    creator_name: `Автор ${i + 1}`,
+  }))
+  await page.route('**/api/admin/support/tickets?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const offset = Number(query.get('offset') ?? 0)
+    const limit = Number(query.get('limit') ?? 15)
+    const search = (query.get('search') ?? '').trim().toLowerCase()
+    const filtered = search ? tickets.filter(t => t.subject.toLowerCase().includes(search)) : tickets
+    return route.fulfill({ json: { items: filtered.slice(offset, offset + limit), total: filtered.length } })
+  })
+  await page.goto('/admin/support')
+  await expect(page.locator('.support-ticket')).toHaveCount(15)
+  const supportPager = page.locator('.support-list .base-pagination')
+  await expect(supportPager.getByRole('navigation', { name: 'Страницы обращений' })).toBeVisible()
+  await supportPager.getByRole('button', { name: 'Страница 2', exact: true }).click()
+  await expect(page.locator('.support-ticket').first()).toContainText('Вопрос #16')
+  await supportPager.getByRole('combobox').selectOption('25')
+  await expect(page.locator('.support-ticket')).toHaveCount(25)
+  await page.getByLabel('Поиск по теме').fill('Вопрос #40')
+  await page.getByRole('button', { name: 'Найти', exact: true }).click()
+  await expect(page.locator('.support-ticket')).toHaveCount(1)
+  await expect(page.locator('.support-ticket')).toContainText('Вопрос #40')
+  await expect(supportPager).toHaveCount(0)
+
+  const mediaRows = Array.from({ length: 20 }, (_, i) => ({
+    id: `10000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    creator_id: 'creator-1',
+    kind: i === 19 ? 'video' : 'image',
+    mime: i === 19 ? 'video/mp4' : 'image/webp',
+    size: 4096,
+    expires_at: '2026-02-01T00:00:00Z',
+  }))
+  await page.route('**/api/admin/media?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const offset = Number(query.get('offset') ?? 0)
+    const limit = Number(query.get('limit') ?? 15)
+    const search = (query.get('search') ?? '').trim().toLowerCase()
+    const kind = query.get('kind') ?? ''
+    const filtered = mediaRows.filter(item => (!kind || item.kind === kind) && (!search || item.id.includes(search) || item.mime.includes(search)))
+    return route.fulfill({ json: { items: filtered.slice(offset, offset + limit), total: filtered.length } })
+  })
+  await page.goto('/admin/media')
+  await expect(page.locator('.admin-record')).toHaveCount(15)
+  await expect(page.locator('.admin-record').last()).toHaveCSS('border-bottom-width', '0px')
+  const mediaPager = page.locator('.base-pagination')
+  await mediaPager.getByRole('button', { name: 'Страница 2', exact: true }).click()
+  await expect(page.locator('.admin-record')).toHaveCount(5)
+  await page.getByLabel('Поиск файла или пользователя').fill('video/mp4')
+  await page.getByRole('button', { name: 'Найти', exact: true }).click()
+  await expect(page.locator('.admin-record')).toHaveCount(1)
+  await expect(mediaPager).toHaveCount(0)
+
+  const legalRows = Array.from({ length: 18 }, (_, i) => ({
+    id: `20000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`,
+    slug: 'offer',
+    title: `Редакция #${i + 1}`,
+    notice: '',
+    body: '<p>Текст</p>',
+    effective_on: '2026-01-01',
+    created_at: '2026-01-01T10:00:00Z',
+    published_at: i === 0 ? '2026-01-01T12:00:00Z' : null,
+  }))
+  await page.route('**/api/admin/legal/offer?*', route => {
+    const query = new URL(route.request().url()).searchParams
+    const offset = Number(query.get('offset') ?? 0)
+    const limit = Number(query.get('limit') ?? 15)
+    return route.fulfill({ json: { items: legalRows.slice(offset, offset + limit), total: legalRows.length } })
+  })
+  await page.goto('/admin/legal')
+  await expect(page.locator('.admin-record')).toHaveCount(15)
+  await expect(page.locator('.admin-record').last()).toHaveCSS('border-bottom-width', '0px')
+  const title = page.getByRole('textbox', { name: 'Заголовок', exact: true })
+  await title.fill('Несохранённый заголовок')
+  await page.getByRole('button', { name: 'Страница 2', exact: true }).click()
+  await expect(page.locator('.admin-record')).toHaveCount(3)
+  await expect(title).toHaveValue('Несохранённый заголовок')
 })

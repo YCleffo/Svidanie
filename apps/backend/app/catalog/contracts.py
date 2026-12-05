@@ -125,6 +125,11 @@ class VersionView(Contract):
     content: TemplateContent
 
 
+class VersionPage(Contract):
+    items: list[VersionView]
+    total: int
+
+
 class PublishedTemplate(TemplateCreate):
     version: int
 

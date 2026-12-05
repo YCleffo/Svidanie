@@ -154,6 +154,11 @@ class OperatorThread(BaseModel):
     messages: list[MessageView]
 
 
+class OperatorTicketPage(BaseModel):
+    items: list[OperatorTicket]
+    total: int
+
+
 class StateInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     status: Literal["closed", "waiting_operator", "waiting_user"]
@@ -494,7 +499,7 @@ async def user_status(
         return await user_thread(db, ticket)
 
 
-@router.get("/admin/support/tickets", response_model=list[OperatorTicket])
+@router.get("/admin/support/tickets", response_model=OperatorTicketPage | list[OperatorTicket])
 async def admin_list(
     _: Actor,
     response: Response,
@@ -502,9 +507,10 @@ async def admin_list(
     category: Category | None = None,
     search: Annotated[str, Query(max_length=100)] = "",
     assigned: Literal["all", "mine", "unassigned"] = "all",
-    offset: Annotated[int, Query(ge=0, le=10000)] = 0,
+    offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
-) -> list[OperatorTicket]:
+    include_total: bool = False,
+) -> OperatorTicketPage | list[OperatorTicket]:
     response.headers["Cache-Control"] = "no-store"
     query = select(SupportTicket, Creator.display_name).join(
         Creator, Creator.id == SupportTicket.creator_id
@@ -525,7 +531,7 @@ async def admin_list(
             .offset(offset)
             .limit(limit)
         )
-        return [
+        items = [
             OperatorTicket(
                 **TicketView.model_validate(ticket).model_dump(),
                 creator_id=ticket.creator_id,
@@ -533,6 +539,10 @@ async def admin_list(
             )
             for ticket, name in rows
         ]
+        if not include_total:
+            return items
+        total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        return OperatorTicketPage(items=items, total=total)
 
 
 @router.get("/admin/support/tickets/{ticket_id}", response_model=OperatorThread)

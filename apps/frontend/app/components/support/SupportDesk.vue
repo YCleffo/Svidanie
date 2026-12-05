@@ -1,8 +1,10 @@
 <script setup lang="ts">
-import { MessageCircle, Paperclip, Send, Plus, RefreshCw, X, ArrowLeft, Download } from '@lucide/vue'
+import { MessageCircle, Paperclip, Send, Plus, RefreshCw, X, ArrowLeft, Download, Search } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
-import type { AccountView } from '#shared/types/admin'
+import BasePagination from '~/components/ui/BasePagination.vue'
+import type { AccountView, AdminPage } from '#shared/types/admin'
 import type { SupportTicket, SupportThread, SupportStatus, SupportCategory } from '#shared/types/support'
 
 const props = withDefaults(defineProps<{ operator?: boolean }>(), { operator: false })
@@ -27,9 +29,12 @@ const filterStatus = ref<SupportStatus | ''>('')
 const filterCategory = ref<SupportCategory | ''>('')
 const filterAssignment = ref('all')
 const search = ref('')
+const appliedSearch = ref('')
 const offset = ref(0)
-const pageSize = 30
-const more = ref(false)
+const pageSize = ref(15)
+const total = ref(0)
+const closeConfirm = ref(false)
+const visibleTickets = computed(() => props.operator ? tickets.value : tickets.value.slice(offset.value, offset.value + pageSize.value))
 const telegram = useTelegram()
 const statuses: Record<SupportStatus, string> = { waiting_operator: 'Ожидает оператора', waiting_user: 'Ожидает пользователя', closed: 'Закрыто' }
 const categories: Record<SupportCategory, string> = { general: 'Общий вопрос', payment: 'Оплата', technical: 'Техническая проблема', privacy: 'Конфиденциальность' }
@@ -55,7 +60,7 @@ const composerDirty = computed(() => !!body.value.trim() || attachments.value.le
 const canDiscard = useUnsavedChanges(() => composerDirty.value, 'Отменить несохранённое сообщение?')
 function describeError(caught: unknown) {
   const status = (caught as { statusCode?: number, status?: number })?.statusCode ?? (caught as { status?: number })?.status
-  if (status === 401) { authRequired.value = true; tickets.value = []; thread.value = null; resetComposer(); return 'Войдите в аккаунт.' }
+  if (status === 401) { authRequired.value = true; tickets.value = []; total.value = 0; offset.value = 0; thread.value = null; resetComposer(); return 'Войдите в аккаунт.' }
   if (status === 404) return 'Обращение или вложение недоступно.'
   if (status === 409) return 'Действие недоступно: обращение закрыто, изменилось или достигнут лимит.'
   if (status === 413) return 'Размер вложений превышает 5 МБ.'
@@ -66,12 +71,25 @@ function describeError(caught: unknown) {
 function date(value: string) { return new Date(value).toLocaleString('ru-RU', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) }
 function size(bytes: number) { return bytes >= 1024 * 1024 ? (bytes / (1024 * 1024)).toFixed(1) + ' МБ' : Math.max(1, Math.ceil(bytes / 1024)) + ' КБ' }
 function listQuery() {
-  return props.operator ? { status: filterStatus.value || undefined, category: filterCategory.value || undefined, assigned: filterAssignment.value, search: search.value, limit: pageSize, offset: offset.value } : undefined
+  return { status: filterStatus.value || undefined, category: filterCategory.value || undefined, assigned: filterAssignment.value, search: appliedSearch.value, limit: pageSize.value, offset: offset.value, include_total: true }
 }
 async function loadList() {
-  const result = await $fetch<SupportTicket[]>(api.value, { query: listQuery() })
-  if (disposed) return
-  tickets.value = result; more.value = props.operator && result.length === pageSize
+  const current = generation
+  if (props.operator) {
+    let result = await $fetch<AdminPage<SupportTicket>>(api.value, { query: listQuery() })
+    if (disposed || generation !== current) return
+    if (offset.value > 0 && offset.value >= result.total) {
+      offset.value = Math.max(0, Math.floor((result.total - 1) / pageSize.value) * pageSize.value)
+      if (result.total) result = await $fetch<AdminPage<SupportTicket>>(api.value, { query: listQuery() })
+      if (disposed || generation !== current) return
+    }
+    tickets.value = result.items; total.value = result.total
+  } else {
+    const result = await $fetch<SupportTicket[]>(api.value)
+    if (disposed || generation !== current) return
+    tickets.value = result; total.value = result.length
+    if (offset.value >= result.length) offset.value = 0
+  }
   authRequired.value = false; loaded.value = true
 }
 function replaceTicket(ticket: SupportTicket) {
@@ -140,9 +158,10 @@ async function send() {
   } catch (caught) { error.value = describeError(caught) }
   finally { busy.value = false }
 }
-async function updateTicket(action: 'status' | 'assignment', value: SupportStatus | boolean) {
+async function updateTicket(action: 'status' | 'assignment', value: SupportStatus | boolean, confirmed = false) {
   if (!thread.value || busy.value) return
-  if (action === 'status' && value === 'closed' && !window.confirm('Закрыть обращение?')) return
+  if (action === 'status' && value === 'closed' && !confirmed) { closeConfirm.value = true; return }
+  closeConfirm.value = false
   busy.value = true; generation++; error.value = ''; notice.value = ''
   try {
     const result = await $fetch<SupportThread>(api.value + '/' + thread.value.ticket.id + '/' + action, {
@@ -176,7 +195,15 @@ async function refresh(silent = false) {
   } finally { refreshing.value = false; loaded.value = true }
 }
 function applyFilters() { offset.value = 0; void refresh() }
-function changePage(delta: number) { offset.value = Math.max(0, offset.value + delta * pageSize); void refresh() }
+function submitSearch() {
+  if (refreshing.value || busy.value) return
+  appliedSearch.value = search.value.trim()
+  applyFilters()
+}
+function changePage(value: { offset: number, limit: number }) {
+  offset.value = value.offset; pageSize.value = value.limit
+  if (props.operator) void refresh()
+}
 onMounted(async () => {
   if (!props.operator && telegram.active.value && telegram.status.value !== 'authenticated') {
     authRequired.value = true; loaded.value = true
@@ -189,8 +216,9 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
 <template>
   <div class="support-desk">
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <BaseButton v-if="error && !tickets.length" variant="secondary" :disabled="refreshing || busy" @click="refresh()">Повторить загрузку</BaseButton>
     <BaseNotice v-if="notice" kind="success">{{ notice }}</BaseNotice>
-    <p v-if="!loaded" role="status">Загрузка обращений…</p>
+    <p v-if="!loaded && !error" role="status">Загрузка обращений…</p>
     <section v-else-if="authRequired" class="editor-panel editor-content">
       <h2>Войдите для обращения в поддержку</h2>
       <p>Ваши сообщения и вложения будут доступны только вам и службе поддержки.</p>
@@ -202,24 +230,24 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
         <label class="field">Статус<select v-model="filterStatus" class="ui-input" :disabled="refreshing || busy" @change="applyFilters"><option value="">Все</option><option v-for="(label, key) in statuses" :key="key" :value="key">{{ label }}</option></select></label>
         <label class="field">Категория<select v-model="filterCategory" class="ui-input" :disabled="refreshing || busy" @change="applyFilters"><option value="">Все</option><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></label>
         <label class="field">Назначение<select v-model="filterAssignment" class="ui-input" :disabled="refreshing || busy" @change="applyFilters"><option value="all">Все</option><option value="mine">Мои</option><option value="unassigned">Без оператора</option></select></label>
-        <form class="support-search" @submit.prevent="applyFilters"><label class="field">Поиск по теме<input v-model="search" class="ui-input" maxlength="100" placeholder="Тема обращения"></label><BaseButton type="submit" :disabled="refreshing || busy">Найти</BaseButton></form>
+        <form class="support-search admin-search-form" @submit.prevent="submitSearch"><label class="field">Поиск по теме<input v-model="search" class="ui-input" maxlength="100" placeholder="Тема обращения"></label><BaseButton icon-only type="submit" :disabled="refreshing || busy" aria-label="Найти" title="Найти"><Search :size="19" aria-hidden="true" /></BaseButton></form>
       </div>
       <div class="support-workspace" :class="{ 'support-active': thread || creating }">
         <aside class="editor-panel support-list">
-          <div class="support-heading"><h2>{{ operator ? 'Очередь' : 'Мои обращения' }}</h2><button class="support-icon" type="button" aria-label="Обновить обращения" :disabled="busy || refreshing" @click="refresh()"><RefreshCw :size="18" /></button></div>
-          <BaseButton v-if="!operator" :disabled="busy" @click="createNew"><Plus :size="18" /> Новое обращение</BaseButton>
-          <p v-if="!tickets.length" class="support-muted">Обращений пока нет.</p>
-          <button v-for="ticket in tickets" :key="ticket.id" type="button" class="support-ticket" :aria-pressed="thread?.ticket.id === ticket.id" :disabled="busy" @click="openTicket(ticket.id)">
+          <div class="support-heading"><h2>{{ operator ? 'Очередь' : 'Мои обращения' }}</h2><BaseButton icon-only variant="ghost" aria-label="Обновить обращения" title="Обновить обращения" :disabled="busy || refreshing" @click="refresh()"><RefreshCw :size="18" aria-hidden="true" /></BaseButton></div>
+          <BaseButton v-if="!operator" :disabled="busy" @click="createNew"><Plus :size="18" aria-hidden="true" /> Новое обращение</BaseButton>
+          <p v-if="!tickets.length && !error && !refreshing" class="support-muted">Обращений пока нет.</p>
+          <button v-for="ticket in visibleTickets" :key="ticket.id" type="button" class="support-ticket" :aria-pressed="thread?.ticket.id === ticket.id" :disabled="busy" @click="openTicket(ticket.id)">
             <strong>{{ ticket.subject }}</strong>
             <small v-if="operator">{{ ticket.creator_name }} · {{ categories[ticket.category] }}</small>
             <small>{{ date(ticket.updated_at) }}</small>
             <span class="support-status" :data-status="ticket.status">{{ statuses[ticket.status] }}</span>
           </button>
-          <div v-if="operator" class="support-actions"><BaseButton v-if="offset > 0" variant="secondary" :disabled="refreshing || busy" @click="changePage(-1)">Назад</BaseButton><BaseButton v-if="more" variant="secondary" :disabled="refreshing || busy" @click="changePage(1)">Далее</BaseButton></div>
+          <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="refreshing || busy" label="Страницы обращений" @change="changePage" />
         </aside>
         <section class="editor-panel support-conversation">
           <template v-if="thread || creating">
-            <div class="support-heading"><button class="support-icon support-back" type="button" aria-label="К списку обращений" :disabled="busy" @click="back"><ArrowLeft :size="20" /></button><div class="support-thread-title"><h2>{{ creating ? 'Новое обращение' : thread?.ticket.subject }}</h2><small v-if="thread">{{ categories[thread.ticket.category] }} · {{ statuses[thread.ticket.status] }}</small><small v-if="operator && thread">{{ thread.ticket.creator_name }} · {{ thread.ticket.id }}</small></div></div>
+            <div class="support-heading"><BaseButton icon-only variant="ghost" class="support-back" aria-label="К списку обращений" title="К списку обращений" :disabled="busy" @click="back"><ArrowLeft :size="20" aria-hidden="true" /></BaseButton><div class="support-thread-title"><h2>{{ creating ? 'Новое обращение' : thread?.ticket.subject }}</h2><small v-if="thread">{{ categories[thread.ticket.category] }} · {{ statuses[thread.ticket.status] }}</small><small v-if="operator && thread">{{ thread.ticket.creator_name }} · {{ thread.ticket.id }}</small></div></div>
             <div v-if="thread" class="support-actions support-thread-actions">
               <template v-if="operator">
                 <BaseButton v-if="!thread.ticket.assigned_to" variant="secondary" :disabled="busy" @click="updateTicket('assignment', true)">Взять в работу</BaseButton>
@@ -235,22 +263,27 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
               <article v-for="message in thread.messages" :key="message.id" class="support-message" :class="{ 'support-own': message.sender === (operator ? 'operator' : 'user') }">
                 <div class="support-message-meta"><strong>{{ message.sender === 'operator' ? 'Поддержка' : 'Пользователь' }}</strong><time :datetime="message.created_at">{{ date(message.created_at) }}</time></div>
                 <p v-if="message.body">{{ message.body }}</p>
-                <a v-for="file in message.attachments" :key="file.id" class="support-attachment" :href="api + '/' + thread.ticket.id + '/attachments/' + file.id" download><Download :size="18" /><span>{{ file.name }}<small>{{ size(file.size) }}</small></span></a>
+                <a v-for="file in message.attachments" :key="file.id" class="support-attachment" :href="api + '/' + thread.ticket.id + '/attachments/' + file.id" download><Download :size="18" aria-hidden="true" /><span>{{ file.name }}<small>{{ size(file.size) }}</small></span></a>
               </article>
             </div>
             <form v-if="creating || thread?.ticket.status !== 'closed'" class="support-compose" @submit.prevent="send">
               <template v-if="creating"><label class="field">Тема<input v-model="subject" class="ui-input" maxlength="160" required :disabled="busy" placeholder="Кратко опишите вопрос" @input="requestId = ''"></label><label class="field">Категория<select v-model="category" class="ui-input" :disabled="busy" @change="requestId = ''"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></label></template>
               <label class="field">Сообщение<textarea v-model="body" class="ui-input" rows="4" maxlength="8000" placeholder="Опишите ваш вопрос…" :disabled="busy" @input="requestId = ''" /></label>
-              <div v-if="attachments.length" class="support-files"><div v-for="(file, index) in attachments" :key="index"><Paperclip :size="15" /><span>{{ file.name }} · {{ size(file.size) }}</span><button class="support-icon" type="button" :aria-label="'Удалить ' + file.name" :disabled="busy" @click="removeFile(index)"><X :size="16" /></button></div></div>
-              <div class="support-actions"><input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.pdf,.txt" multiple hidden :disabled="busy" @change="addFiles"><BaseButton variant="secondary" :disabled="busy || attachments.length >= 3" @click="fileInput?.click()"><Paperclip :size="17" /> Прикрепить</BaseButton><BaseButton type="submit" :disabled="!canSend"><Send :size="17" /> {{ busy ? 'Отправляем…' : 'Отправить' }}</BaseButton></div>
+              <div v-if="attachments.length" class="support-files"><div v-for="(file, index) in attachments" :key="index"><Paperclip :size="15" aria-hidden="true" /><span>{{ file.name }} · {{ size(file.size) }}</span><BaseButton icon-only variant="ghost" :aria-label="'Удалить ' + file.name" :title="'Удалить ' + file.name" :disabled="busy" @click="removeFile(index)"><X :size="16" aria-hidden="true" /></BaseButton></div></div>
+              <div class="support-actions"><input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.pdf,.txt" multiple hidden :disabled="busy" @change="addFiles"><BaseButton variant="secondary" :disabled="busy || attachments.length >= 3" @click="fileInput?.click()"><Paperclip :size="17" aria-hidden="true" /> Прикрепить</BaseButton><BaseButton type="submit" :disabled="!canSend"><Send :size="17" aria-hidden="true" /> {{ busy ? 'Отправляем…' : 'Отправить' }}</BaseButton></div>
               <small class="support-muted">JPG, PNG, WebP, PDF, TXT · до 3 файлов, суммарно до 5 МБ. Не отправляйте пароли и банковские реквизиты.</small>
             </form>
             <p v-else class="support-muted">Обращение закрыто. Его можно возобновить.</p>
           </template>
-          <div v-else class="support-empty"><MessageCircle :size="44" /><h2>{{ operator ? 'Выберите обращение' : 'Чем можем помочь?' }}</h2><p>{{ operator ? 'Здесь появится переписка с пользователем.' : 'Создайте обращение, чтобы связаться с поддержкой.' }}</p><BaseButton v-if="!operator" @click="createNew">Создать обращение</BaseButton></div>
+          <div v-else class="support-empty"><MessageCircle :size="44" aria-hidden="true" /><h2>{{ operator ? 'Выберите обращение' : 'Чем можем помочь?' }}</h2><p>{{ operator ? 'Здесь появится переписка с пользователем.' : 'Создайте обращение, чтобы связаться с поддержкой.' }}</p><BaseButton v-if="!operator" @click="createNew">Создать обращение</BaseButton></div>
         </section>
       </div>
     </template>
+    <BaseDialog v-model="closeConfirm" title="Закрыть обращение" :close-disabled="busy">
+      <p>Обращение перейдёт в статус «Закрыто». При необходимости его можно будет возобновить.</p>
+      <BaseButton :loading="busy" @click="updateTicket('status', 'closed', true)">Подтвердить</BaseButton>
+      <BaseButton variant="secondary" :disabled="busy" @click="closeConfirm = false">Отмена</BaseButton>
+    </BaseDialog>
   </div>
 </template>
 

@@ -82,6 +82,11 @@ async def main() -> None:
         response = await client.get(path + "/queues")
         assert response.status_code == 200, response.text
         assert response.json()["receipts"]["review"] == 1
+        assert len(response.json()["review"]) == 1
+        next_page = await client.get(path + "/queues", params={"offset": 1, "limit": 1})
+        assert next_page.status_code == 200
+        assert next_page.json()["receipts"]["review"] == 1
+        assert next_page.json()["review"] == []
         assert "synthetic-charge" not in response.text
         assert (
             await client.post(f"{path}/receipts/{first}/retry", headers=headers)

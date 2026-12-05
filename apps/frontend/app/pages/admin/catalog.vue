@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { Plus, Pencil, FolderOpen, ChevronRight } from '@lucide/vue'
+import { Plus, Pencil, FolderOpen, ChevronRight, RefreshCw, ArrowUp, ArrowDown } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
+import type { AdminPage } from '#shared/types/admin'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import { defaultPolicy, effects, effectLabels, type Effect } from '#shared/types/background'
@@ -18,12 +19,15 @@ useHead({ title: 'Шаблоны и категории' })
 const catalog = ref<AdminCatalog>({ categories: [], templates: [] })
 const category = ref<Category | null>(null)
 const template = ref<AdminTemplate | null>(null)
-const history = ref<TemplateVersion[]>([])
+const history = ref<AdminPage<TemplateVersion>>({ items: [], total: 0 })
+const historyPaging = reactive({ offset: 0, limit: 15 })
+const historyError = ref(false)
 const busy = ref(false)
-const loading = ref(true)
+const loading = ref(false)
 const historyLoading = ref(false)
 let historyRequest = 0
 const error = ref('')
+const listError = ref('')
 const success = ref('')
 const editorError = ref('')
 const editorSuccess = ref('')
@@ -78,8 +82,16 @@ function beginEditor() {
 }
 async function load() {
   catalog.value = await $fetch<AdminCatalog>('/api/admin/catalog')
+  listError.value = ''
 }
-onMounted(async () => { try { await load() } catch { error.value = 'Не удалось загрузить каталог.' } finally { loading.value = false } })
+async function reload() {
+  if (loading.value || busy.value) return
+  loading.value = true; listError.value = ''
+  try { await load() }
+  catch { listError.value = 'Не удалось загрузить каталог.' }
+  finally { loading.value = false }
+}
+onMounted(reload)
 function editCategory(item: Category) {
   categoryNew.value = false
   category.value = { ...item }
@@ -101,7 +113,8 @@ function newTemplate() {
   templateNew.value = true
   template.value = { id: '', category_id: catalog.value.categories[0]?.id ?? '', content: freshContent(), revision: 0, published_version: null, latest_version: 0 }
   savedContent.value = templateSnapshot()
-  history.value = []
+  history.value = { items: [], total: 0 }
+  historyError.value = false
   beginEditor()
   templateOpen.value = true
 }
@@ -112,14 +125,23 @@ async function editTemplate(item: AdminTemplate) {
   savedContent.value = templateSnapshot()
   if (opening) beginEditor()
   templateOpen.value = true
-  history.value = []
+  history.value = { items: [], total: 0 }
+  historyPaging.offset = 0
+  await loadHistory()
+}
+async function loadHistory() {
+  const id = template.value?.id
+  if (!id) return
   const request = ++historyRequest
   historyLoading.value = true
+  historyError.value = false
   try {
-    const versions = await $fetch<TemplateVersion[]>('/api/admin/catalog/templates/' + item.id + '/versions')
+    const versions = await $fetch<AdminPage<TemplateVersion>>('/api/admin/catalog/templates/' + id + '/versions', {
+      query: { ...historyPaging, include_total: true },
+    })
     if (request === historyRequest) history.value = versions
   } catch {
-    if (request === historyRequest) editorError.value = 'Не удалось загрузить версии.'
+    if (request === historyRequest) historyError.value = true
   } finally {
     if (request === historyRequest) historyLoading.value = false
   }
@@ -207,8 +229,12 @@ function toggleTheme(theme: Theme) {
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Шаблоны и категории" description="Черновики не видны посетителям до публикации." />
+    <AdminPageHeader title="Шаблоны и категории" description="Черновики не видны посетителям до публикации.">
+      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" :disabled="busy" aria-label="Обновить" title="Обновить" @click="reload"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
+    </AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice>
+    <BaseButton v-if="listError" variant="secondary" :disabled="loading || busy" @click="reload">Повторить загрузку</BaseButton>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <p v-if="loading" role="status">Загрузка каталога…</p>
     <div class="catalog-lists">
@@ -265,7 +291,7 @@ function toggleTheme(theme: Theme) {
             <fieldset v-if="template.content.background" class="editor-content">
               <legend>Фоновые эффекты шаблона</legend>
               <BaseSwitch v-for="effect in effects" :key="effect" :model-value="template.content.background.effects.includes(effect)" :label="effectLabels[effect]" :disabled="busy || effect === 'none'" @update:model-value="toggleEffect(effect)" />
-              <div v-for="(effect, index) in template.content.background.effects" :key="effect" class="row"><span>{{ effectLabels[effect] }}</span><button type="button" :disabled="index === 0" :aria-label="'Переместить вверх: ' + effectLabels[effect]" @click="moveEffect(index, -1)">↑</button><button type="button" :disabled="index === template.content.background.effects.length - 1" :aria-label="'Переместить вниз: ' + effectLabels[effect]" @click="moveEffect(index, 1)">↓</button></div>
+              <div v-for="(effect, index) in template.content.background.effects" :key="effect" class="row"><span>{{ effectLabels[effect] }}</span><BaseButton icon-only variant="ghost" :disabled="index === 0" :aria-label="'Переместить вверх: ' + effectLabels[effect]" title="Переместить вверх" @click="moveEffect(index, -1)"><ArrowUp :size="16" aria-hidden="true" /></BaseButton><BaseButton icon-only variant="ghost" :disabled="index === template.content.background.effects.length - 1" :aria-label="'Переместить вниз: ' + effectLabels[effect]" title="Переместить вниз" @click="moveEffect(index, 1)"><ArrowDown :size="16" aria-hidden="true" /></BaseButton></div>
               <label class="field">Максимальная плотность<input v-model.number="template.content.background.max_density" type="number" min="1" max="3" required class="ui-input" placeholder="3" @change="clampPolicy"></label>
               <label class="field">Максимальная скорость<input v-model.number="template.content.background.max_speed" type="number" min="1" max="3" required class="ui-input" placeholder="3" @change="clampPolicy"></label>
               <label class="field">Максимальная непрозрачность (%)<input v-model.number="template.content.background.max_opacity" type="number" min="20" max="80" required class="ui-input" placeholder="80" @change="clampPolicy"></label>
@@ -275,10 +301,15 @@ function toggleTheme(theme: Theme) {
             <p v-if="template.content.mode === 'invitation'">После согласия все детали встречи выбирает получатель. Порядок вопросов един для всех приглашений.</p>
           </fieldset>
           <details v-if="!templateNew" class="catalog-history">
-            <summary class="ui-disclosure-summary"><ChevronRight class="ui-disclosure-icon" :size="16" aria-hidden="true" /><span>История версий ({{ history.length }})</span></summary>
+            <summary class="ui-disclosure-summary"><ChevronRight class="ui-disclosure-icon" :size="16" aria-hidden="true" /><span>История версий ({{ history.total }})</span></summary>
             <p v-if="historyLoading" role="status">Загрузка версий…</p>
-            <p v-else-if="!history.length" class="demo-note">Сохранённых версий пока нет.</p>
-            <div v-for="version in history" :key="version.version" class="admin-record"><div><strong>Версия {{ version.version }}</strong><small>{{ version.content.title }}</small></div><span>{{ template.published_version === version.version ? 'Опубликована' : 'Архив' }}</span></div>
+            <template v-else-if="historyError">
+              <BaseNotice kind="error">Не удалось загрузить версии.</BaseNotice>
+              <BaseButton variant="secondary" :disabled="busy" @click="loadHistory">Повторить загрузку</BaseButton>
+            </template>
+            <p v-else-if="!history.items.length" class="demo-note">Сохранённых версий пока нет.</p>
+            <div v-for="version in history.items" :key="version.version" class="admin-record"><div><strong>Версия {{ version.version }}</strong><small>{{ version.content.title }}</small></div><span>{{ template.published_version === version.version ? 'Опубликована' : 'Архив' }}</span></div>
+            <BasePagination v-bind="historyPaging" :total="history.total" :disabled="busy || historyLoading || historyError" label="Страницы версий" @change="Object.assign(historyPaging, $event); loadHistory()" />
           </details>
         </form>
         <aside class="catalog-preview"><h3>Предпросмотр</h3><InvitationCard v-if="preview" :draft="preview" /></aside>

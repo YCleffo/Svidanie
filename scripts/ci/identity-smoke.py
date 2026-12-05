@@ -220,6 +220,22 @@ for asset in assets:
     req(b, "media/" + asset["id"], "DELETE", expected=404)
 assert len(req_list(a, "media")) == 4
 assert req(b, "media") == []
+req(a, "admin/media?include_total=true", expected=401)
+if project == "svidanie-ci":
+    admin = client(CookieJar())
+    req(
+        admin,
+        "auth/login",
+        "POST",
+        {"login": os.environ["E2E_ADMIN_LOGIN"], "password": os.environ["E2E_ADMIN_PASSWORD"]},
+    )
+    admin_assets = req_list(admin, "admin/media")
+    assert len(admin_assets) == 4
+    images = req_object(admin, "admin/media?include_total=true&kind=image&limit=1&offset=1")
+    assert images == {"items": admin_assets[-1:], "total": 2}
+    video = req_object(admin, "admin/media?include_total=true&search=video%2Fmp4")
+    assert video == {"items": admin_assets[:1], "total": 1}
+    read_asset(admin, assets[3], expected=401)
 req(a, "media/" + assets[0]["id"], "DELETE", expected=204)
 read_asset(a, assets[0], expected=404)
 # Force expiry only inside this isolated database, then invoke the same cleanup routine.

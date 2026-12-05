@@ -6,11 +6,11 @@ from typing import Annotated
 from uuid import UUID, uuid4, uuid5
 
 from anyio import CapacityLimiter, fail_after, to_thread
-from fastapi import APIRouter, Depends, Header, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from PIL import Image
 from pydantic import BaseModel
-from sqlalchemy import func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 
 from app.admin.audit import record
 from app.admin.router import verify_actor
@@ -38,6 +38,11 @@ class AssetView(BaseModel):
     size: int
     expires_at: datetime
     creator_id: UUID
+
+
+class AdminMediaPage(BaseModel):
+    items: list[AssetView]
+    total: int
 
 
 def view(row: MediaAsset) -> AssetView:
@@ -214,13 +219,39 @@ async def remove(asset_id: UUID, owner: Owner) -> None:
     path(asset_id).unlink(missing_ok=True)
 
 
-@router.get("/admin/media")
-async def admin_list(_: Admin) -> list[AssetView]:
+@router.get("/admin/media", response_model=AdminMediaPage | list[AssetView])
+async def admin_list(
+    _: Admin,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    search: Annotated[str, Query(max_length=100)] = "",
+    kind: Kind | None = None,
+    include_total: bool = False,
+) -> AdminMediaPage | list[AssetView]:
+    query = select(MediaAsset)
+    if kind is not None:
+        query = query.where(MediaAsset.kind == kind)
+    term = search.strip()
+    if term:
+        query = query.where(
+            or_(
+                cast(MediaAsset.id, String).icontains(term, autoescape=True),
+                cast(MediaAsset.creator_id, String).icontains(term, autoescape=True),
+                MediaAsset.kind.icontains(term, autoescape=True),
+                MediaAsset.mime.icontains(term, autoescape=True),
+            )
+        )
     async with sessions() as db:
         rows = await db.scalars(
-            select(MediaAsset).order_by(MediaAsset.created_at.desc()).limit(100)
+            query.order_by(MediaAsset.created_at.desc(), MediaAsset.id.desc())
+            .limit(limit)
+            .offset(offset)
         )
-        return [view(row) for row in rows]
+        items = [view(row) for row in rows]
+        if not include_total:
+            return items
+        total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
+        return AdminMediaPage(items=items, total=total)
 
 
 @router.delete("/admin/media/{asset_id}", status_code=204, dependencies=[Depends(same_origin)])

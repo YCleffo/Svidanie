@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import BasePasswordField from '~/components/ui/BasePasswordField.vue'
-import { Pencil, Trash2 } from '@lucide/vue'
+import { Pencil, RefreshCw, Trash2 } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -22,6 +22,7 @@ const pending = ref(false)
 const error = ref('')
 const success = ref('')
 const dialog = ref(false)
+const discard = ref(false)
 const action = ref<'status' | 'edit' | 'delete'>('status')
 const editLogin = ref('')
 const editPassword = ref('')
@@ -29,11 +30,18 @@ const dialogError = ref('')
 const selected = ref<AdminAccount | null>(null)
 const editDirty = computed(() => dialog.value && action.value === 'edit' && (editLogin.value !== selected.value?.login || !!editPassword.value))
 useUnsavedChanges(() => !!login.value.trim() || !!password.value || editDirty.value)
+function forceCloseDialog() {
+  dialog.value = false
+  discard.value = false
+  editPassword.value = ''
+}
 function closeAccountDialog() {
   if (pending.value) return
-  if (editDirty.value && !window.confirm('Закрыть без сохранения изменений?')) return
-  dialog.value = false
-  editPassword.value = ''
+  if (editDirty.value) {
+    discard.value = true
+    return
+  }
+  forceCloseDialog()
 }
 const accountDialog = computed({ get: () => dialog.value, set: (value: boolean) => { if (!value && dialog.value) closeAccountDialog() } })
 async function load() {
@@ -61,6 +69,7 @@ function confirm(row: AdminAccount, mode: 'status' | 'edit' | 'delete' = 'status
   editLogin.value = row.login
   editPassword.value = ''
   dialogError.value = ''
+  discard.value = false
   dialog.value = true
 }
 async function change() {
@@ -87,7 +96,9 @@ async function change() {
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Администраторы" description="Управление доступом к административной панели." />
+    <AdminPageHeader title="Администраторы" description="Управление доступом к административной панели.">
+      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" :disabled="pending" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
+    </AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section class="editor-panel editor-content">
@@ -112,7 +123,7 @@ async function change() {
           <BaseButton icon-only variant="ghost" class="account-delete" aria-label="Удалить" title="Удалить" :disabled="pending || loading" @click="confirm(row, 'delete')"><Trash2 :size="17" aria-hidden="true" /></BaseButton>
         </div>
       </div>
-      <BasePagination v-if="result.total > 15" :total="result.total" :offset="offset" :limit="pageSize" :disabled="loading || pending || !!listError" label="Страницы" @change="offset = $event.offset; pageSize = $event.limit; load()" />
+      <BasePagination :total="result.total" :offset="offset" :limit="pageSize" :disabled="loading || pending || !!listError" label="Страницы" @change="offset = $event.offset; pageSize = $event.limit; load()" />
     </section>
     <BaseDialog v-model="accountDialog" :close-disabled="pending" :title="action === 'edit' ? 'Редактирование администратора' : action === 'delete' ? 'Удаление администратора' : 'Изменение доступа'">
       <form class="editor-content" :inert="pending" @submit.prevent="change">
@@ -124,8 +135,15 @@ async function change() {
         </template>
         <p v-else-if="selected && action === 'delete'">Удалить аккаунт {{ selected.login }} без возможности восстановления? Все его сессии будут завершены.</p>
         <p v-else-if="selected">{{ selected.active ? 'Отключить' : 'Включить' }} аккаунт {{ selected.login }}? При отключении все его сессии будут отозваны.</p>
-        <BaseButton type="submit" :loading="pending">{{ action === 'edit' ? 'Сохранить' : 'Подтвердить' }}</BaseButton>
-        <BaseButton variant="secondary" :disabled="pending" @click="closeAccountDialog">Отмена</BaseButton>
+        <template v-if="discard">
+          <p role="alert">Закрыть без сохранения изменений?</p>
+          <BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton>
+          <BaseButton @click="forceCloseDialog">Не сохранять</BaseButton>
+        </template>
+        <template v-else>
+          <BaseButton type="submit" :loading="pending">{{ action === 'edit' ? 'Сохранить' : 'Подтвердить' }}</BaseButton>
+          <BaseButton variant="secondary" :disabled="pending" @click="closeAccountDialog">Отмена</BaseButton>
+        </template>
       </form>
     </BaseDialog>
   </main>
