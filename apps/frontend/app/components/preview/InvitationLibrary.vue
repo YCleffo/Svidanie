@@ -425,8 +425,8 @@ async function copy(row: Invitation) {
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
-        <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40"></label>
-        <label class="field">Послание<textarea v-model="editing.content.message" class="ui-input" maxlength="240" /></label>
+        <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40" placeholder="Например, Саша"></label>
+        <label class="field">Послание<textarea v-model="editing.content.message" class="ui-input" maxlength="240" placeholder="Напишите послание" /></label>
         <label class="field">Тема<select v-model="editing.content.theme" class="ui-input"><option v-for="theme in editing.snapshot.template.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
         <p v-if="editing.content.mode === 'invitation'">Дату, время, место и другие детали выбирает получатель.</p>
         <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import BaseColorPicker from '~/components/ui/BaseColorPicker.vue'
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
@@ -35,7 +36,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
     <template v-if="opening.mode === 'scheduled'">
       <BaseSegmented v-model="opening.timing" :options="timings" label="Как считать время открытия" compact />
       <BaseTemporalPicker v-if="opening.timing === 'absolute'" v-model="opensAt" mode="datetime-local" preserve-existing label="Дата и время открытия (местное время)" required />
-      <label v-else class="field">Таймер в минутах (1–1440)<input v-model.number="minutes" type="number" min="1" max="1440" step="1" class="ui-input"></label>
+      <label v-else class="field">Таймер в минутах (1–1440)<input v-model.number="minutes" type="number" min="1" max="1440" step="1" class="ui-input" placeholder="Например, 60"></label>
       <label class="field">Текст ожидания<textarea v-model="opening.hint" class="ui-input" maxlength="240" rows="2" placeholder="Ещё не время!"/></label>
     </template>
     <template v-else-if="opening.mode === 'scratch'">
@@ -45,7 +46,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
     <label v-else-if="opening.mode === 'envelope'" class="field">Текст под конвертом<textarea v-model="opening.hint" class="ui-input" maxlength="240" rows="2" placeholder="Для тебя кое-что есть"/></label>
     <template v-else-if="opening.mode === 'pin'">
       <label class="field">Вопрос<textarea v-model="opening.pin_question" class="ui-input" maxlength="240" rows="2" placeholder="Например, когда мы познакомились?"/></label>
-      <label class="field">Правильный ответ (только цифры)<input v-model="pin" type="password" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{1,8}" class="ui-input" :placeholder="existingPin ? 'Пусто — сохранить текущий код' : 'От 1 до 8 цифр'"></label>
+      <BasePasswordField v-model="pin"  label="Правильный ответ (только цифры)" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{1,8}" :placeholder="existingPin ? 'Пусто — сохранить текущий код' : 'От 1 до 8 цифр'" />
       <p class="demo-note">Получатель увидит вопрос и количество цифр, но не ответ.</p>
     </template>
     <fieldset class="ambient-editor opening-effects">

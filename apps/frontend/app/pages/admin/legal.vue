@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { LegalInput, LegalRevision, LegalSlug } from '#shared/types/legal'
@@ -20,12 +21,18 @@ const busy = ref(false)
 const loaded = ref(false)
 const error = ref('')
 const saved = ref('')
-const dirty = ref(false)
+const baseline = ref('')
+const dirty = computed(() => loaded.value && JSON.stringify(form) !== baseline.value)
+const canLeave = useUnsavedChanges(() => dirty.value)
+function markClean() {
+  form.body = editor.value?.innerHTML ?? form.body
+  baseline.value = JSON.stringify(form)
+}
 const hasMore = ref(false)
 const link = ref('')
 let selection: Range | null = null
 
-function updateBody() { form.body = editor.value?.innerHTML ?? ''; dirty.value = true }
+function updateBody() { form.body = editor.value?.innerHTML ?? '' }
 function captureSelection() {
   const current = window.getSelection()
   if (current?.rangeCount && editor.value?.contains(current.anchorNode) && editor.value.contains(current.focusNode)) selection = current.getRangeAt(0).cloneRange()
@@ -55,13 +62,13 @@ function paste(event: ClipboardEvent) {
   command('insertText', value)
 }
 function formatDate(value: string) { return new Date(value).toLocaleString('ru-RU') }
-function chooseRevision(item: LegalRevision) {
-  if (dirty.value && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?')) return
+function chooseRevision(item: LegalRevision, force = false) {
+  if (!force && !canLeave()) return
   selected.value = item
   form.title = item.title; form.notice = item.notice; form.body = item.body; form.effective_on = item.effective_on
   selection = null
   if (editor.value) editor.value.innerHTML = item.body
-  dirty.value = false; saved.value = ''; error.value = ''
+  markClean(); saved.value = ''; error.value = ''
 }
 async function load(more = false) {
   if (busy.value) return
@@ -80,15 +87,15 @@ async function load(more = false) {
       loaded.value = true
       await nextTick()
       if (editor.value) editor.value.innerHTML = form.body
-      dirty.value = false
+      markClean()
     }
   } catch { error.value = 'Не удалось загрузить редакции.' }
   finally { busy.value = false }
 }
 async function changeDocument(value: LegalSlug) {
   if (busy.value || value === slug.value) return
-  if (dirty.value && !window.confirm('Несохранённые изменения будут потеряны. Продолжить?')) return
-  slug.value = value; loaded.value = false; selected.value = null; history.value = []; dirty.value = false
+  if (!canLeave()) return
+  slug.value = value; loaded.value = false; selected.value = null; history.value = []
   await load()
 }
 async function save() {
@@ -97,8 +104,7 @@ async function save() {
   try {
     const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value, { method: 'POST', body: { ...form, body: editor.value?.innerHTML ?? form.body } })
     history.value.unshift(item)
-    dirty.value = false
-    chooseRevision(item)
+    chooseRevision(item, true)
     saved.value = 'Новая редакция сохранена как черновик.'
   } catch { error.value = 'Не удалось сохранить черновик. Проверьте поля и размер текста.' }
   finally { busy.value = false }
@@ -110,7 +116,7 @@ async function publish() {
   try {
     const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value + '/' + selected.value.id + '/publish', { method: 'POST' })
     history.value = history.value.map(row => row.id === item.id ? item : row)
-    chooseRevision(item)
+    chooseRevision(item, true)
     saved.value = 'Редакция опубликована.'
   } catch { error.value = 'Не удалось опубликовать редакцию.' }
   finally { busy.value = false }
@@ -120,17 +126,17 @@ onMounted(() => load())
 
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Юридические документы</h1><p>Редактирование, черновики, публикация и история редакций.</p></div>
+    <AdminPageHeader title="Юридические документы" description="Редактирование, черновики, публикация и история редакций." />
     <div class="legal-tabs">
       <button v-for="item in documents" :key="item.slug" type="button" class="ui-button ui-button--secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</button>
     </div>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="saved" kind="success">{{ saved }}</BaseNotice>
     <p v-if="busy" role="status">Обработка…</p>
-    <section v-if="loaded" class="editor-panel editor-content legal-editor">
-      <label class="field">Заголовок<input v-model="form.title" class="ui-input" maxlength="200" @input="dirty = true"></label>
-      <label class="field">Дата вступления в силу<input v-model="form.effective_on" class="ui-input" type="date" @input="dirty = true"></label>
-      <label class="field">Предупреждение / статус документа<textarea v-model="form.notice" class="ui-input" rows="3" maxlength="4000" @input="dirty = true" /></label>
+    <section v-if="loaded" class="editor-panel editor-content legal-editor" :inert="busy">
+      <label class="field">Заголовок<input v-model="form.title" class="ui-input" maxlength="200" placeholder="Название документа"></label>
+      <label class="field">Дата вступления в силу<input v-model="form.effective_on" class="ui-input" type="date"></label>
+      <label class="field">Предупреждение / статус документа<textarea v-model="form.notice" class="ui-input" rows="3" maxlength="4000" placeholder="Дополнительная информация (необязательно)" /></label>
       <div class="field">
         <span class="field-label">Содержание</span>
         <div class="legal-tools" role="toolbar" aria-label="Форматирование документа">

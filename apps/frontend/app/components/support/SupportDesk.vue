@@ -51,9 +51,8 @@ function resetComposer() {
   body.value = ''; attachments.value = []; requestId = ''
   if (fileInput.value) fileInput.value.value = ''
 }
-function canDiscard() {
-  return (!body.value.trim() && !attachments.value.length && (!creating.value || !subject.value.trim())) || window.confirm('Отменить несохранённое сообщение?')
-}
+const composerDirty = computed(() => !!body.value.trim() || attachments.value.length > 0 || (creating.value && (!!subject.value.trim() || category.value !== 'general')))
+const canDiscard = useUnsavedChanges(() => composerDirty.value, 'Отменить несохранённое сообщение?')
 function describeError(caught: unknown) {
   const status = (caught as { statusCode?: number, status?: number })?.statusCode ?? (caught as { status?: number })?.status
   if (status === 401) { authRequired.value = true; tickets.value = []; thread.value = null; resetComposer(); return 'Войдите в аккаунт.' }
@@ -240,7 +239,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
               </article>
             </div>
             <form v-if="creating || thread?.ticket.status !== 'closed'" class="support-compose" @submit.prevent="send">
-              <template v-if="creating"><label class="field">Тема<input v-model="subject" class="ui-input" maxlength="160" required :disabled="busy" @input="requestId = ''"></label><label class="field">Категория<select v-model="category" class="ui-input" :disabled="busy" @change="requestId = ''"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></label></template>
+              <template v-if="creating"><label class="field">Тема<input v-model="subject" class="ui-input" maxlength="160" required :disabled="busy" placeholder="Кратко опишите вопрос" @input="requestId = ''"></label><label class="field">Категория<select v-model="category" class="ui-input" :disabled="busy" @change="requestId = ''"><option v-for="(label, key) in categories" :key="key" :value="key">{{ label }}</option></select></label></template>
               <label class="field">Сообщение<textarea v-model="body" class="ui-input" rows="4" maxlength="8000" placeholder="Опишите ваш вопрос…" :disabled="busy" @input="requestId = ''" /></label>
               <div v-if="attachments.length" class="support-files"><div v-for="(file, index) in attachments" :key="index"><Paperclip :size="15" /><span>{{ file.name }} · {{ size(file.size) }}</span><button class="support-icon" type="button" :aria-label="'Удалить ' + file.name" :disabled="busy" @click="removeFile(index)"><X :size="16" /></button></div></div>
               <div class="support-actions"><input ref="fileInput" type="file" accept="image/jpeg,image/png,image/webp,application/pdf,text/plain,.pdf,.txt" multiple hidden :disabled="busy" @change="addFiles"><BaseButton variant="secondary" :disabled="busy || attachments.length >= 3" @click="fileInput?.click()"><Paperclip :size="17" /> Прикрепить</BaseButton><BaseButton type="submit" :disabled="!canSend"><Send :size="17" /> {{ busy ? 'Отправляем…' : 'Отправить' }}</BaseButton></div>

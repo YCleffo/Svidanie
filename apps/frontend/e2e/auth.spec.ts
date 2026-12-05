@@ -19,7 +19,7 @@ test('administrator session and logout', async ({ page, request, baseURL }) => {
   expect(denied.status()).toBe(403)
   await page.goto('/admin/login')
   await page.getByLabel('Логин').fill(login)
-  await page.getByLabel('Пароль').fill(password)
+  await page.getByLabel('Пароль', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Войти' }).click()
   await expect(page).toHaveURL(/\/admin$/)
   await expect(page.getByText('Вы вошли как ' + login + '.')).toBeVisible()

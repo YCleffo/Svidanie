@@ -8,7 +8,6 @@ interface Magnetic {
   velocity: Point
   settleAt: number | null
   originalTranslate: string
-  originalTransform: string
   originalWillChange: string
 }
 const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .cookie-actions button'
@@ -39,7 +38,6 @@ function settledTarget(state: Magnetic): Point {
 }
 const compactSelector = '.option-button, .theme-button, .template-style, .category-card, .landing-category, .ambient-option, .constructor-shell .ui-button, .cookie-actions button'
 function limits(host: HTMLElement) {
-  if (host.matches('.admin-nav a')) return { strength: .025, x: 2, y: 1 }
   if (host.matches('.faq-item')) return { strength: .035, x: 4, y: 2 }
   if (host.matches('.base-segmented, .player-controls button')) return { strength: .04, x: 2, y: 2 }
   if (host.matches(compactSelector)) return { strength: .025, x: 1.5, y: 1.5 }
@@ -69,7 +67,6 @@ export default defineNuxtPlugin((nuxtApp) => {
 
   function clear(state: Magnetic) {
     state.motion.style.translate = state.originalTranslate
-    if (state.host.matches('.admin-nav a')) state.motion.style.transform = state.originalTransform
     state.motion.style.willChange = state.originalWillChange
     states.delete(state.host)
   }
@@ -104,7 +101,6 @@ export default defineNuxtPlugin((nuxtApp) => {
         x: state.position.x === x.position ? x.velocity : 0,
         y: state.position.y === y.position ? y.velocity : 0,
       }
-      const adminFace = state.host.matches('.admin-nav a')
       const epsilon = .005
       const done = Math.abs(state.target.x - state.position.x) < epsilon && Math.abs(state.target.y - state.position.y) < epsilon
         && Math.abs(state.velocity.x) < .001 && Math.abs(state.velocity.y) < .001
@@ -113,14 +109,8 @@ export default defineNuxtPlugin((nuxtApp) => {
         state.velocity = { x: 0, y: 0 }
         if (state !== active) { clear(state); continue }
       } else moving = true
-      if (adminFace) {
-        // Paint the entire face together, including its background and text.
-        state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', transform' : 'transform'
-        state.motion.style.transform = 'translate3d(' + state.position.x.toFixed(5) + 'px, ' + state.position.y.toFixed(5) + 'px, 0)'
-      } else {
-        state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', translate' : 'translate'
-        state.motion.style.translate = state.position.x.toFixed(5) + 'px ' + state.position.y.toFixed(5) + 'px'
-      }
+      state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', translate' : 'translate'
+      state.motion.style.translate = state.position.x.toFixed(5) + 'px ' + state.position.y.toFixed(5) + 'px'
     }
     if (moving) frame = requestAnimationFrame(tick)
     else previous = 0
@@ -134,7 +124,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       reset(); return
     }
     const element = event.target instanceof Element ? event.target : null
-    if (element?.closest('.admin-layout') && !element.closest('.admin-nav')) { release(); return }
+    if (element?.closest('.admin-layout, .admin-auth-shell')) { release(); return }
     // Grouped decorations and their button share one translation and a stable hit area.
     const group = element?.closest<HTMLElement>('[data-magnetic-group]')
     let host = group ?? element?.closest<HTMLElement>(selector)
@@ -147,17 +137,9 @@ export default defineNuxtPlugin((nuxtApp) => {
           && event.clientY >= rect.top && event.clientY <= rect.bottom
       })
     }
-    const adminNav = element?.closest<HTMLElement>('.admin-nav')
-    if (adminNav) {
-      host = Array.from(adminNav.querySelectorAll<HTMLElement>('a[data-magnetic]')).find(item => {
-        const rect = item.getBoundingClientRect()
-        return event.clientX >= rect.left && event.clientX <= rect.right
-          && event.clientY >= rect.top && event.clientY <= rect.bottom
-      })
-    }
     // A translated control must not lose hover simply because it moved under the cursor.
     // Keep the original layout rectangle as a hit area until the pointer actually leaves it.
-    if (!host && !faq && !adminNav && active?.host.isConnected) {
+    if (!host && !faq && active?.host.isConnected) {
       const bounds = active.host.getBoundingClientRect()
       const own = active.motion === active.host ? active.position : { x: 0, y: 0 }
       const x = event.clientX - bounds.left + own.x
@@ -173,7 +155,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       active = states.get(host) ?? {
         host, motion, position: { x: 0, y: 0 }, target: { x: 0, y: 0 }, velocity: { x: 0, y: 0 },
         settleAt: null, originalTranslate: motion.style.translate,
-        originalTransform: motion.style.transform, originalWillChange: motion.style.willChange,
+        originalWillChange: motion.style.willChange,
       }
       states.set(host, active)
     }
@@ -187,7 +169,7 @@ export default defineNuxtPlugin((nuxtApp) => {
     const y = bounds.top - own.y
     const cap = limits(host)
     active.settleAt = performance.now() + settleDelay
-    if (host.matches('.landing-card-host, .admin-nav a')) {
+    if (host.matches('.landing-card-host')) {
       const region = host.getBoundingClientRect()
       const edge = Math.min(event.clientX - region.left, region.right - event.clientX, event.clientY - region.top, region.bottom - event.clientY)
       const t = Math.max(0, Math.min(1, edge / 12))

@@ -51,7 +51,7 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await edit()
   await editor.getByRole('button', { name: 'Код из цифр' }).click()
   await editor.getByLabel('Вопрос').fill('Какой код?')
-  await editor.getByLabel('Правильный ответ (только цифры)').fill('007')
+  await editor.getByLabel('Правильный ответ (только цифры)', { exact: true }).fill('007')
   await preview()
   await expect(experience.getByRole('heading', { name: 'Какой код?' })).toBeVisible()
   await experience.getByLabel('Код из цифр').fill('999')

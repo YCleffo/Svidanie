@@ -11,14 +11,14 @@ test('admin dashboard manages accounts, revokes sessions and records changes', a
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/admin/login')
   await page.getByLabel('Логин').fill(login)
-  await page.getByLabel('Пароль').fill(password)
+  await page.getByLabel('Пароль', { exact: true }).fill(password)
   await page.getByRole('button', { name: 'Войти' }).click()
   await expect(page.getByRole('heading', { name: 'Обзор' })).toBeVisible()
   await expect(page.getByText('Действующие сессии')).toBeVisible()
   const own = await (await page.request.get('/api/auth/me')).json() as AccountView
   await page.getByRole('link', { name: 'Администраторы' }).click()
   await page.getByLabel('Новый логин').fill(newLogin)
-  await page.getByLabel('Новый пароль').fill(newPassword)
+  await page.getByLabel('Новый пароль', { exact: true }).fill(newPassword)
   await page.getByRole('button', { name: 'Создать администратора' }).click()
   await expect(page.getByText('Администратор создан.')).toBeVisible()
   const list = await (await page.request.get('/api/admin/accounts')).json() as AdminPage<AdminAccount>

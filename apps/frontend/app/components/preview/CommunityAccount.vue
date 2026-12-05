@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import type { Community } from '#shared/types/community'
 import { communityStatus } from '#shared/types/community'
 const route = useRoute()
@@ -50,10 +51,10 @@ const referralUrl = computed(() => state.value?.partner?.code ? origin.value + '
       <h3>Ваш отзыв</h3>
       <p v-if="state.review">Статус: {{ communityStatus[state.review.status] }}</p>
       <form v-if="state.eligible" class="editor-content" @submit.prevent="sendReview">
-        <label class="field">Имя для публикации<input v-model.trim="alias" class="ui-input" required maxlength="40"></label>
+        <label class="field">Имя для публикации<input v-model.trim="alias" class="ui-input" required maxlength="40" placeholder="Имя для публикации"></label>
         <label class="field">Оценка<select v-model.number="rating" class="ui-input"><option v-for="n in 5" :key="n" :value="n">{{ n }} из 5</option></select></label>
-        <label class="field">Ваш отзыв<textarea v-model.trim="body" class="ui-input" required minlength="10" maxlength="600" /></label>
-        <label class="flex gap-2 items-start"><input v-model="consent" type="checkbox"> Разрешаю публично показать выбранное имя, оценку и текст после модерации.</label>
+        <label class="field">Ваш отзыв<textarea v-model.trim="body" class="ui-input" required minlength="10" maxlength="600" placeholder="Поделитесь впечатлениями" /></label>
+        <BaseSwitch v-model="consent" semantic-role="checkbox" label="Разрешаю публично показать выбранное имя, оценку и текст после модерации." :disabled="busy" />
         <BaseButton type="submit" :disabled="busy || !consent">Отправить отзыв</BaseButton>
       </form>
       <p v-else>Отзывы доступны после подтверждённой реальной покупки.</p>
@@ -64,7 +65,7 @@ const referralUrl = computed(() => state.value?.partner?.code ? origin.value + '
         <template v-if="referralUrl"><label class="field">Партнёрская ссылка<input class="ui-input" :value="referralUrl" readonly></label><label v-if="telegramReferral" class="field">Ссылка Telegram<input class="ui-input" :value="telegramReferral" readonly></label><p>Привлечено аккаунтов: {{ state.referred }} · С подтверждённой покупкой: {{ state.conversions }}</p></template>
       </template>
       <form v-else class="editor-content" @submit.prevent="perform(() => $fetch('/api/community/partner', { method: 'POST', body: { description } }), 'Заявка отправлена.')">
-        <label class="field">Расскажите, как хотите рекомендовать сервис<textarea v-model.trim="description" class="ui-input" required minlength="10" maxlength="400" /></label>
+        <label class="field">Расскажите, как хотите рекомендовать сервис<textarea v-model.trim="description" class="ui-input" required minlength="10" maxlength="400" placeholder="Расскажите о ваших планах" /></label>
         <BaseButton type="submit" :disabled="busy">Подать заявку</BaseButton>
       </form>
       <p class="demo-note">Вознаграждения и выплаты пока не включены; условия будут объявлены отдельно.</p>

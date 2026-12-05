@@ -82,7 +82,7 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
           <button v-for="preset in availablePresets(field.id)" :key="preset" type="button" :disabled="(model.options[field.id]?.length ?? 0) >= optionLimit" @click="addPreset(field.id, preset)"><Plus :size="13" aria-hidden="true" />{{ preset }}</button>
         </div>
         <div v-for="(_, index) in model.options[field.id] ?? []" :key="index" class="meeting-list-row">
-          <input :value="model.options[field.id]![index]" class="ui-input" maxlength="120" :aria-label="field.label + ' — вариант ' + (index + 1)" @input="updateOption(field.id, index, $event)">
+          <input :value="model.options[field.id]![index]" class="ui-input" placeholder="Введите вариант" maxlength="120" :aria-label="field.label + ' — вариант ' + (index + 1)" @input="updateOption(field.id, index, $event)">
           <button type="button" class="ui-button ui-button--secondary" :aria-label="'Удалить вариант ' + (index + 1)" @click="removeOption(field.id, index)"><X :size="16" aria-hidden="true" /></button>
         </div>
         <button type="button" class="ui-button ui-button--secondary" :disabled="!canAddOption(field.id)" @click="addOption(field.id)">Добавить вариант</button>

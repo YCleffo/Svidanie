@@ -2,7 +2,7 @@ import httpx
 import pytest
 from pydantic import ValidationError
 
-from app.branding.contracts import PublicBranding
+from app.branding.contracts import BrandingUpdate, PublicBranding
 
 
 def test_branding_validation() -> None:
@@ -105,3 +105,7 @@ def test_landing_video_defaults_and_customization() -> None:
 def test_unsafe_landing_video(url: str) -> None:
     with pytest.raises(ValidationError):
         PublicBranding.model_validate({"landingVideos": {"meeting": url}})
+    with pytest.raises(ValidationError):
+        BrandingUpdate.model_validate(
+            {"revision": 1, "hiddenLandingVideoSources": {"meeting": url}}
+        )

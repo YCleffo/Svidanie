@@ -21,6 +21,8 @@ for (const width of [320, 768, 1440]) {
       if (path === '/api/auth/me') return route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } })
       return route.fulfill({ status: 503, json: { detail: 'Test unavailable' } })
     })
+    test.setTimeout(90000)
+    const headers: { x: number, y: number, width: number, font: string, weight: string, lineHeight: string, spacing: string }[] = []
     const errors: string[] = []
     page.on('pageerror', err => errors.push(err.message))
     for (const suffix of routes) {
@@ -28,7 +30,27 @@ for (const width of [320, 768, 1440]) {
       await page.goto(path)
       await expect(page.getByRole('navigation', { name: 'Разделы управления' }), path).toBeVisible()
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth), { message: path }).toBeLessThanOrEqual(width)
-      await expect(page.locator('.admin-main h1'), path).toBeVisible()
+      const header = page.locator('.admin-page > .admin-page-header')
+      await expect(header, path).toHaveCount(1)
+      await expect(header.locator('h1'), path).toBeVisible()
+      await expect(header.locator('p'), path).toBeVisible()
+      await expect(page.locator('.admin-main h1'), path).toHaveCount(1)
+      headers.push(await header.evaluate(el => {
+        const h = el.querySelector('h1')!
+        const r = el.getBoundingClientRect()
+        const style = getComputedStyle(h)
+        return { x: r.x, y: r.y, width: r.width, font: style.fontSize, weight: style.fontWeight, lineHeight: style.lineHeight, spacing: style.letterSpacing }
+      }))
+    }
+    const reference = headers[0]!
+    for (const header of headers) {
+      expect(header.x).toBeCloseTo(reference.x, 0)
+      expect(header.y).toBeCloseTo(reference.y, 0)
+      expect(header.width).toBeCloseTo(reference.width, 0)
+      expect(header.font).toBe(reference.font)
+      expect(header.weight).toBe(reference.weight)
+      expect(header.lineHeight).toBe(reference.lineHeight)
+      expect(header.spacing).toBe(reference.spacing)
     }
     expect(errors).toEqual([])
   })

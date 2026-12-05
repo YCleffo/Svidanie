@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { RefreshCw } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 definePageMeta({ layout: 'admin' })
@@ -30,8 +32,7 @@ onMounted(load)
 </script>
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Очереди и безопасность</h1><p>Состояние обработки платежей и уведомлений Telegram.</p></div>
-    <BaseButton variant="secondary" :disabled="busy" @click="load">Обновить</BaseButton>
+    <AdminPageHeader title="Очереди и безопасность" description="Состояние обработки платежей и уведомлений Telegram."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <template v-if="data">
       <section class="editor-panel editor-content"><h2>Платёжные события</h2><div class="admin-metrics"><article v-for="key in ['pending','processed','review']" :key="key" class="admin-metric"><span>{{ states[key] }}</span><strong>{{ data.receipts[key] ?? 0 }}</strong></article></div></section>

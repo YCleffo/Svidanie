@@ -27,7 +27,7 @@ test('PIN network failure preserves the input; incorrect PIN clears it', async (
     else await route.fulfill({ status: 403, json: { detail: 'Incorrect PIN' } })
   })
   await page.goto('/invite/' + token)
-  const pin = page.getByLabel('PIN-код')
+  const pin = page.getByLabel('PIN-код', { exact: true })
   await pin.fill('123456')
   await page.getByRole('button', { name: 'Открыть открытку' }).click()
   await expect(page.getByText(/Не удалось проверить PIN-код/)).toBeVisible()

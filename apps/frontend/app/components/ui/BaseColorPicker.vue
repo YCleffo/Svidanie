@@ -95,7 +95,7 @@ function arrows(event: KeyboardEvent) {
         <span class="color-cursor" :style="{ left: saturation * 100 + '%', top: (1 - brightness) * 100 + '%' }" aria-hidden="true"/>
       </div>
       <label class="color-picker-field">Оттенок<input :value="hue" class="color-hue" type="range" min="0" max="359" step="1" @input="setHue"></label>
-      <label class="color-picker-field">HEX<input class="ui-input color-hex" :value="hex" maxlength="7" spellcheck="false" autocomplete="off" :aria-invalid="!/^#[0-9A-F]{6}$/.test(hex)" @input="editHex" @blur="hex = model.toUpperCase()"></label>
+      <label class="color-picker-field">HEX<input class="ui-input color-hex" :value="hex" placeholder="#A43B54" maxlength="7" spellcheck="false" autocomplete="off" :aria-invalid="!/^#[0-9A-F]{6}$/.test(hex)" @input="editHex" @blur="hex = model.toUpperCase()"></label>
     </div>
   </div>
 </template>

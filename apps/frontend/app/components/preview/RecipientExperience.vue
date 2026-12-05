@@ -397,7 +397,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         </template>
         <form v-else-if="!live && opening?.mode === 'pin'" class="recipient-form" @submit.prevent="checkPreviewPin">
           <h2>{{ opening.pin_question || 'Введите код' }}</h2>
-          <label class="field">Код из цифр<input v-model="previewAnswer" class="ui-input recipient-pin" inputmode="numeric" :maxlength="opening.pin_digits" autocomplete="off"></label>
+          <label class="field">Код из цифр<input v-model="previewAnswer" class="ui-input recipient-pin" inputmode="numeric" :maxlength="opening.pin_digits" autocomplete="off" placeholder="Введите код"></label>
           <BaseNotice v-if="previewPinError" kind="error">Неверный код. Попробуйте ещё раз.</BaseNotice>
           <BaseButton type="submit" :disabled="!previewPin || previewAnswer.length !== opening.pin_digits">{{ button('open') }}</BaseButton>
         </form>
@@ -439,7 +439,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
               @click="chooseGift(choice)"
             >{{ choice }}</button>
           </fieldset>
-          <label class="field">Свой вариант подарка<input v-model="customGiftChoice" class="ui-input" maxlength="120" @input="giftChoice = ''"></label>
+          <label class="field">Свой вариант подарка<input v-model="customGiftChoice" class="ui-input" maxlength="120" placeholder="Ваш вариант" @input="giftChoice = ''"></label>
           <label class="field">Ответ автору<textarea v-model="giftNote" class="ui-input" maxlength="240" rows="2" placeholder="Можно написать пожелание или сказать спасибо" /></label>
         </template>
         <BaseButton type="submit" :disabled="busy || refreshRequired">{{ customization?.buttons.finish || (!answered && (giftChoice || customGiftChoice.trim() || giftNote.trim()) ? 'Отправить ответ' : 'Завершить') }}</BaseButton>

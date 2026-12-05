@@ -27,6 +27,7 @@ import { choiceFields, defaultOpening, emptyCustomization, normalizeCustomizatio
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
+import { formFingerprint } from '#shared/utils/form-state'
 definePageMeta({ themedFooter: true })
 
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
@@ -377,7 +378,7 @@ const draftStored = ref(false)
 const lostMedia = ref(false)
 const unverifiedMedia = ref(false)
 let draftScope: string | null = null
-let baseline = ''
+const baseline = ref('')
 let disposed = false
 let restoring = false
 const storageAvailable = ref(true)
@@ -424,6 +425,12 @@ function snapshot(): RecoveryDraft {
     creationKey: creationKey.value || undefined,
   }
 }
+function contentSnapshot(value = snapshot()) {
+  // Navigation and preview controls are restored with real drafts, but do not
+  // constitute editable content and must not create a draft by themselves.
+  const { step: _step, previewMode: _previewMode, backgroundView: _backgroundView, ...content } = value
+  return formFingerprint(content)
+}
 function forgetDraft() {
   draftStored.value = false
   try { sessionStorage.removeItem(draftKey) } catch { /* optional storage */ }
@@ -431,8 +438,7 @@ function forgetDraft() {
 function saveRecovery() {
   if (!hydrated.value || restoring || saved.value || !selected.value) return
   const value = snapshot()
-  const serialized = JSON.stringify(value)
-  if (serialized === baseline) {
+  if (contentSnapshot(value) === baseline.value) {
     if (draftStored.value) forgetDraft()
     return
   }
@@ -456,7 +462,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
   try {
     await nextTick()
     if (disposed) return
-    baseline = JSON.stringify(snapshot())
+    baseline.value = contentSnapshot()
     if (!scope) {
       storageAvailable.value = false
       draftNotice.value = 'Автосохранение недоступно: не удалось проверить аккаунт.'
@@ -553,7 +559,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
 watch(() => JSON.stringify(snapshot()), saveRecovery, { flush: 'post' })
 function beforeUnload(event: BeforeUnloadEvent) {
   saveRecovery()
-  if (!saved.value && (hasVolatile.value || saving.value || (!storageAvailable.value && JSON.stringify(snapshot()) !== baseline))) {
+  if (!saved.value && (hasVolatile.value || saving.value || (hydrated.value && !draftStored.value && contentSnapshot() !== baseline.value))) {
     event.preventDefault()
     event.returnValue = ''
   }
@@ -562,13 +568,17 @@ onBeforeRouteLeave(() => {
   saveRecovery()
   if (saved.value) return true
   if (saving.value || checkingCreation.value) return false
-  if (!hasVolatile.value && (storageAvailable.value || JSON.stringify(snapshot()) === baseline)) return true
+  if (!hydrated.value || (!hasVolatile.value && (draftStored.value || contentSnapshot() === baseline.value))) return true
   return window.confirm('PIN-код, локальные файлы или несохранённые изменения могут быть потеряны. Покинуть конструктор?')
 })
-onMounted(() => window.addEventListener('beforeunload', beforeUnload))
+onMounted(() => {
+  window.addEventListener('beforeunload', beforeUnload)
+  window.addEventListener('pagehide', saveRecovery)
+})
 onBeforeUnmount(() => {
   disposed = true
   window.removeEventListener('beforeunload', beforeUnload)
+  window.removeEventListener('pagehide', saveRecovery)
 })
 function confirmRecoveredMedia() {
   if (unverifiedMedia.value) {
@@ -583,7 +593,7 @@ function confirmRecoveredMedia() {
 async function restartDraft() {
   if (saving.value || checkingCreation.value || saved.value) return
   const prompt = creationKey.value ? 'Предыдущее сохранение не подтверждено. Открытка уже может быть в кабинете. Очистить черновик и начать новый?' : 'Очистить черновик и начать заново?'
-  if (!window.confirm(prompt)) return
+  if ((hasVolatile.value || draftStored.value || contentSnapshot() !== baseline.value) && !window.confirm(prompt)) return
   restoring = true
   clearPicked()
   while (pending.value.length) removePending(0)
@@ -607,7 +617,7 @@ async function restartDraft() {
   previewMode.value = 'scenario'
   experience.value?.reset()
   await nextTick()
-  baseline = JSON.stringify(snapshot())
+  baseline.value = contentSnapshot()
   forgetDraft()
   draftNotice.value = ''
   claimGuest = false
@@ -624,7 +634,7 @@ async function restartDraft() {
       <h1>Создайте послание</h1>
       <div v-if="!saved" class="draft-recovery-bar">
         <p class="demo-note" role="status">{{ !hydrated ? 'Проверяем черновик…' : !storageAvailable ? 'Автосохранение недоступно' : draftStored ? 'Черновик сохранён в этой вкладке.' : 'Автосохранение в этой вкладке' }}</p>
-        <BaseButton variant="ghost" :disabled="!draftStored || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
+        <BaseButton variant="ghost" :disabled="!hydrated || (!draftStored && !hasVolatile && contentSnapshot() === baseline && step === 0) || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
       </div>
     </div>
     <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>

@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { RefreshCw, Download } from '@lucide/vue'
+import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -166,11 +169,11 @@ onMounted(initialize)
 
 <template>
   <main class="admin-page metrica-page">
-    <div class="section-heading"><h1>Яндекс Метрика</h1><p>Посещаемость, аудитория, источники и конверсии.</p></div>
+    <AdminPageHeader title="Яндекс Метрика" description="Посещаемость, аудитория, источники и конверсии." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="info" kind="success">{{ info }}</BaseNotice>
     <section class="editor-panel editor-content metrica-connection">
-      <div class="metrica-heading"><div><h2>Подключение</h2><p class="metrica-muted">{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div><BaseButton variant="secondary" :disabled="busy" @click="initialize">Обновить статус</BaseButton></div>
+      <div class="metrica-heading"><div><h2>Подключение</h2><p class="metrica-muted">{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить статус" title="Обновить статус" @click="initialize"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></div>
       <p v-if="status && !status.configured">Настройте OAuth-приложение с правами metrika:read и серверными переменными METRICA_CLIENT_ID, METRICA_CLIENT_SECRET, METRICA_ENCRYPTION_KEY.</p>
       <template v-if="status?.configured">
         <div class="metrica-actions">
@@ -181,7 +184,7 @@ onMounted(initialize)
           <p>Откройте страницу авторизации Яндекса и вставьте полученный код. Он действует 10 минут.</p>
           <a v-if="oauthUrl" :href="oauthUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary">Открыть Яндекс ↗</a>
           <form class="metrica-actions" @submit.prevent="exchange">
-            <label class="field">Код подтверждения<input v-model="code" class="ui-input" type="password" maxlength="1024" autocomplete="off" :disabled="busy"></label>
+            <BasePasswordField v-model="code"  label="Код подтверждения" maxlength="1024" autocomplete="off" :disabled="busy" placeholder="Вставьте код подтверждения" />
             <BaseButton type="submit" :disabled="busy || !code.trim()">Подтвердить</BaseButton>
           </form>
         </div>
@@ -194,7 +197,7 @@ onMounted(initialize)
     </section>
     <template v-if="status?.connected && status.counter_id">
       <section class="editor-panel editor-content metrica-filters">
-        <div class="metrica-heading"><h2>Период отчёта</h2><div class="metrica-actions"><BaseButton variant="secondary" :disabled="busy || !validPeriod" @click="refresh(true)">Обновить данные</BaseButton><BaseButton variant="secondary" :disabled="busy || !report" @click="exportCsv">CSV</BaseButton></div></div>
+        <div class="metrica-heading"><h2>Период отчёта</h2><div class="metrica-actions"><BaseButton icon-only variant="secondary" :loading="busy" :disabled="!validPeriod" aria-label="Обновить данные" title="Обновить данные" @click="refresh(true)"><RefreshCw :size="19" aria-hidden="true" /></BaseButton><BaseButton icon-only variant="secondary" :disabled="busy || !report" aria-label="Скачать CSV" title="Скачать CSV" @click="exportCsv"><Download :size="19" aria-hidden="true" /></BaseButton></div></div>
         <div class="metrica-actions"><button v-for="days in [7, 30, 90, 365]" :key="days" type="button" class="ui-button ui-button--secondary" :aria-pressed="period === days" :disabled="busy" @click="applyPreset(days)">{{ days }} дн.</button></div>
         <form class="metrica-actions" @submit.prevent="offset = 1; refresh()">
           <label class="field">С<input v-model="start" type="date" class="ui-input" :max="end" :disabled="busy" @input="period = 0"></label>

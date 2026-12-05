@@ -2,7 +2,7 @@
 import { X } from '@lucide/vue'
 
 const open = defineModel<boolean>({ required: true })
-defineProps<{ title: string }>()
+withDefaults(defineProps<{ title: string, size?: 'default' | 'wide', closeDisabled?: boolean }>(), { size: 'default', closeDisabled: false })
 const id = useId()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 let previousFocus: HTMLElement | null = null
@@ -30,8 +30,9 @@ onBeforeUnmount(() => { previousFocus = null; if (dialog.value?.open) dialog.val
 </script>
 
 <template>
-  <dialog ref="dialog" class="ui-dialog" :aria-labelledby="id" @close="closed" @cancel.prevent="open = false">
-    <div class="dialog-heading"><h2 :id="id">{{ title }}</h2><button type="button" class="icon-button" aria-label="Закрыть" @click="open = false"><X :size="20" aria-hidden="true" /></button></div>
+  <dialog ref="dialog" class="ui-dialog" :class="{ 'ui-dialog--wide': size === 'wide' }" :aria-labelledby="id" @close="closed" @cancel.prevent="!closeDisabled && (open = false)">
+    <div class="dialog-heading"><h2 :id="id">{{ title }}</h2><button type="button" class="icon-button" aria-label="Закрыть" :disabled="closeDisabled" @click="open = false"><X :size="20" aria-hidden="true" /></button></div>
     <div class="dialog-body"><slot /></div>
+    <div v-if="$slots.footer" class="dialog-footer"><slot name="footer" /></div>
   </dialog>
 </template>

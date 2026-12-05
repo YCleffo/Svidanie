@@ -51,8 +51,8 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect(orders.items[0]?.id).toBe(order.id)
     expect((await page.request.get('/api/admin/analytics?days=999')).status()).toBe(422)
     await page.goto('/admin')
-    await expect(page.getByRole('heading', { name: 'Аналитика продукта' })).toBeVisible()
-    await page.getByLabel('Период').selectOption('7')
+    await expect(page.getByRole('heading', { name: 'Обзор', exact: true })).toBeVisible()
+    await page.getByRole('combobox', { name: /Период/ }).selectOption('7')
     await expect(page.getByRole('button', { name: 'Скачать CSV' })).toBeEnabled()
     await page.getByRole('link', { name: 'Пользователи' }).click()
     await page.getByLabel('UUID пользователя').fill(id)
@@ -91,3 +91,88 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect((await request.get(path)).status()).toBe(404)
   } finally { await creator.close() }
 })
+
+
+for (const width of [320, 379, 483, 1280, 1920]) {
+  test('overview graphs have visible bars and responsive equal cards at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+    await page.route('**/api/admin/overview', route => route.fulfill({ json: { accounts: 2, active_accounts: 2, active_sessions: 1, audit_events: 8, branding_revision: 1 } }))
+    await page.route('**/api/admin/analytics?*', route => {
+      const days = Number(new URL(route.request().url()).searchParams.get('days') || 30)
+      const daily = Array.from({ length: days }, (_, index) => ({
+        day: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+        live_minor: index === 0 ? 12000 : 0, test_minor: index === 1 ? 6000 : 0,
+        live_paid: index === 0 ? 2 : 0, test_paid: index === 1 ? 1 : 0,
+        live_refunded_minor: 0, test_refunded_minor: 0,
+        stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0,
+      }))
+      return route.fulfill({ json: {
+        start: daily[0]!.day, end_exclusive: new Date(Date.UTC(2026, 0, days + 1)).toISOString().slice(0, 10),
+        creators: 3, live_minor: 12000, test_minor: 6000, live_paid: 2, test_paid: 1,
+        live_refunded_minor: 0, test_refunded_minor: 0, stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0,
+        pending: 0, review: 0, funnel: { created: 8, published: 6, opened: 4, accepted: 2, declined: 1, finished: 0 }, daily,
+      } satisfies AdminAnalytics })
+    })
+    await page.goto('/admin')
+    const charts = page.locator('.analytics-figure')
+    await expect(charts).toHaveCount(4)
+    await expect(page.locator('.overview-toolbar .overview-period')).toHaveText('01.01 — 31.01')
+    await expect(page.locator('.overview-footer')).toContainText('Когорта сохранившихся приглашений')
+    await expect(page.locator('.overview-toolbar .overview-period')).toHaveAttribute('title', '2026-01-01 — 2026-01-31 (UTC, конец не включён)')
+    await expect(page.locator('.overview-footer')).toContainText('Период: UTC, конечная дата не включена.')
+    const refresh = page.getByRole('button', { name: 'Обновить', exact: true })
+    const select = page.getByRole('combobox', { name: 'Период', exact: true })
+    await expect(refresh).toHaveText('')
+    await expect(refresh.locator('svg')).toHaveCount(1)
+    await expect(refresh).toBeEnabled()
+    await expect(select).toBeVisible()
+    const refreshBox = (await refresh.boundingBox())!
+    const selectBox = (await select.boundingBox())!
+    expect(refreshBox.width).toBeCloseTo(refreshBox.height, 0)
+    expect(refreshBox.height).toBeCloseTo(selectBox.height, 0)
+    expect(refreshBox.y).toBeCloseTo(selectBox.y, 0)
+    await refresh.click()
+    await expect(refresh).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Скачать CSV', exact: true })).toHaveText('')
+    const real = charts.filter({ has: page.getByRole('heading', { name: 'Реальные платежи', exact: true }) })
+    await expect(real.locator('.chart-day')).toHaveCount(30)
+    await page.getByRole('combobox', { name: /Период/ }).selectOption('90')
+    await expect(real.locator('.chart-day')).toHaveCount(90)
+    const bar = real.locator('.chart-day').first().locator('.chart-bar').first()
+    const bounds = (await bar.boundingBox())!
+    expect(bounds.height).toBeGreaterThan(100)
+    expect(bounds.width).toBeGreaterThan(0)
+    await expect(charts.filter({ has: page.getByRole('heading', { name: 'Динамика Telegram Stars' }) }).getByText('Нет операций за период · 0')).toBeVisible()
+    const contentWidth = await page.locator('.overview-page').evaluate(el => el.clientWidth)
+    const columns = contentWidth >= 960 ? 4 : contentWidth >= 560 ? 2 : 1
+    if (width <= 379) expect(columns).toBe(1)
+    if (width === 1920) expect(columns).toBe(4)
+    if (width === 1280) expect(columns).toBeGreaterThanOrEqual(2)
+    const metrics = await page.locator('.overview-page .admin-metrics').first().locator('.admin-metric').evaluateAll(elements => elements.map(el => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    }))
+    expect(new Set(metrics.map(box => Math.round(box.x))).size).toBe(columns)
+    for (const box of metrics) {
+      expect(box.width).toBeCloseTo(metrics[0]!.width, 0)
+      expect(box.height).toBeCloseTo(metrics[0]!.height, 0)
+    }
+    const boxes = await charts.evaluateAll(elements => elements.map(el => {
+      const r = el.getBoundingClientRect()
+      return { x: r.x, y: r.y, width: r.width, height: r.height }
+    }))
+    expect(new Set(boxes.map(box => Math.round(box.x))).size).toBe(contentWidth >= 960 ? 2 : 1)
+    for (const box of boxes) expect(box.width).toBeCloseTo(boxes[0]!.width, 0)
+    const summary = real.locator('summary')
+    const icon = summary.locator('svg.ui-disclosure-icon')
+    await expect(icon).toBeVisible()
+    await expect(summary).toHaveCSS('list-style-type', 'none')
+    await summary.focus()
+    await page.keyboard.press('Enter')
+    await expect(real.locator('details')).toHaveAttribute('open', '')
+    await expect(icon).toHaveCSS('transform', 'matrix(0, 1, -1, 0, 0, 0)')
+    await expect(real.getByRole('table').getByRole('row').nth(1)).toContainText('120')
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  })
+}

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import { RefreshCw, Star } from '@lucide/vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -19,12 +20,16 @@ const titles: Record<StarsTariff['product'], string> = {
 }
 const rows = ref<StarsTariff[]>([])
 const available = ref(false)
+const baseline = ref<Record<string, string>>({})
+const dirty = computed(() => rows.value.some(row => JSON.stringify(row) !== baseline.value[row.product]))
+const canLeave = useUnsavedChanges(() => dirty.value)
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
 async function load() {
+  if (busy.value || !canLeave()) return
   busy.value = true; error.value = ''
-  try { rows.value = await $fetch<StarsTariff[]>('/api/admin/payments/stars/tariffs'); available.value = (await $fetch<StarsConfig>('/api/payments/stars/config')).available }
+  try { rows.value = await $fetch<StarsTariff[]>('/api/admin/payments/stars/tariffs'); baseline.value = Object.fromEntries(rows.value.map(row => [row.product, JSON.stringify(row)])); available.value = (await $fetch<StarsConfig>('/api/payments/stars/config')).available }
   catch { error.value = 'Не удалось загрузить тарифы.' }
   finally { busy.value = false }
 }
@@ -35,6 +40,7 @@ async function save(row: StarsTariff) {
     const { product, label, amount_xtr, enabled, revision } = row
     const result = await $fetch<StarsTariff>('/api/admin/payments/stars/tariffs/' + product, { method: 'PUT', body: { label, amount_xtr, enabled, revision } })
     rows.value = rows.value.map(item => item.product === product ? result : item)
+    baseline.value[product] = JSON.stringify(result)
     success.value = 'Тариф сохранён.'
   } catch { error.value = 'Не удалось сохранить тариф. Проверьте цену и обновите данные.' }
   finally { busy.value = false }
@@ -43,15 +49,15 @@ onMounted(load)
 </script>
 <template>
   <main class="admin-page">
-    <div class="admin-page-toolbar"><div class="section-heading"><h1>Telegram Stars</h1><p>Тарифы цифровых услуг в XTR.</p></div><BaseButton variant="secondary" :disabled="busy" @click="load"><RefreshCw :size="16" aria-hidden="true" /> Обновить тарифы</BaseButton></div>
+    <AdminPageHeader title="Telegram Stars" description="Тарифы цифровых услуг в XTR."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить тарифы" title="Обновить тарифы" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
     <BaseNotice kind="info">{{ available ? "Приём Stars разрешён сервером. Доступны только включённые тарифы." : "Приём оплаты отключён. Настройка тарифов не активирует реальные платежи." }}</BaseNotice>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <div class="stars-tariffs">
-      <form v-for="row in rows" :key="row.product" class="editor-panel editor-content" @submit.prevent="save(row)">
+      <form v-for="row in rows" :key="row.product" class="editor-panel editor-content" :inert="busy" @submit.prevent="save(row)">
         <h2 class="stars-title"><Star :size="19" aria-hidden="true" />{{ titles[row.product] }}</h2>
-        <label class="field">Название для счёта<input v-model="row.label" class="ui-input" required maxlength="100" :disabled="busy"></label>
-        <label class="field">Цена, Stars (XTR)<input v-model.number="row.amount_xtr" class="ui-input" type="number" min="1" max="10000" step="1" required :disabled="busy"></label>
+        <label class="field">Название для счёта<input v-model="row.label" class="ui-input" required maxlength="100" :disabled="busy" placeholder="Название услуги"></label>
+        <label class="field">Цена, Stars (XTR)<input v-model.number="row.amount_xtr" class="ui-input" type="number" min="1" max="10000" step="1" required :disabled="busy" placeholder="Например, 100"></label>
         <BaseSwitch v-model="row.enabled" label="Тариф включён" :description="available ? 'Доступен для оплаты после сохранения.' : 'Станет доступен только после включения Stars на сервере.'" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить тариф</BaseButton>
       </form>

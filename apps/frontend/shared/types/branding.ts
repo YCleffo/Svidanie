@@ -17,6 +17,7 @@ export interface PublicBranding {
 
 export interface BrandingView extends PublicBranding {
   revision: number
+  hiddenLandingVideoSources?: Partial<LandingVideos>
 }
 
 export function neutralBranding(): PublicBranding {

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { RefreshCw } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import type { ModerationQueue, ModerationStatus } from '#shared/types/community'
@@ -51,12 +53,12 @@ async function moderate(kind: 'review' | 'partner', id: string, status: 'approve
 }
 </script>
 <template>
-  <section class="editor-content">
-    <div class="section-heading"><h1 class="auth-title">Отзывы и партнёры</h1><p>Новые и изменённые отзывы публикуются только после одобрения.</p></div>
+  <main class="admin-page">
+    <AdminPageHeader title="Отзывы и партнёры" description="Новые и изменённые отзывы публикуются только после одобрения."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
     <p v-if="error" role="alert">{{ error }}</p>
     <p v-if="notice" role="status">{{ notice }}</p>
-    <BaseButton variant="secondary" :disabled="busy" @click="load">Обновить</BaseButton>
     <p v-if="busy" role="status">Загрузка заявок…</p>
+    <section class="editor-panel editor-content">
     <h2>Отзывы клиентов</h2>
     <div class="review-filters" aria-label="Фильтр отзывов">
       <BaseButton v-for="item in filters" :key="item.key" :variant="filter === item.key ? 'primary' : 'secondary'" :aria-pressed="filter === item.key" :disabled="busy" @click="choose(item.key)">{{ item.label }} ({{ item.key === 'all' ? Object.values(data.review_counts).reduce((a,b) => a+b, 0) : data.review_counts[item.key] }})</BaseButton>
@@ -67,10 +69,13 @@ async function moderate(kind: 'review' | 'partner', id: string, status: 'approve
       <div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div>
     </article>
     <BasePagination :total="reviewTotal" :offset="reviewOffset" :limit="reviewSize" :disabled="busy || !!error" label="Страницы отзывов" @change="reviewOffset = $event.offset; reviewSize = $event.limit; load()" />
+    </section>
+    <section class="editor-panel editor-content">
     <h2>Заявки партнёров</h2><p v-if="loaded && !busy && !error && !data.partners.length">Заявок пока нет.</p>
     <article v-for="row in data.partners" :key="row.id" class="editor-panel editor-content"><strong>{{ communityStatus[row.status] }}</strong><p>{{ row.description }}</p><p v-if="row.code">Код: {{ row.code }}</p><div class="flex flex-wrap gap-2"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('partner',row.id,'approved')">Одобрить партнёра</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('partner',row.id,'rejected')">Отклонить партнёра</BaseButton></div></article>
     <BasePagination :total="partnerTotal" :offset="partnerOffset" :limit="partnerSize" :disabled="busy || !!error" label="Страницы партнёров" @change="partnerOffset = $event.offset; partnerSize = $event.limit; load()" />
-  </section>
+    </section>
+  </main>
 </template>
 <style scoped>
 .review-filters{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px}.review-text{white-space:pre-wrap;overflow-wrap:anywhere}

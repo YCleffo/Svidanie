@@ -1,11 +1,17 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { Plus, Pencil, FolderOpen, ChevronRight } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
+import BaseDialog from '~/components/ui/BaseDialog.vue'
+import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import { defaultPolicy, effects, effectLabels, type Effect } from '#shared/types/background'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
 import { allAnimations, allThemes, animationLabels, themeLabels, type AdminCatalog, type AdminTemplate, type Category, type TemplateContent, type TemplateVersion, type Theme } from '#shared/types/catalog'
 import { createPreviewDraft } from '#shared/utils/invitation-preview'
+import { formFingerprint } from '#shared/utils/form-state'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Шаблоны и категории' })
@@ -14,26 +20,79 @@ const category = ref<Category | null>(null)
 const template = ref<AdminTemplate | null>(null)
 const history = ref<TemplateVersion[]>([])
 const busy = ref(false)
+const loading = ref(true)
+const historyLoading = ref(false)
+let historyRequest = 0
 const error = ref('')
 const success = ref('')
+const editorError = ref('')
+const editorSuccess = ref('')
 const categoryNew = ref(false)
 const templateNew = ref(false)
+const categoryOpen = ref(false)
+const templateOpen = ref(false)
+const discard = ref(false)
+const mobilePreview = ref(false)
+const templateForm = useTemplateRef<HTMLFormElement>('templateForm')
+async function submitTemplateForm() {
+  mobilePreview.value = false
+  await nextTick()
+  templateForm.value?.requestSubmit()
+}
 const savedContent = ref('')
-const dirty = computed(() => JSON.stringify(template.value?.content) !== savedContent.value)
+const savedCategory = ref('')
+const categoryPaging = reactive({ offset: 0, limit: 15 })
+const templatePaging = reactive({ offset: 0, limit: 15 })
+const categories = computed(() => catalog.value.categories.slice(categoryPaging.offset, categoryPaging.offset + categoryPaging.limit))
+const templates = computed(() => catalog.value.templates.slice(templatePaging.offset, templatePaging.offset + templatePaging.limit))
+function templateSnapshot() {
+  const row = template.value
+  return formFingerprint(row ? { id: row.id, category_id: row.category_id, content: row.content } : null)
+}
+const dirty = computed(() => templateSnapshot() !== savedContent.value)
+const categoryDirty = computed(() => formFingerprint(category.value) !== savedCategory.value)
+useUnsavedChanges(() => (categoryOpen.value && categoryDirty.value) || (templateOpen.value && dirty.value))
 const selectedCategory = computed(() => catalog.value.categories.find(item => item.id === template.value?.category_id))
 const preview = computed(() => template.value ? createPreviewDraft({ id: template.value.id, category_id: template.value.category_id, version: template.value.published_version ?? 0, content: template.value.content }, selectedCategory.value) : null)
 
+function closeEditor(kind: 'category' | 'template') {
+  if (kind === 'category') categoryOpen.value = false
+  else { templateOpen.value = false; historyRequest++; historyLoading.value = false }
+  discard.value = false
+  editorError.value = ''; editorSuccess.value = ''
+}
+function requestClose(kind: 'category' | 'template') {
+  if (!(kind === 'category' ? categoryOpen.value : templateOpen.value)) return
+  if (busy.value) return
+  if (kind === 'category' ? categoryDirty.value : dirty.value) {
+    discard.value = true
+    return
+  }
+  closeEditor(kind)
+}
+const categoryDialog = computed({ get: () => categoryOpen.value, set: (value: boolean) => { if (!value) requestClose('category') } })
+const templateDialog = computed({ get: () => templateOpen.value, set: (value: boolean) => { if (!value) requestClose('template') } })
+function beginEditor() {
+  discard.value = false; mobilePreview.value = false
+  editorError.value = ''; editorSuccess.value = ''; success.value = ''
+}
 async function load() {
   catalog.value = await $fetch<AdminCatalog>('/api/admin/catalog')
 }
-onMounted(async () => { try { await load() } catch { error.value = 'Не удалось загрузить каталог.' } })
+onMounted(async () => { try { await load() } catch { error.value = 'Не удалось загрузить каталог.' } finally { loading.value = false } })
 function editCategory(item: Category) {
   categoryNew.value = false
   category.value = { ...item }
+  savedCategory.value = formFingerprint(category.value)
+  beginEditor()
+  categoryOpen.value = true
 }
 function newCategory() {
   categoryNew.value = true
   category.value = { id: '', label: '', description: '', icon: 'heart', enabled: true, sort_order: 100, revision: 0 }
+  savedCategory.value = formFingerprint(category.value)
+  beginEditor()
+  categoryOpen.value = true
 }
 function freshContent(): TemplateContent {
   return { label: '', title: '', message: '', themes: ['rose'], default_theme: 'rose', mode: 'greeting', animation: 'none', background: defaultPolicy() }
@@ -41,32 +100,61 @@ function freshContent(): TemplateContent {
 function newTemplate() {
   templateNew.value = true
   template.value = { id: '', category_id: catalog.value.categories[0]?.id ?? '', content: freshContent(), revision: 0, published_version: null, latest_version: 0 }
+  savedContent.value = templateSnapshot()
   history.value = []
+  beginEditor()
+  templateOpen.value = true
 }
 async function editTemplate(item: AdminTemplate) {
+  const opening = !templateOpen.value
   templateNew.value = false
   template.value = { ...item, content: { ...item.content, themes: [...item.content.themes], background: JSON.parse(JSON.stringify(item.content.background ?? defaultPolicy())) as ReturnType<typeof defaultPolicy> } }
-  savedContent.value = JSON.stringify(item.content)
+  savedContent.value = templateSnapshot()
+  if (opening) beginEditor()
+  templateOpen.value = true
   history.value = []
-  try { history.value = await $fetch<TemplateVersion[]>('/api/admin/catalog/templates/' + item.id + '/versions') }
-  catch { error.value = 'Не удалось загрузить версии.' }
+  const request = ++historyRequest
+  historyLoading.value = true
+  try {
+    const versions = await $fetch<TemplateVersion[]>('/api/admin/catalog/templates/' + item.id + '/versions')
+    if (request === historyRequest) history.value = versions
+  } catch {
+    if (request === historyRequest) editorError.value = 'Не удалось загрузить версии.'
+  } finally {
+    if (request === historyRequest) historyLoading.value = false
+  }
 }
 async function action(fn: () => Promise<void>, message: string) {
-  if (busy.value) return
-  busy.value = true; error.value = ''; success.value = ''
-  try { await fn(); await load(); success.value = message }
-  catch { error.value = 'Не удалось выполнить действие. Проверьте поля и актуальность версии.' }
+  if (busy.value) return false
+  busy.value = true; editorError.value = ''; editorSuccess.value = ''; success.value = ''; discard.value = false
+  try {
+    await fn()
+    if (categoryOpen.value || templateOpen.value) editorSuccess.value = message
+    else success.value = message
+    try { await load() } catch {
+      if (categoryOpen.value || templateOpen.value) editorError.value = 'Изменения сохранены, но список не обновился. Откройте раздел повторно.'
+      else error.value = 'Изменения сохранены, но список не обновился. Откройте раздел повторно.'
+    }
+  }
+  catch { editorError.value = 'Не удалось выполнить действие. Проверьте поля и актуальность версии.'; return false }
   finally { busy.value = false }
+  return true
 }
 async function saveCategory() {
   if (!category.value) return
   const { id, revision, ...content } = category.value
-  await action(async () => {
+  const saved = await action(async () => {
     const row = categoryNew.value
       ? await $fetch<Category>('/api/admin/catalog/categories', { method: 'POST', body: { id, ...content } })
       : await $fetch<Category>('/api/admin/catalog/categories/' + id, { method: 'PUT', body: { revision, ...content } })
-    editCategory(row)
+    category.value = row
+    savedCategory.value = formFingerprint(row)
   }, 'Категория сохранена.')
+  if (saved) {
+    error.value = editorError.value
+    closeEditor('category')
+    success.value = 'Категория сохранена.'
+  }
 }
 async function saveTemplate() {
   if (!template.value) return
@@ -80,7 +168,7 @@ async function saveTemplate() {
 }
 async function publication(operation: 'publish' | 'unpublish') {
   const row = template.value
-  if (!row || templateNew.value) return
+  if (!row || templateNew.value || dirty.value) return
   await action(async () => {
     const result = await $fetch<AdminTemplate>('/api/admin/catalog/templates/' + row.id + '/' + operation, { method: 'POST', body: { revision: row.revision } })
     await editTemplate(result)
@@ -119,56 +207,134 @@ function toggleTheme(theme: Theme) {
 
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Шаблоны и категории</h1><p>Черновики не видны посетителям до публикации.</p></div>
+    <AdminPageHeader title="Шаблоны и категории" description="Черновики не видны посетителям до публикации." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
-    <section class="editor-panel editor-content">
-      <h2>Категории</h2>
-      <BaseButton :disabled="busy" @click="newCategory">Добавить категорию</BaseButton>
-      <div v-for="item in catalog.categories" :key="item.id" class="admin-record"><div><strong>{{ item.label }}</strong><small>{{ item.enabled ? 'Включена' : 'Скрыта' }} · {{ item.id }}</small></div><BaseButton variant="secondary" :disabled="busy" @click="editCategory(item)">Редактировать</BaseButton></div>
-      <form v-if="category" class="editor-content" @submit.prevent="saveCategory">
-        <label class="field">Код категории<input v-model="category.id" class="ui-input" :disabled="!categoryNew || busy" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64"></label>
-        <label class="field">Название категории<input v-model="category.label" class="ui-input" required maxlength="80"></label>
-        <label class="field">Описание категории<input v-model="category.description" class="ui-input" required maxlength="200"></label>
-        <label class="field">Значок<select v-model="category.icon" class="ui-input"><option value="heart">Сердце</option><option value="gift">Подарок</option><option value="flower">Цветок</option></select></label>
-        <label class="field">Порядок<input v-model.number="category.sort_order" type="number" min="0" max="10000" class="ui-input" required></label>
-        <label class="scenario-option"><input v-model="category.enabled" type="checkbox"> Показывать категорию</label>
-        <BaseButton type="submit" :disabled="busy">Сохранить категорию</BaseButton>
-        <BaseButton variant="secondary" :disabled="busy" @click="category = null">Закрыть</BaseButton>
-      </form>
-    </section>
-    <section class="editor-panel editor-content">
-      <h2>Шаблоны</h2>
-      <BaseButton :disabled="busy || !catalog.categories.length" @click="newTemplate">Добавить шаблон</BaseButton>
-      <div v-for="item in catalog.templates" :key="item.id" class="admin-record"><div><strong>{{ item.content.label }}</strong><small>{{ item.id }} · {{ item.published_version ? 'Версия ' + item.published_version : 'Не опубликован' }}</small></div><BaseButton variant="secondary" :disabled="busy" @click="editTemplate(item)">Открыть шаблон</BaseButton></div>
-      <form v-if="template" class="editor-content" @submit.prevent="saveTemplate">
-        <label class="field">Код шаблона<input v-model="template.id" class="ui-input" :disabled="!templateNew || busy" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64"></label>
-        <label class="field">Категория<select v-model="template.category_id" class="ui-input" :disabled="!templateNew || busy" required><option v-for="item in catalog.categories" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
-        <label class="field">Название шаблона<input v-model="template.content.label" class="ui-input" required maxlength="80"></label>
-        <label class="field">Заголовок открытки<input v-model="template.content.title" class="ui-input" required maxlength="120"></label>
-        <label class="field">Текст по умолчанию<textarea v-model="template.content.message" class="ui-input" required maxlength="240" rows="3" /></label>
-        <fieldset class="scenario-options"><legend>Доступные темы</legend><label v-for="theme in allThemes" :key="theme" class="scenario-option"><input type="checkbox" :checked="template.content.themes.includes(theme)" @change="toggleTheme(theme)">{{ themeLabels[theme] }}</label></fieldset>
-        <label class="field">Тема по умолчанию<select v-model="template.content.default_theme" class="ui-input"><option v-for="theme in template.content.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
-        <label class="field">Анимация<select v-model="template.content.animation" class="ui-input"><option v-for="animation in allAnimations" :key="animation" :value="animation">{{ animationLabels[animation] }}</option></select></label>
-        <fieldset v-if="template.content.background" class="editor-content">
-          <legend>Фоновые эффекты шаблона</legend>
-          <label v-for="effect in effects" :key="effect" class="scenario-option"><input type="checkbox" :checked="template.content.background.effects.includes(effect)" :disabled="effect === 'none'" @change="toggleEffect(effect)">{{ effectLabels[effect] }}</label>
-          <div v-for="(effect, index) in template.content.background.effects" :key="effect" class="row"><span>{{ effectLabels[effect] }}</span><button type="button" :disabled="index === 0" @click="moveEffect(index, -1)">↑</button><button type="button" :disabled="index === template.content.background.effects.length - 1" @click="moveEffect(index, 1)">↓</button></div>
-          <label class="field">Максимальная плотность<input v-model.number="template.content.background.max_density" type="number" min="1" max="3" required class="ui-input" @change="clampPolicy"></label>
-          <label class="field">Максимальная скорость<input v-model.number="template.content.background.max_speed" type="number" min="1" max="3" required class="ui-input" @change="clampPolicy"></label>
-          <label class="field">Максимальная непрозрачность (%)<input v-model.number="template.content.background.max_opacity" type="number" min="20" max="80" required class="ui-input" @change="clampPolicy"></label>
-          <BackgroundEditor v-model="template.content.background.default" :policy="template.content.background" />
+    <p v-if="loading" role="status">Загрузка каталога…</p>
+    <div class="catalog-lists">
+      <section class="editor-panel catalog-panel">
+        <div class="catalog-list-heading"><h2>Категории <small>{{ catalog.categories.length }}</small></h2><BaseButton :disabled="busy || loading" @click="newCategory"><Plus :size="17" aria-hidden="true" />Добавить категорию</BaseButton></div>
+        <p v-if="!loading && !catalog.categories.length" class="demo-note">Категорий пока нет.</p>
+        <div class="catalog-rows">
+          <div v-for="item in categories" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.label }}</strong><small>{{ item.enabled ? 'Включена' : 'Скрыта' }} · {{ item.id }}</small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Редактировать категорию ' + item.label" title="Редактировать" @click="editCategory(item)"><Pencil :size="18" aria-hidden="true" /></BaseButton></div>
+        </div>
+        <BasePagination v-bind="categoryPaging" :total="catalog.categories.length" label="Страницы категорий" @change="Object.assign(categoryPaging, $event)" />
+      </section>
+      <section class="editor-panel catalog-panel">
+        <div class="catalog-list-heading"><h2>Шаблоны <small>{{ catalog.templates.length }}</small></h2><BaseButton :disabled="busy || loading || !catalog.categories.length" @click="newTemplate"><Plus :size="17" aria-hidden="true" />Добавить шаблон</BaseButton></div>
+        <p v-if="!loading && !catalog.templates.length" class="demo-note">Шаблонов пока нет.</p>
+        <div class="catalog-rows">
+          <div v-for="item in templates" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.content.label }}</strong><small>{{ item.id }} · {{ item.published_version ? 'Версия ' + item.published_version : 'Не опубликован' }}<template v-if="item.published_version && item.latest_version > item.published_version"> · Есть черновик</template></small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Открыть шаблон ' + item.content.label" title="Открыть шаблон" @click="editTemplate(item)"><FolderOpen :size="18" aria-hidden="true" /></BaseButton></div>
+        </div>
+        <BasePagination v-bind="templatePaging" :total="catalog.templates.length" label="Страницы шаблонов" @change="Object.assign(templatePaging, $event)" />
+      </section>
+    </div>
+    <BaseDialog v-model="categoryDialog" :title="categoryNew ? 'Добавить категорию' : 'Редактировать категорию'" :close-disabled="busy">
+      <form v-if="categoryOpen && category" id="catalog-category-form" class="editor-content" @submit.prevent="saveCategory">
+        <fieldset class="catalog-fields" :disabled="busy">
+          <label class="field">Код категории<input v-model="category.id" class="ui-input" :disabled="!categoryNew || busy" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="Например, birthday"></label>
+          <label class="field">Название категории<input v-model="category.label" class="ui-input" required maxlength="80" placeholder="Например, День рождения"></label>
+          <label class="field">Описание категории<input v-model="category.description" class="ui-input" required maxlength="200" placeholder="Краткое описание категории"></label>
+          <label class="field">Значок<select v-model="category.icon" class="ui-input"><option value="heart">Сердце</option><option value="gift">Подарок</option><option value="flower">Цветок</option></select></label>
+          <label class="field">Порядок<input v-model.number="category.sort_order" type="number" min="0" max="10000" class="ui-input" required placeholder="100"></label>
+          <BaseSwitch v-model="category.enabled" label="Показывать категорию" :disabled="busy" />
         </fieldset>
-        <label class="field">Сценарий<select v-model="template.content.mode" class="ui-input"><option value="greeting">Поздравление</option><option value="invitation">Приглашение</option></select></label>
-        <p v-if="template.content.mode === 'invitation'">После согласия все детали встречи выбирает получатель. Порядок вопросов един для всех приглашений.</p>
-        <InvitationCard v-if="preview" :draft="preview" />
-        <BaseButton type="submit" :disabled="busy">Сохранить черновик</BaseButton>
-        <p class="demo-note">Публикуется последняя сохранённая версия, не несохранённые изменения формы.</p>
-        <BaseButton v-if="!templateNew" :disabled="busy || dirty" @click="publication('publish')">Опубликовать сохранённый черновик</BaseButton>
-        <BaseButton v-if="template.published_version" variant="secondary" :disabled="busy" @click="publication('unpublish')">Снять с публикации</BaseButton>
-        <BaseButton variant="secondary" :disabled="busy" @click="template = null">Закрыть шаблон</BaseButton>
-        <template v-if="history.length"><h3>История версий</h3><div v-for="version in history" :key="version.version" class="admin-record"><div><strong>Версия {{ version.version }}</strong><small>{{ version.content.title }}</small></div><span>{{ template.published_version === version.version ? 'Опубликована' : 'Архив' }}</span></div></template>
       </form>
-    </section>
+      <template #footer>
+        <BaseNotice v-if="editorError && categoryOpen" kind="error">{{ editorError }}</BaseNotice>
+        <template v-if="discard && categoryOpen">
+          <p role="alert">Закрыть без сохранения изменений?</p>
+          <div class="catalog-actions"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('category')">Не сохранять</BaseButton></div>
+        </template>
+        <div v-else class="catalog-actions"><BaseButton variant="secondary" :disabled="busy" @click="requestClose('category')">Закрыть</BaseButton><BaseButton type="submit" form="catalog-category-form" :loading="busy">Сохранить категорию</BaseButton></div>
+      </template>
+    </BaseDialog>
+    <BaseDialog v-model="templateDialog" :title="templateNew ? 'Добавить шаблон' : 'Редактировать шаблон'" size="wide" :close-disabled="busy">
+      <div v-if="templateOpen && template" class="catalog-template-layout" :data-preview="mobilePreview">
+        <div class="catalog-mobile-tabs" role="group" aria-label="Режим редактора"><BaseButton :variant="mobilePreview ? 'secondary' : 'primary'" :aria-pressed="!mobilePreview" @click="mobilePreview = false">Настройки</BaseButton><BaseButton :variant="mobilePreview ? 'primary' : 'secondary'" :aria-pressed="mobilePreview" @click="mobilePreview = true">Предпросмотр</BaseButton></div>
+        <form id="catalog-template-form" ref="templateForm" class="editor-content catalog-template-form" @submit.prevent="saveTemplate">
+          <fieldset class="catalog-fields" :disabled="busy">
+            <label class="field">Код шаблона<input v-model="template.id" class="ui-input" :disabled="!templateNew || busy" required pattern="[a-z0-9]+(-[a-z0-9]+)*" maxlength="64" placeholder="Например, birthday-classic"></label>
+            <label class="field">Категория<select v-model="template.category_id" class="ui-input" :disabled="!templateNew || busy" required><option v-for="item in catalog.categories" :key="item.id" :value="item.id">{{ item.label }}</option></select></label>
+            <label class="field">Название шаблона<input v-model="template.content.label" class="ui-input" required maxlength="80" placeholder="Название для каталога"></label>
+            <label class="field">Заголовок открытки<input v-model="template.content.title" class="ui-input" required maxlength="120" placeholder="Например, С днём рождения!"></label>
+            <label class="field">Текст по умолчанию<textarea v-model="template.content.message" class="ui-input" required maxlength="240" rows="3" placeholder="Напишите текст открытки" /></label>
+            <fieldset class="scenario-options"><legend>Доступные темы</legend><BaseSwitch v-for="theme in allThemes" :key="theme" :model-value="template.content.themes.includes(theme)" :label="themeLabels[theme]" :disabled="busy || (template.content.themes.length === 1 && template.content.themes.includes(theme))" @update:model-value="toggleTheme(theme)" /></fieldset>
+            <label class="field">Тема по умолчанию<select v-model="template.content.default_theme" class="ui-input"><option v-for="theme in template.content.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
+            <label class="field">Анимация<select v-model="template.content.animation" class="ui-input"><option v-for="animation in allAnimations" :key="animation" :value="animation">{{ animationLabels[animation] }}</option></select></label>
+            <fieldset v-if="template.content.background" class="editor-content">
+              <legend>Фоновые эффекты шаблона</legend>
+              <BaseSwitch v-for="effect in effects" :key="effect" :model-value="template.content.background.effects.includes(effect)" :label="effectLabels[effect]" :disabled="busy || effect === 'none'" @update:model-value="toggleEffect(effect)" />
+              <div v-for="(effect, index) in template.content.background.effects" :key="effect" class="row"><span>{{ effectLabels[effect] }}</span><button type="button" :disabled="index === 0" :aria-label="'Переместить вверх: ' + effectLabels[effect]" @click="moveEffect(index, -1)">↑</button><button type="button" :disabled="index === template.content.background.effects.length - 1" :aria-label="'Переместить вниз: ' + effectLabels[effect]" @click="moveEffect(index, 1)">↓</button></div>
+              <label class="field">Максимальная плотность<input v-model.number="template.content.background.max_density" type="number" min="1" max="3" required class="ui-input" placeholder="3" @change="clampPolicy"></label>
+              <label class="field">Максимальная скорость<input v-model.number="template.content.background.max_speed" type="number" min="1" max="3" required class="ui-input" placeholder="3" @change="clampPolicy"></label>
+              <label class="field">Максимальная непрозрачность (%)<input v-model.number="template.content.background.max_opacity" type="number" min="20" max="80" required class="ui-input" placeholder="80" @change="clampPolicy"></label>
+              <BackgroundEditor v-model="template.content.background.default" :policy="template.content.background" />
+            </fieldset>
+            <label class="field">Сценарий<select v-model="template.content.mode" class="ui-input"><option value="greeting">Поздравление</option><option value="invitation">Приглашение</option></select></label>
+            <p v-if="template.content.mode === 'invitation'">После согласия все детали встречи выбирает получатель. Порядок вопросов един для всех приглашений.</p>
+          </fieldset>
+          <details v-if="!templateNew" class="catalog-history">
+            <summary class="ui-disclosure-summary"><ChevronRight class="ui-disclosure-icon" :size="16" aria-hidden="true" /><span>История версий ({{ history.length }})</span></summary>
+            <p v-if="historyLoading" role="status">Загрузка версий…</p>
+            <p v-else-if="!history.length" class="demo-note">Сохранённых версий пока нет.</p>
+            <div v-for="version in history" :key="version.version" class="admin-record"><div><strong>Версия {{ version.version }}</strong><small>{{ version.content.title }}</small></div><span>{{ template.published_version === version.version ? 'Опубликована' : 'Архив' }}</span></div>
+          </details>
+        </form>
+        <aside class="catalog-preview"><h3>Предпросмотр</h3><InvitationCard v-if="preview" :draft="preview" /></aside>
+      </div>
+      <template #footer>
+        <template v-if="templateOpen && template">
+          <BaseNotice v-if="editorError" kind="error">{{ editorError }}</BaseNotice>
+          <BaseNotice v-if="editorSuccess" kind="success">{{ editorSuccess }}</BaseNotice>
+          <template v-if="discard">
+            <p role="alert">Закрыть без сохранения изменений?</p>
+            <div class="catalog-actions"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('template')">Не сохранять</BaseButton></div>
+          </template>
+          <template v-else>
+            <p class="demo-note">{{ dirty ? 'Есть несохранённые изменения. Сохраните черновик перед публикацией.' : 'Публикуется последняя сохранённая версия.' }}</p>
+            <div class="catalog-actions">
+              <BaseButton variant="secondary" :disabled="busy" @click="requestClose('template')">Закрыть шаблон</BaseButton>
+              <BaseButton :loading="busy" @click="submitTemplateForm">Сохранить черновик</BaseButton>
+              <BaseButton v-if="!templateNew" variant="secondary" :disabled="busy || dirty" @click="publication('publish')">Опубликовать сохранённый черновик</BaseButton>
+              <BaseButton v-if="template.published_version" variant="ghost" :disabled="busy || dirty" @click="publication('unpublish')">Снять с публикации</BaseButton>
+            </div>
+          </template>
+        </template>
+      </template>
+    </BaseDialog>
   </main>
 </template>
+
+<style scoped>
+.catalog-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr)); gap: 16px; align-items: start; }
+.catalog-panel { display: grid; gap: 10px; min-width: 0; }
+.catalog-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.catalog-list-heading h2 { font-size: 1.1rem; }
+.catalog-list-heading small { color: var(--muted); font-size: .8rem; font-weight: 500; }
+.catalog-rows { display: grid; min-width: 0; }
+.catalog-record { flex-wrap: wrap; }
+.catalog-record > div { flex: 1 1 100px; }
+.catalog-fields { display: grid; gap: 12px; border: 0; padding: 0; min-width: 0; }
+.catalog-fields:disabled { opacity: var(--ui-disabled-opacity); }
+.catalog-template-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }
+.catalog-template-layout > * { min-width: 0; }
+.catalog-preview { display: grid; gap: 10px; position: sticky; top: 0; }
+.catalog-mobile-tabs { display: none; }
+.catalog-history { border-top: 1px solid var(--line); padding-top: 12px; }
+.catalog-history summary { cursor: pointer; font-weight: 650; }
+.catalog-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.catalog-actions > * { max-width: 100%; }
+@media (max-width: 900px) {
+  .catalog-template-layout { grid-template-columns: minmax(0, 1fr); }
+  .catalog-mobile-tabs { display: flex; gap: 8px; }
+  .catalog-mobile-tabs > * { flex: 1; }
+  .catalog-preview { position: static; }
+  .catalog-template-layout[data-preview=false] .catalog-preview,
+  .catalog-template-layout[data-preview=true] .catalog-template-form { display: none; }
+}
+@media (max-width: 600px) {
+  .catalog-actions > * { flex: 1 1 130px; }
+  .catalog-list-heading > button { width: 100%; }
+}
+</style>

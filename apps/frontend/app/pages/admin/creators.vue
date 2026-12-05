@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { Search } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
@@ -38,10 +40,10 @@ async function revoke() {
 </script>
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Пользователи</h1><p>Учётные записи создателей без доступа к личным посланиям и Telegram-данным.</p></div>
+    <AdminPageHeader title="Пользователи" description="Учётные записи создателей без доступа к личным посланиям и Telegram-данным." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section class="editor-panel editor-content">
-      <form class="editor-content" @submit.prevent="offset = 0; load()"><label class="field">UUID пользователя<input v-model="search" class="ui-input" placeholder="Все пользователи"></label><BaseButton type="submit" :disabled="busy">Найти</BaseButton></form>
+      <form class="editor-content form-inline admin-search-form" @submit.prevent="offset = 0; load()"><label class="field">UUID пользователя<input v-model="search" class="ui-input" placeholder="Введите UUID или оставьте пустым"></label><BaseButton icon-only type="submit" :loading="busy" aria-label="Найти" title="Найти"><Search :size="19" aria-hidden="true" /></BaseButton></form>
       <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice><p v-if="!listError">Всего: {{ data.total }}</p><p v-if="busy" role="status">Загрузка…</p><p v-else-if="!listError && !data.items.length">Пользователей нет.</p>
       <article v-for="row in data.items" :key="row.id" class="admin-record"><div><strong>{{ row.id }}</strong><small>Открытки: {{ row.invitations }} · Заказы: {{ row.orders }} · Сессии: {{ row.active_sessions }}</small></div><BaseButton variant="secondary" :disabled="busy || !!listError || !row.active_sessions" @click="target = row; dialog = true">Завершить сессии</BaseButton></article>
       <BasePagination :total="data.total" :offset="offset" :limit="pageSize" :disabled="busy || !!listError" label="Страницы" @change="offset = $event.offset; pageSize = $event.limit; load()" />

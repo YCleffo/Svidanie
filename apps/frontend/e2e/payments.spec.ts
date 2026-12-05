@@ -135,3 +135,52 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     } finally { await admin.close(); await other.close() }
   }
 })
+
+test('payment tariff switches apply to new orders after saving each form', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 })
+  const tariff = { label: 'Публикация', amount_minor: 40000, enabled: true, revision: 1 }
+  const addon = { product: 'edit', label: 'Одна правка', amount_minor: 9900, extension_days: 0, edit_credits: 1, enabled: true, revision: 1 }
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/payments/config', route => route.fulfill({ json: { mode: 'mock', available: tariff.enabled, tariff, addons: [addon] } }))
+  await page.route('**/api/payments/stars/config', route => route.fulfill({ json: { available: false, refunds_available: false, tariffs: [] } }))
+  await page.route(/\/api\/admin\/(payments|finance\/events)\?/, route => route.fulfill({ json: { items: [], total: 0 } }))
+  await page.route('**/api/admin/payments/tariff', route => {
+    expect(route.request().method()).toBe('PUT')
+    expect(route.request().postDataJSON()).toMatchObject({ enabled: false, revision: 1 })
+    tariff.enabled = false
+    return route.fulfill({ json: tariff })
+  })
+  await page.route('**/api/admin/payments/addons/edit', route => {
+    expect(route.request().method()).toBe('PUT')
+    expect(route.request().postDataJSON()).toMatchObject({ enabled: false, revision: 1 })
+    addon.enabled = false
+    return route.fulfill({ json: addon })
+  })
+
+  await page.goto('/admin/payments')
+  const publication = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Тариф публикации' }) })
+  const addOns = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Дополнительные тарифы' }) })
+  const publicationSwitch = publication.getByRole('switch', { name: 'Принимать новые заказы' })
+  const addonSwitch = addOns.getByRole('switch', { name: 'Принимать новые заказы' })
+  const description = /сохраните тариф.*Уже созданные заказы сохранятся/
+  await expect(publicationSwitch).toBeChecked()
+  await expect(addonSwitch).toBeChecked()
+  await expect(publicationSwitch).toHaveAccessibleDescription(description)
+  await expect(addonSwitch).toHaveAccessibleDescription(description)
+
+  await publicationSwitch.press('Space')
+  await expect(publicationSwitch).not.toBeChecked()
+  await page.reload()
+  await expect(publicationSwitch).toBeChecked()
+
+  await publicationSwitch.press('Space')
+  await publication.getByRole('button', { name: 'Сохранить тариф', exact: true }).click()
+  await expect(page.getByText('Тариф сохранён.', { exact: true })).toBeVisible()
+  await expect(publicationSwitch).not.toBeChecked()
+  await expect(addonSwitch).toBeChecked()
+  await addonSwitch.uncheck()
+  await addOns.getByRole('button', { name: 'Сохранить дополнительный тариф' }).click()
+  await expect(page.getByText('Дополнительный тариф сохранён.', { exact: true })).toBeVisible()
+  await expect(addonSwitch).not.toBeChecked()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+})

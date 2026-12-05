@@ -4,6 +4,7 @@ import { motion, useReducedMotion } from 'motion-v'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseField from '~/components/ui/BaseField.vue'
+import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
@@ -15,6 +16,7 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 const enabled = ref(true)
 const reducedMotion = useReducedMotion()
 const text = ref('')
+const password = ref('')
 const loading = ref(false)
 const locked = ref(false)
 const segment = ref<'first' | 'second' | 'third'>('first')
@@ -37,8 +39,9 @@ useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
         <section class="editor-panel editor-content" :style="{ '--brand-primary': color }">
           <h2>Управление</h2>
           <div class="catalog-actions"><BaseButton @click="notice = true">Показать уведомление</BaseButton><BaseButton variant="secondary" @click="dialog = true">Открыть окно</BaseButton><BaseButton disabled>Недоступно</BaseButton></div>
-          <BaseField v-model="text" label="Текстовое поле" hint="До 120 символов." :disabled="locked" />
-          <BaseField v-model="text" label="Поле с ошибкой" error="Пример ошибки валидации." :disabled="locked" />
+          <BaseField v-model="text" label="Текстовое поле" placeholder="Введите текст" hint="До 120 символов." :disabled="locked" />
+          <BaseField v-model="text" label="Поле с ошибкой" placeholder="Введите значение" error="Пример ошибки валидации." :disabled="locked" />
+          <BasePasswordField v-model="password" label="Пароль" autocomplete="new-password" :disabled="locked" />
           <BaseSwitch v-model="locked" label="Заблокировать элементы" />
           <BaseSwitch v-model="loading" label="Состояние загрузки" />
           <BaseButton :loading="loading" :disabled="locked" block>Действие с загрузкой</BaseButton>

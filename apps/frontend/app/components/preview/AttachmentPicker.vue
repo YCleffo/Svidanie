@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import type { InvitationMedia } from '#shared/types/invitations'
 const props = withDefaults(defineProps<{ assets: InvitationMedia[], max?: number, disabled?: boolean }>(), { max: 5, disabled: false })
 const model = defineModel<string[]>({ required: true })
@@ -20,10 +21,7 @@ function move(id: string, direction: number) {
 <template>
   <fieldset v-if="assets.length" class="editor-content" :disabled="disabled">
     <legend>Файлы из медиатеки ({{ model.length }}/{{ max }})</legend>
-    <label v-for="asset in assets" :key="asset.id" class="scenario-option">
-      <input type="checkbox" :checked="model.includes(asset.id)" :disabled="!model.includes(asset.id) && model.length >= max" @change="toggle(asset.id)">
-      <span>{{ labels[asset.kind] }} · {{ asset.id.slice(0, 8) }}</span>
-    </label>
+    <BaseSwitch v-for="asset in assets" :key="asset.id" semantic-role="checkbox" :model-value="model.includes(asset.id)" :label="labels[asset.kind] + ' · ' + asset.id.slice(0, 8)" :disabled="disabled || (!model.includes(asset.id) && model.length >= max)" @update:model-value="toggle(asset.id)" />
     <ol v-if="model.length" class="editor-content">
       <li v-for="(id, index) in model" :key="id">
         {{ index + 1 }}. {{ id.slice(0, 8) }}

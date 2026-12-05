@@ -1,8 +1,10 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import type { AdminPage } from '#shared/types/admin'
 import { paymentLabels, rubles, paymentAmount, type AdminOrder, type PaymentConfig, type StarsConfig, type Tariff, type AddonTariff } from '#shared/types/payments'
 
@@ -11,6 +13,11 @@ useHead({ title: 'Платежи' })
 const config = ref<PaymentConfig | null>(null)
 const tariff = ref<Tariff | null>(null)
 const addons = ref<AddonTariff[]>([])
+const tariffBaseline = ref('')
+const addonBaseline = ref<Record<string, string>>({})
+const tariffDirty = computed(() => !!tariff.value && JSON.stringify(tariff.value) !== tariffBaseline.value)
+const addonDirty = (row: AddonTariff) => JSON.stringify(row) !== addonBaseline.value[row.product]
+useUnsavedChanges(() => tariffDirty.value || addons.value.some(addonDirty))
 const rows = ref<AdminOrder[]>([])
 const total = ref(0)
 const offset = ref(0)
@@ -20,6 +27,7 @@ const modeFilter = ref('')
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
+const orderSwitchDescription = 'Выключите и сохраните тариф, чтобы остановить новые заказы. Уже созданные заказы сохранятся.'
 interface FinanceEvent { id: string, order_id: string, kind: 'capture' | 'refund', mode: string, amount_minor: number, cumulative_minor: number, source: string, created_at: string }
 const journal = ref<AdminPage<FinanceEvent>>({ items: [], total: 0 })
 const journalOffset = ref(0)
@@ -74,11 +82,20 @@ async function reconcile(row: AdminOrder, refund = false) {
   } catch { error.value = 'Операция не выполнена. Проверьте режим платежей и статус заказа.' }
   finally { busy.value = false }
 }
-async function load() {
+async function load(savedProduct?: string) {
   config.value = await $fetch('/api/payments/config')
   stars.value = await $fetch<StarsConfig>('/api/payments/stars/config')
-  tariff.value = { ...config.value!.tariff }
-  addons.value = config.value!.addons.map(row => ({ ...row }))
+  if (!tariffDirty.value || savedProduct === 'publication') {
+    tariff.value = { ...config.value!.tariff }
+    tariffBaseline.value = JSON.stringify(tariff.value)
+  }
+  const current = new Map(addons.value.map(row => [row.product, row]))
+  addons.value = config.value!.addons.map(row => {
+    const existing = current.get(row.product)
+    if (existing && row.product !== savedProduct && addonDirty(existing)) return existing
+    addonBaseline.value[row.product] = JSON.stringify(row)
+    return { ...row }
+  })
   await loadOrders()
   await loadJournal()
 }
@@ -89,7 +106,7 @@ onMounted(async () => { try { await load() } catch { error.value = 'Не уда�
 async function save() {
   if (!tariff.value || busy.value) return
   busy.value = true; error.value = ''; success.value = ''
-  try { await $fetch('/api/admin/payments/tariff', { method: 'PUT', body: tariff.value }); await load(); success.value = 'Тариф сохранён.' }
+  try { await $fetch('/api/admin/payments/tariff', { method: 'PUT', body: tariff.value }); await load('publication'); success.value = 'Тариф сохранён.' }
   catch { error.value = 'Не удалось сохранить тариф. Проверьте сумму и версию.' }
   finally { busy.value = false }
 }
@@ -99,7 +116,7 @@ async function saveAddon(row: AddonTariff) {
   try {
     const { label, amount_minor, enabled, revision } = row
     await $fetch('/api/admin/payments/addons/' + row.product, { method: 'PUT', body: { label, amount_minor, enabled, revision } })
-    await load(); success.value = 'Дополнительный тариф сохранён.'
+    await load(row.product); success.value = 'Дополнительный тариф сохранён.'
   } catch { error.value = 'Не удалось сохранить тариф. Проверьте сумму и версию.' }
   finally { busy.value = false }
 }
@@ -113,26 +130,26 @@ async function refresh(id: string) {
 </script>
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Платежи</h1><p>Тариф и журнал заказов. Секретные ключи не хранятся в интерфейсе.</p></div>
+    <AdminPageHeader title="Платежи" description="Тариф и журнал заказов. Секретные ключи не хранятся в интерфейсе." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section v-if="config && tariff" class="editor-panel editor-content">
       <h2>Тариф публикации</h2><p>Режим: {{ config.mode }} · {{ config.available ? 'Приём доступен' : 'Приём выключен' }}</p>
-      <form class="editor-content" @submit.prevent="save">
-        <label class="field">Название тарифа<input v-model="tariff.label" class="ui-input" required maxlength="100"></label>
-        <label class="field">Цена в копейках<input v-model.number="tariff.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input"></label>
+      <form class="editor-content" :inert="busy" @submit.prevent="save">
+        <label class="field">Название тарифа<input v-model="tariff.label" class="ui-input" required maxlength="100" placeholder="Например, Публикация открытки"></label>
+        <label class="field">Цена в копейках<input v-model.number="tariff.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input" placeholder="Например, 9900"></label>
         <p>{{ rubles(tariff.amount_minor) }}</p>
-        <label class="scenario-option"><input v-model="tariff.enabled" type="checkbox"> Разрешить новые заказы</label>
+        <BaseSwitch v-model="tariff.enabled" label="Принимать новые заказы" :description="orderSwitchDescription" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить тариф</BaseButton>
       </form>
     </section>
     <section class="editor-panel editor-content">
       <h2>Дополнительные тарифы</h2>
-      <form v-for="row in addons" :key="row.product" class="editor-content" @submit.prevent="saveAddon(row)">
+      <form v-for="row in addons" :key="row.product" class="editor-content" :inert="busy" @submit.prevent="saveAddon(row)">
         <p>{{ row.extension_days }} дней · {{ row.edit_credits }} правок</p>
-        <label class="field">Название услуги<input v-model="row.label" class="ui-input" required maxlength="100"></label>
-        <label class="field">Стоимость услуги в копейках<input v-model.number="row.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input"></label>
+        <label class="field">Название услуги<input v-model="row.label" class="ui-input" required maxlength="100" placeholder="Название услуги"></label>
+        <label class="field">Стоимость услуги в копейках<input v-model.number="row.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input" placeholder="Например, 4900"></label>
         <p>{{ rubles(row.amount_minor) }}</p>
-        <label class="scenario-option"><input v-model="row.enabled" type="checkbox"> Разрешить новые покупки</label>
+        <BaseSwitch v-model="row.enabled" label="Принимать новые заказы" :description="orderSwitchDescription" :disabled="busy" />
         <BaseButton type="submit" :disabled="busy">Сохранить дополнительный тариф</BaseButton>
       </form>
     </section>

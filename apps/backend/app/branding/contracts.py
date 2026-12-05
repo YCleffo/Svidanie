@@ -1,4 +1,5 @@
 import re
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -8,6 +9,7 @@ DEMO_VIDEO_DEFAULTS = {
     "birthday": "/demos/birthday.mp4",
     "spring": "/demos/spring.mp4",
 }
+LandingVideoKind = Literal["meeting", "birthday", "spring"]
 
 
 class LandingVideos(BaseModel):
@@ -102,9 +104,20 @@ class PublicBranding(BaseModel):
         return value
 
 
-class BrandingUpdate(PublicBranding):
-    revision: int = Field(ge=1)
-
-
 class BrandingView(PublicBranding):
     revision: int
+    hiddenLandingVideoSources: dict[LandingVideoKind, str | None] = Field(
+        default_factory=dict[LandingVideoKind, str | None]
+    )
+
+    @field_validator("hiddenLandingVideoSources")
+    @classmethod
+    def validate_hidden_videos(
+        cls, value: dict[LandingVideoKind, str | None]
+    ) -> dict[LandingVideoKind, str | None]:
+        videos = LandingVideos.model_validate(value)
+        return {key: source for key in value if (source := getattr(videos, key)) is not None}
+
+
+class BrandingUpdate(BrandingView):
+    revision: int = Field(ge=1)

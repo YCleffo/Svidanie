@@ -26,6 +26,7 @@ def view(row: Branding) -> BrandingView:
         supportTelegram=row.support_telegram,
         mediaEnabled=row.media_enabled,
         landingVideos=LandingVideos.model_validate(row.landing_videos),
+        hiddenLandingVideoSources=row.hidden_landing_video_sources,
         revision=row.revision,
     )
 
@@ -37,7 +38,9 @@ async def public_branding(response: Response) -> PublicBranding:
         row = await db.get(Branding, 1)
         if row is None:
             raise HTTPException(503, "Branding not initialized")
-        return PublicBranding.model_validate(view(row).model_dump(exclude={"revision"}))
+        return PublicBranding.model_validate(
+            view(row).model_dump(exclude={"revision", "hiddenLandingVideoSources"})
+        )
 
 
 @router.get("/admin/branding")
@@ -78,6 +81,15 @@ async def update_branding(
         row.media_enabled = payload.mediaEnabled
         if "landingVideos" in payload.model_fields_set:
             row.landing_videos = payload.landingVideos.model_dump()
+        if payload.model_fields_set & {"landingVideos", "hiddenLandingVideoSources"}:
+            hidden = (
+                payload.hiddenLandingVideoSources
+                if "hiddenLandingVideoSources" in payload.model_fields_set
+                else row.hidden_landing_video_sources
+            )
+            row.hidden_landing_video_sources = {
+                key: source for key, source in hidden.items() if row.landing_videos.get(key) is None
+            }
         row.updated_by = account.id
         row.updated_at = datetime.now(UTC)
         row.revision += 1

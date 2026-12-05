@@ -207,7 +207,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
     </section>
     <BaseDialog v-model="deleteDialog" title="Удаление аккаунта">
       <p>Это действие необратимо. Оплаченные ссылки также перестанут работать; автоматического возврата не будет.</p>
-      <label class="field">Введите DELETE для подтверждения<input v-model="confirmation" class="ui-input" autocomplete="off"></label>
+      <label class="field">Введите DELETE для подтверждения<input v-model="confirmation" class="ui-input" autocomplete="off" placeholder="Введите текст подтверждения"></label>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseButton :disabled="deleting || confirmation !== 'DELETE'" @click="deleteAccount">Удалить навсегда</BaseButton>
       <BaseButton variant="secondary" :disabled="deleting" @click="deleteDialog = false">Отмена</BaseButton>

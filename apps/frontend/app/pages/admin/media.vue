@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import { Trash2 } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
@@ -29,14 +31,14 @@ async function remove() {
 </script>
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Мультимедиа</h1><p>Последние 100 временных файлов. Содержимое приватных файлов не показывается.</p></div>
+    <AdminPageHeader title="Мультимедиа" description="Последние 100 временных файлов. Содержимое приватных файлов не показывается." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <section class="editor-panel editor-content">
       <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice>
       <BaseButton v-if="listError" variant="secondary" :disabled="loading || removing" @click="load">Повторить загрузку</BaseButton>
       <p v-if="loading" role="status">Загрузка файлов…</p>
       <p v-else-if="!listError && !items.length">Файлов пока нет.</p>
-      <article v-for="item in items" :key="item.id" class="admin-record"><div><strong>{{ item.kind }} · {{ Math.ceil(item.size / 1024) }} КБ</strong><small>{{ item.id }}</small></div><BaseButton variant="secondary" :disabled="loading || removing || !!listError" @click="selected = item.id; dialog = true">Удалить</BaseButton></article>
+      <article v-for="item in items" :key="item.id" class="admin-record"><div><strong>{{ item.kind }} · {{ Math.ceil(item.size / 1024) }} КБ</strong><small>{{ item.id }}</small></div><BaseButton icon-only variant="ghost" aria-label="Удалить" title="Удалить" :disabled="loading || removing || !!listError" @click="selected = item.id; dialog = true"><Trash2 :size="18" aria-hidden="true" /></BaseButton></article>
     </section>
     <BaseDialog v-model="dialog" title="Удаление файла"><p>Удалить временный файл без возможности восстановления?</p><BaseButton :loading="removing" @click="remove">Подтвердить</BaseButton><BaseButton variant="secondary" :disabled="removing" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </main>

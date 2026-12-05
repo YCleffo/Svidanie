@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 
@@ -28,15 +29,15 @@ async function submit() {
 </script>
 
 <template>
-  <main class="site-shell auth-shell">
+  <main class="site-shell auth-shell admin-auth-shell">
     <NuxtLink to="/" class="back-link">На главную</NuxtLink>
     <section class="editor-panel editor-content">
       <div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div>
       <h1 class="auth-title">Вход в управление</h1>
       <p>Для администраторов сервиса.</p>
       <form class="editor-content" @submit.prevent="submit">
-        <label class="field"><span class="field-label">Логин</span><input v-model="login" class="ui-input" autocomplete="username" required maxlength="100" :disabled="!ready"></label>
-        <label class="field"><span class="field-label">Пароль</span><input v-model="password" class="ui-input" type="password" autocomplete="current-password" required maxlength="128" :disabled="!ready"></label>
+        <label class="field"><span class="field-label">Логин</span><input v-model="login" class="ui-input" autocomplete="username" required maxlength="100" :disabled="!ready" placeholder="Введите логин"></label>
+        <BasePasswordField v-model="password"  label="Пароль" autocomplete="current-password" required maxlength="128" :disabled="!ready" placeholder="Введите пароль" />
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
         <BaseButton type="submit" :disabled="!ready || pending">{{ pending ? 'Входим…' : 'Войти' }}</BaseButton>
       </form>

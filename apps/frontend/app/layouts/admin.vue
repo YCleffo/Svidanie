@@ -84,7 +84,7 @@ async function logout() {
       <div class="admin-brand"><div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div></div>
       </div>
       <nav id="admin-navigation" class="admin-nav" aria-label="Разделы управления">
-        <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" data-magnetic-group data-magnetic :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion" data-magnetic-motion><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
+        <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion"><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
       </nav>
       <div class="admin-sidebar-actions">
         <div class="admin-profile" aria-label="Текущий аккаунт">
@@ -97,7 +97,7 @@ async function logout() {
     <button v-if="mobile && !collapsed" type="button" class="admin-mobile-dismiss" aria-label="Закрыть меню" @click="closeMobile" />
     <div class="admin-main" :inert="mobile && !collapsed"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><slot /></div>
   </div>
-  <main v-else class="site-shell auth-shell">
+  <main v-else class="site-shell auth-shell admin-auth-shell">
     <p v-if="pending" role="status">Проверка сессии…</p>
     <section v-else-if="error" class="editor-panel editor-content">
       <BaseNotice kind="error">{{ error }}</BaseNotice>

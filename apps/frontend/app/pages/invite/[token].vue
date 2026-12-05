@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import DecorativeBackground from '~/components/preview/DecorativeBackground.vue'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -160,7 +161,7 @@ async function reply(payload: RecipientReply) {
     <form v-else-if="access?.state === 'pin_required'" class="editor-panel recipient-access-panel" @submit.prevent="unlock">
       <div class="recipient-access-icon" aria-hidden="true"><LockKeyhole :size="34" /></div>
       <h1>{{ access.pin_question || 'Открытка защищена' }}</h1>
-      <label class="field">PIN-код<input v-model="pin" type="password" class="ui-input recipient-pin" inputmode="numeric" autocomplete="off" required :maxlength="pinDigits" :pattern="'[0-9]{' + pinDigits + '}'"></label>
+      <BasePasswordField v-model="pin"  label="PIN-код" class="recipient-pin" inputmode="numeric" autocomplete="off" required :maxlength="pinDigits" :pattern="'[0-9]{' + pinDigits + '}'" placeholder="Введите PIN-код" />
       <BaseNotice v-if="unlockError" kind="error">{{ unlockError }}</BaseNotice>
       <BaseButton type="submit" :loading="unlocking" :disabled="!validPin">Открыть открытку</BaseButton>
     </form>

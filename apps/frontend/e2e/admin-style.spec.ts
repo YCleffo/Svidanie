@@ -65,6 +65,9 @@ for (const width of [320, 800, 1280]) {
     const logoutBox = (await logout.boundingBox())!
     expect(profileBox.height).toBeLessThanOrEqual(56)
     expect(profileBox.width).toBeCloseTo(footerBox.width, 0)
+    expect(profileBox.x - sidebarBox.x).toBeCloseTo(10, 0)
+    expect(sidebarBox.x + sidebarBox.width - profileBox.x - profileBox.width - 1).toBeCloseTo(10, 0)
+    expect(sidebarBox.y + sidebarBox.height - profileBox.y - profileBox.height).toBeCloseTo(10, 0)
     for (const box of [profileBox, externalBox, logoutBox]) {
       expect(box.x).toBeGreaterThanOrEqual(footerBox.x - 1)
       expect(box.x + box.width).toBeLessThanOrEqual(footerBox.x + footerBox.width + 1)
@@ -90,53 +93,29 @@ for (const width of [320, 800, 1280]) {
       await expect(layout).toHaveAttribute('data-collapsed', 'false')
       await expect.poll(async () => (await main.boundingBox())!.x).toBeCloseTo(initialX, 0)
       const link = nav.getByRole('link', { name: 'Обзор', exact: true })
-      const linkBox = (await link.boundingBox())!
       const face = link.locator('.admin-nav-motion')
-      const initial = await face.evaluate(el => {
+      const read = () => face.evaluate(el => {
         const box = el.getBoundingClientRect()
         const icon = el.querySelector('svg')!.getBoundingClientRect()
         const label = el.querySelector('.admin-nav-label')!.getBoundingClientRect()
         return { x: box.x, y: box.y, ix: icon.x, iy: icon.y, tx: label.x, ty: label.y }
       })
-      await page.mouse.move(linkBox.x + linkBox.width * .75, linkBox.y + linkBox.height * .65)
-      await expect.poll(async () => (await face.boundingBox())!.x - initial.x).toBeGreaterThan(.5)
-      await expect(face).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      await expect(link).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      await expect(face).toHaveCSS('translate', 'none')
-      await expect(face).not.toHaveCSS('transform', 'matrix(1, 0, 0, 1, 0, 0)')
-      await expect(face).toHaveCSS('will-change', 'transform')
-      const samples = await face.evaluate(async el => {
-        const frames = []
-        for (let i = 0; i < 12; i++) {
-          await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
-          const box = el.getBoundingClientRect()
-          const icon = el.querySelector('svg')!.getBoundingClientRect()
-          const label = el.querySelector('.admin-nav-label')!.getBoundingClientRect()
-          frames.push({ x: box.x, y: box.y, ix: icon.x, iy: icon.y, tx: label.x, ty: label.y })
-        }
-        return frames
-      })
-      expect(samples.some(sample => {
-        const dx = sample.x - initial.x
-        return Math.abs(dx - Math.round(dx)) > .05
-      })).toBe(true)
-      for (const sample of samples) {
-        expect(sample.ix - initial.ix).toBeCloseTo(sample.x - initial.x, 2)
-        expect(sample.iy - initial.iy).toBeCloseTo(sample.y - initial.y, 2)
-        expect(sample.tx - initial.tx).toBeCloseTo(sample.x - initial.x, 2)
-        expect(sample.ty - initial.ty).toBeCloseTo(sample.y - initial.y, 2)
+      const initial = await read()
+      const linkBox = (await link.boundingBox())!
+      await expect(nav.locator('[data-magnetic], [data-magnetic-group], [data-magnetic-motion]')).toHaveCount(0)
+      for (const fraction of [.25, .75, .9]) {
+        await page.mouse.move(linkBox.x + linkBox.width * fraction, linkBox.y + linkBox.height * .65)
+        await face.evaluate(async () => {
+          for (let i = 0; i < 12; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        })
+        expect(await read()).toEqual(initial)
+        await expect(face).toHaveCSS('translate', 'none')
+        await expect(face).toHaveCSS('transform', 'none')
+        await expect(face).toHaveCSS('will-change', 'auto')
       }
-      await expect.poll(() => face.evaluate(el => {
-        const r = el.getBoundingClientRect()
-        const dpr = window.devicePixelRatio
-        return Math.max(...[r.x, r.y].map(v => Math.abs(v * dpr - Math.round(v * dpr))))
-      })).toBeLessThan(.015)
-      expect((await link.boundingBox())!.x).toBeCloseTo(linkBox.x, 3)
+      await expect(face).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
       await page.mouse.move(0, 0)
-      await expect(face).toHaveCSS('will-change', 'auto')
-      await expect.poll(async () => Math.abs((await face.boundingBox())!.x - initial.x)).toBeLessThan(.01)
-      await expect.poll(async () => Math.abs((await face.boundingBox())!.y - initial.y)).toBeLessThan(.01)
-      await expect(face).toHaveCSS('translate', 'none')
+      expect(await read()).toEqual(initial)
     }
 
     const card = page.locator('.stars-tariffs form')
@@ -146,7 +125,17 @@ for (const width of [320, 800, 1280]) {
     await toggle.check()
     await expect(toggle).toBeChecked()
     const save = card.getByRole('button', { name: 'Сохранить тариф' })
+    const readPanel = () => card.evaluate(el => {
+      const style = getComputedStyle(el)
+      return { background: style.backgroundColor, border: style.borderColor, shadow: style.boxShadow }
+    })
+    await page.mouse.move(0, 0)
+    const originalPanel = await readPanel()
     await save.hover()
+    await card.evaluate(async () => {
+      for (let i = 0; i < 15; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+    })
+    expect(await readPanel()).toEqual(originalPanel)
     await expect(save).toHaveCSS('box-shadow', 'none')
     await expect(save).toHaveCSS('translate', 'none')
     await save.click()
@@ -237,5 +226,137 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
     await expect.poll(() => nav.evaluate(el => el.scrollHeight - el.clientHeight)).toBeGreaterThan(0)
     await nav.locator('a').last().scrollIntoViewIfNeeded()
     await expect(nav.locator('a').last()).toBeInViewport()
+  })
+}
+
+test('admin login and read-only metrics stay static on hover', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/admin/login')
+  const login = page.getByRole('button', { name: 'Войти', exact: true })
+  await expect(login).toBeEnabled()
+  const before = await login.boundingBox()
+  await login.hover({ position: { x: 8, y: 8 } })
+  await login.evaluate(async () => {
+    for (let i = 0; i < 15; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  })
+  expect(await login.boundingBox()).toEqual(before)
+  await expect(login).toHaveCSS('translate', 'none')
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/overview', route => route.fulfill({ json: { accounts: 2, active_accounts: 2, active_sessions: 1, audit_events: 0, branding_revision: 1 } }))
+  await page.route('**/api/admin/analytics?*', route => route.fulfill({ json: { start: '2026-01-01', end_exclusive: '2026-02-01', daily: [], funnel: { created: 0, published: 0, opened: 0, accepted: 0, declined: 0, finished: 0 }, live_minor: 0, test_minor: 0, live_refunded_minor: 0, test_refunded_minor: 0, live_paid: 0, test_paid: 0, creators: 0, pending: 0, review: 0, stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0 } }))
+  await page.goto('/admin')
+  const metric = page.locator('.admin-metric').first()
+  await expect(metric).toBeVisible()
+  const read = () => metric.evaluate(el => {
+    const state = (node: Element) => {
+      const s = getComputedStyle(node)
+      return [s.backgroundColor, s.borderColor, s.boxShadow, s.transform, s.translate]
+    }
+    return { metric: state(el), panel: state(el.closest('.editor-panel')!) }
+  })
+  await page.mouse.move(0, 0)
+  const original = await read()
+  await metric.hover()
+  await metric.evaluate(async () => {
+    for (let i = 0; i < 15; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  })
+  expect(await read()).toEqual(original)
+})
+
+for (const width of [320, 1280]) {
+  test('consistent form controls and password visibility at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'own', login: 'admin', role: 'admin' } }))
+    await page.route('**/api/admin/accounts?*', route => route.fulfill({ json: { total: 0, items: [] } }))
+    await page.route('**/api/admin/creators?*', route => route.fulfill({ json: { total: 0, items: [] } }))
+    await page.goto('/admin/accounts')
+    const login = page.getByLabel('Новый логин', { exact: true })
+    const password = page.getByLabel('Новый пароль', { exact: true })
+    await expect(login).toHaveAttribute('placeholder', 'Например, admin')
+    await expect(password).toHaveAttribute('placeholder', 'Не менее 12 символов')
+    await expect(password).toHaveAttribute('type', 'password')
+    await expect(password).toHaveAttribute('minlength', '12')
+    await expect(password).toHaveAttribute('autocomplete', 'new-password')
+    await password.fill('synthetic-password')
+    const reveal = page.getByRole('button', { name: 'Показать новый пароль' })
+    await reveal.click()
+    await expect(password).toHaveAttribute('type', 'text')
+    await expect(password).toHaveValue('synthetic-password')
+    await expect(page.getByRole('button', { name: 'Скрыть новый пароль' })).toBeVisible()
+    await login.focus()
+    await expect(password).toHaveAttribute('type', 'password')
+    await password.fill('')
+    const dimensions = await login.evaluate(el => {
+      const s = getComputedStyle(el)
+      return [s.height, s.borderRadius, s.fontSize, s.fontWeight, s.backgroundColor]
+    })
+    expect(await password.evaluate(el => {
+      const s = getComputedStyle(el)
+      return [s.height, s.borderRadius, s.fontSize, s.fontWeight, s.backgroundColor]
+    })).toEqual(dimensions)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+    await page.getByRole('link', { name: 'Пользователи', exact: true }).click()
+    const search = page.getByLabel('UUID пользователя')
+    await expect(search).toHaveAttribute('placeholder', 'Введите UUID или оставьте пустым')
+    expect(await search.evaluate(el => {
+      const s = getComputedStyle(el)
+      return [s.height, s.borderRadius, s.fontSize, s.fontWeight, s.backgroundColor]
+    })).toEqual(dimensions)
+    await page.goto('/admin/login')
+    const loginPassword = page.getByLabel('Пароль', { exact: true })
+    await expect(loginPassword).toHaveAttribute('autocomplete', 'current-password')
+    await loginPassword.fill('synthetic-password')
+    await page.getByRole('button', { name: 'Показать пароль', exact: true }).click()
+    await expect(loginPassword).toHaveAttribute('type', 'text')
+    await page.getByRole('button', { name: 'Скрыть пароль', exact: true }).click()
+    await expect(loginPassword).toHaveAttribute('type', 'password')
+  })
+}
+
+
+for (const width of [320, 483, 799]) {
+  test('mobile sidebar translates content without resizing at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+    await page.route('**/api/admin/payments/stars/tariffs', route => route.fulfill({ json: [{ product: 'publication', label: 'Публикация', amount_xtr: 50, enabled: true, revision: 1 }] }))
+    await page.route('**/api/payments/stars/config', route => route.fulfill({ json: { currency: 'XTR', available: false, refunds_available: false, tariffs: [] } }))
+    await page.goto('/admin/stars')
+    const layout = page.locator('.admin-layout')
+    const toggle = page.locator('.admin-collapse')
+    await expect(layout).toHaveAttribute('data-collapsed', 'true')
+    await expect(page.locator('.stars-tariffs form')).toBeVisible()
+    const result = await toggle.evaluate(async button => {
+      const main = document.querySelector('.admin-main')!
+      const sidebar = document.querySelector('.admin-sidebar')!
+      const panel = document.querySelector('.stars-tariffs form')!
+      const read = () => {
+        const m = main.getBoundingClientRect(), p = panel.getBoundingClientRect(), s = sidebar.getBoundingClientRect()
+        return { x: m.x, width: m.width, height: m.height, panelWidth: p.width, panelHeight: p.height, panelOffset: p.x - m.x, sidebarRight: s.right, scrollWidth: document.documentElement.scrollWidth }
+      }
+      const initial = read()
+      ;(button as HTMLButtonElement).click()
+      const frames = []
+      const start = performance.now()
+      while (performance.now() - start < 360) {
+        await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+        frames.push(read())
+      }
+      return { initial, frames }
+    })
+    for (const frame of result.frames) {
+      for (const key of ['width', 'height', 'panelWidth', 'panelHeight', 'panelOffset'] as const) {
+        expect(frame[key]).toBeCloseTo(result.initial[key], 1)
+      }
+      expect(Math.abs(frame.x - frame.sidebarRight)).toBeLessThanOrEqual(1)
+      expect(frame.scrollWidth).toBeLessThanOrEqual(width)
+    }
+    const last = result.frames.at(-1)!
+    expect(last.x - result.initial.x).toBeCloseTo(184, 0)
+    await expect(page.locator('.admin-main')).toHaveAttribute('inert', '')
+    await page.mouse.click(width - 10, 40)
+    await expect(layout).toHaveAttribute('data-collapsed', 'true')
+    await expect.poll(async () => (await page.locator('.admin-main').boundingBox())!.x).toBeCloseTo(result.initial.x, 0)
+    await expect(page.locator('.admin-main')).not.toHaveAttribute('inert', '')
+    expect((await page.locator('.admin-main').boundingBox())!.width).toBeCloseTo(result.initial.width, 1)
   })
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -23,7 +24,7 @@ onMounted(load)
 
 <template>
   <main class="admin-page">
-    <div class="section-heading"><h1>Журнал изменений</h1><p>История административных действий с момента запуска журнала.</p></div>
+    <AdminPageHeader title="Журнал изменений" description="История административных действий с момента запуска журнала." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseButton v-if="error" variant="secondary" :disabled="loading" @click="load">Повторить загрузку</BaseButton>
     <p v-if="loading" role="status">Загрузка журнала…</p>
