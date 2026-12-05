@@ -213,7 +213,7 @@ function toggleTheme(theme: Theme) {
     <p v-if="loading" role="status">Загрузка каталога…</p>
     <div class="catalog-lists">
       <section class="editor-panel catalog-panel">
-        <div class="catalog-list-heading"><h2>Категории <small>{{ catalog.categories.length }}</small></h2><BaseButton :disabled="busy || loading" @click="newCategory"><Plus :size="17" aria-hidden="true" />Добавить категорию</BaseButton></div>
+        <div class="catalog-list-heading"><div class="catalog-list-title"><h2>Категории</h2><small aria-label="Всего категорий">{{ catalog.categories.length }}</small></div><BaseButton :disabled="busy || loading" @click="newCategory"><Plus :size="17" aria-hidden="true" />Добавить категорию</BaseButton></div>
         <p v-if="!loading && !catalog.categories.length" class="demo-note">Категорий пока нет.</p>
         <div class="catalog-rows">
           <div v-for="item in categories" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.label }}</strong><small>{{ item.enabled ? 'Включена' : 'Скрыта' }} · {{ item.id }}</small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Редактировать категорию ' + item.label" title="Редактировать" @click="editCategory(item)"><Pencil :size="18" aria-hidden="true" /></BaseButton></div>
@@ -221,7 +221,7 @@ function toggleTheme(theme: Theme) {
         <BasePagination v-bind="categoryPaging" :total="catalog.categories.length" label="Страницы категорий" @change="Object.assign(categoryPaging, $event)" />
       </section>
       <section class="editor-panel catalog-panel">
-        <div class="catalog-list-heading"><h2>Шаблоны <small>{{ catalog.templates.length }}</small></h2><BaseButton :disabled="busy || loading || !catalog.categories.length" @click="newTemplate"><Plus :size="17" aria-hidden="true" />Добавить шаблон</BaseButton></div>
+        <div class="catalog-list-heading"><div class="catalog-list-title"><h2>Шаблоны</h2><small aria-label="Всего шаблонов">{{ catalog.templates.length }}</small></div><BaseButton :disabled="busy || loading || !catalog.categories.length" @click="newTemplate"><Plus :size="17" aria-hidden="true" />Добавить шаблон</BaseButton></div>
         <p v-if="!loading && !catalog.templates.length" class="demo-note">Шаблонов пока нет.</p>
         <div class="catalog-rows">
           <div v-for="item in templates" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.content.label }}</strong><small>{{ item.id }} · {{ item.published_version ? 'Версия ' + item.published_version : 'Не опубликован' }}<template v-if="item.published_version && item.latest_version > item.published_version"> · Есть черновик</template></small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Открыть шаблон ' + item.content.label" title="Открыть шаблон" @click="editTemplate(item)"><FolderOpen :size="18" aria-hidden="true" /></BaseButton></div>
@@ -310,6 +310,7 @@ function toggleTheme(theme: Theme) {
 .catalog-lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 410px), 1fr)); gap: 16px; align-items: start; }
 .catalog-panel { display: grid; gap: 10px; min-width: 0; }
 .catalog-list-heading { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.catalog-list-title { display: inline-flex; align-items: baseline; gap: 6px; }
 .catalog-list-heading h2 { font-size: 1.1rem; }
 .catalog-list-heading small { color: var(--muted); font-size: .8rem; font-weight: 500; }
 .catalog-rows { display: grid; min-width: 0; }
