@@ -8,8 +8,8 @@
 
 ```bash
 docker compose config --quiet
-docker compose build backend frontend
-docker compose build --no-cache backend frontend
+docker compose build backend frontend nginx
+docker compose build --no-cache backend frontend nginx
 docker compose up -d --wait
 docker compose ps
 curl --fail http://127.0.0.1:8077/healthz
@@ -36,6 +36,8 @@ docker compose up -d --wait
 ```
 
 `restart` использует прежний образ и конфигурацию. После изменения исходников или переменных выполните `docker compose up -d --build --wait`. Команда `docker compose down` убирает контейнеры и сеть, сохраняя именованные тома. Флаг `-v` применяйте только к одноразовому тестовому проекту с подтверждённым владельцем.
+
+Конфигурация маршрутизации `infrastructure/nginx/default.conf` входит в образ Nginx. После её изменения пересоберите и замените контейнер командой `docker compose up -d --build --wait nginx`.
 
 ## Схема PostgreSQL
 
