@@ -25,7 +25,7 @@ from app.payments.contracts import Amount, ProviderPayment
 from app.payments.models import FinanceEvent, PaymentOrder, RefundOperation
 from app.payments.provider import ProviderUnavailable, mock_payment
 from app.payments.refund_provider import ProviderRefund
-from app.payments.router import apply
+from app.payments.service import apply
 
 SHOP = "contract-fixture-shop"
 

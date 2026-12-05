@@ -20,7 +20,8 @@ from app.invitations.router import create, listing, update
 from app.payments.contracts import Checkout, OrderView, Product
 from app.payments.ledger import record_refund
 from app.payments.models import FinanceEvent, PaymentOrder
-from app.payments.router import checkout, config, reconcile
+from app.payments.router import checkout, config
+from app.payments.service import reconcile
 
 
 async def main():

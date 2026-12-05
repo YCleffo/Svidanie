@@ -7,7 +7,7 @@ from sqlalchemy import select, update
 from app.auth.router import sessions
 from app.payments.models import PaymentOrder
 from app.payments.provider import mode
-from app.payments.router import reconcile
+from app.payments.service import reconcile
 
 logger = logging.getLogger(__name__)
 

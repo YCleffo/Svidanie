@@ -33,7 +33,8 @@ from app.invitations.router import (
 )
 from app.media.router import upload
 from app.payments.contracts import Checkout
-from app.payments.router import checkout, config, reconcile
+from app.payments.router import checkout, config
+from app.payments.service import reconcile
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII="

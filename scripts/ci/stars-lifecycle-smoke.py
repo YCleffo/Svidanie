@@ -135,7 +135,7 @@ async def main() -> None:
             )
         ).status_code == 200
         with (
-            patch("app.payments.router.stars_enabled", return_value=True),
+            patch("app.payments.service.stars_enabled", return_value=True),
             patch("app.payments.stars_service.enabled", return_value=True),
             patch("app.payments.stars_refund.enabled", return_value=True),
             patch("app.payments.stars_service.Bot", FakeBot),

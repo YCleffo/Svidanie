@@ -92,7 +92,7 @@ async def test_payment_publication_safety(monkeypatch: pytest.MonkeyPatch) -> No
 
     from app.invitations.models import Invitation
     from app.payments.contracts import Amount
-    from app.payments.router import apply
+    from app.payments.service import apply
 
     def draft(row: PaymentOrder) -> Invitation:
         return Invitation(
@@ -106,7 +106,7 @@ async def test_payment_publication_safety(monkeypatch: pytest.MonkeyPatch) -> No
     async def no_refund_db(*args: object) -> int:
         return 0
 
-    monkeypatch.setattr("app.payments.router.record_refund", no_refund_db)
+    monkeypatch.setattr("app.payments.service.record_refund", no_refund_db)
     async with AsyncSession() as db:
         row = make_payment_order(amount_minor=29901)
         invitation = draft(row)

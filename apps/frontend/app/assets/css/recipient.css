@@ -1,0 +1,24 @@
+/* Recipient scenario */
+.scenario-options { display: grid; gap: 7px; min-width: 0; }
+.scenario-options legend { margin-bottom: 8px; }
+.scenario-option { display: flex; align-items: center; min-height: 44px; gap: 10px; border: 1px solid var(--line); border-radius: 12px; padding: 9px 12px; cursor: pointer; }
+.scenario-option:has(input:checked) { border-color: var(--brand-primary); }
+.scenario-option input { width: 18px; height: 18px; accent-color: var(--brand-primary); flex-shrink: 0; }
+.recipient-experience { border: 1px solid var(--line); background: var(--surface); border-radius: 24px; padding: 18px; }
+.recipient-top { display: flex; align-items: center; justify-content: space-between; font-size: .78rem; color: var(--muted); gap: 8px; }
+.recipient-top .icon-button { color: var(--brand-primary); }
+.recipient-top .icon-button:hover { background: color-mix(in srgb, var(--brand-primary) 7%, transparent); }
+.recipient-stage { display: grid; gap: 16px; text-align: center; padding: 18px 0; }
+.recipient-stage > h2, .recipient-form > h2 { font-size: 1.5rem; font-weight: 700; line-height: 1.25; }
+.recipient-stage > p, .recipient-form > p { color: var(--muted); line-height: 1.5; }
+.recipient-symbol { display: grid; place-items: center; background: var(--card-bg); color: var(--card-ink); border-radius: 30px; width: 108px; height: 108px; margin: 8px auto; }
+.recipient-form { display: grid; gap: 12px; min-width: 0; text-align: left; }
+.recipient-form .ui-input { min-width: 0; }
+.recipient-summary { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; text-align: left; padding: 12px; background: var(--page); border-radius: 14px; }
+.recipient-summary dt { color: var(--muted); }
+.recipient-summary dd { font-weight: 650; overflow-wrap: anywhere; }
+.auth-shell { max-width: 480px; display: grid; gap: 20px; padding-block: 48px; }
+.auth-title { font-size: 1.8rem; font-weight: 700; }
+
+.ui-button--primary, .step-list .active > span, .step-list .complete > span { color: var(--brand-foreground, white); }
+.header-action, .back-link, .eyebrow, .hero h1 em, .ui-button--ghost, .step-list .active, .media-drop, .category-icon, .brand-mark { color: var(--brand-ink, var(--brand-primary)); }

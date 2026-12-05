@@ -49,7 +49,7 @@ from app.invitations.contracts import (
 from app.invitations.models import Invitation
 from app.media.models import MediaAsset
 from app.payments.addons import available_credits, consume_credit, pending
-from app.payments.router import guard_mutation
+from app.payments.service import guard_mutation
 
 router = APIRouter(prefix="/api", tags=["invitations"])
 Owner = Annotated[CreatorView, Depends(me)]
