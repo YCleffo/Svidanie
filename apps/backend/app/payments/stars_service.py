@@ -12,8 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.router import sessions
 from app.auth.security import new_token
 from app.config import settings
+from app.core.installation import telegram_settings
 from app.core.telegram import make_bot
-from app.core.telegram_test import manual_test_environment
 from app.identity.models import Creator
 from app.identity.telegram_notifications import enqueue, schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
@@ -37,16 +37,13 @@ INVOICE_TTL = timedelta(minutes=30)
 def enabled() -> bool:
     return bool(
         settings.telegram_stars_enabled
-        and settings.bot_enabled
-        and settings.telegram_auth_enabled
-        and settings.telegram_bot_token
-        and settings.telegram_bot_token != "synthetic-test-token"
-        and settings.telegram_bot_username
+        and telegram_settings().bot_enabled
+        and telegram_settings().telegram_auth_enabled
+        and telegram_settings().telegram_bot_token
+        and telegram_settings().telegram_bot_token != "synthetic-test-token"
+        and telegram_settings().telegram_bot_username
         and settings.auth_cookie_secure
-        and (
-            (settings.deployment_mode == "production" and not settings.telegram_api_test)
-            or (settings.telegram_api_test and manual_test_environment(settings))
-        )
+        and settings.deployment_mode == "production"
     )
 
 

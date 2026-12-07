@@ -1,9 +1,13 @@
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from cryptography.fernet import Fernet
 from fastapi import HTTPException
+from pydantic import SecretStr
 
+from app.admin import metrica
 from app.admin.metrica import DIMENSIONS, pkce_challenge, report_label, report_params
+from app.config import settings
 
 
 def test_pkce_matches_rfc7636() -> None:
@@ -27,3 +31,26 @@ def test_whitelisted_reports_and_dates() -> None:
 def test_private_invitation_paths_are_masked() -> None:
     assert report_label("pages", "/invite/private-token?utm_source=x") == "/invite/…"
     assert report_label("entrances", "https://example.test/constructor?secret=x") == "/constructor"
+
+
+def test_database_oauth_credentials_and_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(settings, "metrica_encryption_key", SecretStr(""))
+    monkeypatch.setattr(
+        settings, "payment_credentials_key", SecretStr(Fernet.generate_key().decode())
+    )
+    monkeypatch.setattr(settings, "metrica_client_id", "legacy")
+    monkeypatch.setattr(settings, "metrica_client_secret", SecretStr("legacy-fixture"))
+    row = metrica.MetricaIntegration(id=1)
+    assert metrica.require_config(row) == ("legacy", "legacy-fixture")
+    row.oauth_client_id = "new-client"
+    row.oauth_client_secret = metrica.encrypt("new-client:new-secret")
+    assert metrica.require_config(row) == ("new-client", "new-secret")
+    ciphertext = row.oauth_client_secret
+    assert ciphertext is not None and "new-secret" not in ciphertext
+    status = metrica.status_of(row, "fixture")
+    assert status.configured and status.client_id == "new-client"
+    assert "new-secret" not in status.model_dump_json()
+    row.oauth_client_id = "wrong-client"
+    assert not metrica.configured(row)
+    row.oauth_client_secret = "invalid-ciphertext"
+    assert not metrica.configured(row)

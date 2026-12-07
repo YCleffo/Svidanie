@@ -22,8 +22,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.router import same_origin, sessions
 from app.auth.security import new_token, token_digest
-from app.config import settings
-from app.core.telegram_test import creator_allowed
+from app.core.installation import telegram_settings
 from app.db import Base
 from app.identity.models import Creator
 from app.identity.router import CreatorView, enabled, me
@@ -78,7 +77,7 @@ def available() -> bool:
         share_origin()
     except HTTPException:
         return False
-    return enabled() and settings.bot_enabled
+    return enabled() and telegram_settings().bot_enabled
 
 
 def finish(row: ScheduledDelivery, status: str, now: datetime) -> None:
@@ -163,7 +162,9 @@ async def schedule(
             row.consent_hash = token_digest(code)
         await db.flush()
         result = DeliveryView.model_validate(row)
-        result.consent_url = f"https://t.me/{settings.telegram_bot_username}?start=delivery_{code}"
+        result.consent_url = (
+            f"https://t.me/{telegram_settings().telegram_bot_username}?start=delivery_{code}"
+        )
     response.headers["Cache-Control"] = "no-store"
     return result
 
@@ -184,7 +185,7 @@ async def cancel_delivery(invitation_id: UUID, owner: Owner, response: Response)
 
 
 async def consent(code: str, chat_id: int, accept: bool) -> bool:
-    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", code) or not creator_allowed(settings, chat_id):
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", code) or not 0 < chat_id < 2**52:
         return False
     now = datetime.now(UTC)
     async with sessions() as db, db.begin():
@@ -257,7 +258,7 @@ async def deliver_scheduled(bot: Bot) -> None:
         if (
             not deliverable(invitation, now)
             or row.recipient_id is None
-            or not creator_allowed(settings, row.recipient_id)
+            or not 0 < row.recipient_id < 2**52
         ):
             finish(row, "cancelled", now)
             return

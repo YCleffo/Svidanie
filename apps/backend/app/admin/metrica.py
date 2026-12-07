@@ -13,12 +13,13 @@ from urllib.parse import urlencode, urlsplit
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, FiniteFloat, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, SecretStr, ValidationError
 from sqlalchemy import DateTime, Integer, String, Text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.admin.audit import record
+from app.admin.installation import reauthenticate, verify_account
 from app.admin.router import Actor, verify_actor
 from app.auth.router import COOKIE, same_origin, sessions
 from app.auth.security import token_digest
@@ -73,6 +74,8 @@ OVERVIEW = [
 class MetricaIntegration(Base):
     __tablename__ = "metrica_integration"
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    oauth_client_id: Mapped[str | None] = mapped_column(String(128))
+    oauth_client_secret: Mapped[str | None] = mapped_column(Text)
     access: Mapped[str | None] = mapped_column(Text)
     refresh: Mapped[str | None] = mapped_column(Text)
     expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
@@ -84,6 +87,8 @@ class MetricaIntegration(Base):
 
 class Status(BaseModel):
     configured: bool
+    vault_available: bool
+    client_id: str | None
     connected: bool
     pending: bool
     counter_id: str | None
@@ -93,6 +98,13 @@ class Status(BaseModel):
 class ConnectView(BaseModel):
     url: str
     expires_at: datetime
+
+
+class OAuthInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    client_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    client_secret: SecretStr = Field(min_length=1, max_length=512)
+    password: SecretStr = Field(min_length=1, max_length=128)
 
 
 class CodeInput(BaseModel):
@@ -163,14 +175,17 @@ class Report(BaseModel):
 
 def vault() -> Fernet:
     try:
-        return Fernet(settings.metrica_encryption_key.get_secret_value().encode("ascii"))
+        return Fernet(
+            (
+                settings.metrica_encryption_key.get_secret_value()
+                or settings.payment_credentials_key.get_secret_value()
+            ).encode("ascii")
+        )
     except (ValueError, UnicodeError) as exc:
         raise HTTPException(503, "Metrica encryption key is not configured") from exc
 
 
-def configured() -> bool:
-    if not settings.metrica_client_id or not settings.metrica_client_secret.get_secret_value():
-        return False
+def vault_available() -> bool:
     try:
         vault()
     except HTTPException:
@@ -178,9 +193,34 @@ def configured() -> bool:
     return True
 
 
-def require_config() -> None:
-    if not configured():
+def oauth_credentials(row: MetricaIntegration) -> tuple[str, str]:
+    if row.oauth_client_id is not None or row.oauth_client_secret is not None:
+        if not row.oauth_client_id or not row.oauth_client_secret:
+            raise HTTPException(503, "Metrica OAuth is not configured")
+        try:
+            client_id, secret = decrypt(row.oauth_client_secret).split(":", 1)
+        except ValueError:
+            raise HTTPException(503, "Metrica OAuth credentials are invalid") from None
+        if client_id != row.oauth_client_id or not secret:
+            raise HTTPException(503, "Metrica OAuth credentials are invalid")
+        return client_id, secret
+    return settings.metrica_client_id, settings.metrica_client_secret.get_secret_value()
+
+
+def require_config(row: MetricaIntegration) -> tuple[str, str]:
+    vault()
+    client_id, secret = oauth_credentials(row)
+    if not client_id or not secret:
         raise HTTPException(503, "Metrica OAuth is not configured")
+    return client_id, secret
+
+
+def configured(row: MetricaIntegration) -> bool:
+    try:
+        require_config(row)
+    except HTTPException:
+        return False
+    return True
 
 
 def encrypt(value: str) -> str:
@@ -216,9 +256,11 @@ async def integration(db: AsyncSession, lock: bool = False) -> MetricaIntegratio
 
 
 def status_of(row: MetricaIntegration, owner: str) -> Status:
-    ready = configured()
+    ready = configured(row)
     return Status(
         configured=ready,
+        vault_available=vault_available(),
+        client_id=row.oauth_client_id or settings.metrica_client_id or None,
         connected=ready and bool(row.access),
         pending=bool(
             row.pending_verifier
@@ -290,16 +332,16 @@ async def request_json[T: BaseModel](
     return result
 
 
-async def exchange_token(form: dict[str, str]) -> TokenResponse:
-    require_config()
+async def exchange_token(row: MetricaIntegration, form: dict[str, str]) -> TokenResponse:
+    client_id, secret = require_config(row)
     return await request_json(
         "POST",
         OAUTH + "/token",
         TokenResponse,
         form={
             **form,
-            "client_id": settings.metrica_client_id,
-            "client_secret": settings.metrica_client_secret.get_secret_value(),
+            "client_id": client_id,
+            "client_secret": secret,
         },
     )
 
@@ -318,16 +360,16 @@ def store_token(
 
 
 async def credentials() -> tuple[str, str | None]:
-    require_config()
     async with sessions() as db, db.begin():
         row = await integration(db, lock=True)
+        require_config(row)
         if not row.access:
             raise HTTPException(409, "Metrica is not connected")
         if row.expires_at is None or row.expires_at <= datetime.now(UTC) + timedelta(seconds=60):
             if not row.refresh:
                 raise HTTPException(409, "Metrica token expired; reconnect")
             refreshed = await exchange_token(
-                {"grant_type": "refresh_token", "refresh_token": decrypt(row.refresh)}
+                row, {"grant_type": "refresh_token", "refresh_token": decrypt(row.refresh)}
             )
             store_token(row, refreshed, preserve_refresh=True)
         if not row.access:
@@ -342,15 +384,39 @@ async def status(request: Request, response: Response, _: Actor) -> Status:
         return status_of(await integration(db), session_key(request))
 
 
+@router.put("/oauth", response_model=Status, dependencies=[Depends(same_origin)])
+async def save_oauth(
+    payload: OAuthInput, request: Request, response: Response, actor: Actor
+) -> Status:
+    response.headers["Cache-Control"] = "no-store"
+    vault()
+    verified = await reauthenticate(request, payload.password)
+    async with sessions() as db, db.begin():
+        await verify_account(db, request, verified)
+        row = await integration(db, lock=True)
+        secret = payload.client_secret.get_secret_value()
+        if not secret.isascii() or any(c.isspace() for c in secret):
+            raise HTTPException(422, "Invalid OAuth client secret")
+        # Changing the OAuth client invalidates the previous grant and pending PKCE exchange.
+        row.oauth_client_id = payload.client_id
+        row.oauth_client_secret = encrypt(payload.client_id + ":" + secret)
+        row.access = row.refresh = row.counter_id = None
+        row.expires_at = None
+        clear_pending(row)
+        record(db, actor, "metrica.oauth.updated", "metrica")
+        cache.clear()
+        return status_of(row, session_key(request))
+
+
 @router.post("/connect", response_model=ConnectView, dependencies=[Depends(same_origin)])
 async def connect(request: Request, response: Response, actor: Actor) -> ConnectView:
-    require_config()
     response.headers["Cache-Control"] = "no-store"
     verifier = secrets.token_urlsafe(48)
     expires = datetime.now(UTC) + timedelta(minutes=10)
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
         row = await integration(db, lock=True)
+        client_id, _ = require_config(row)
         row.pending_session = session_key(request)
         row.pending_verifier = encrypt(verifier)
         row.pending_until = expires
@@ -360,7 +426,7 @@ async def connect(request: Request, response: Response, actor: Actor) -> Connect
         + urlencode(
             {
                 "response_type": "code",
-                "client_id": settings.metrica_client_id,
+                "client_id": client_id,
                 "redirect_uri": REDIRECT_URI,
                 "scope": "metrika:read",
                 "force_confirm": "yes",
@@ -389,11 +455,12 @@ async def exchange(
         ):
             raise HTTPException(409, "Start a new OAuth connection")
         result = await exchange_token(
+            row,
             {
                 "grant_type": "authorization_code",
                 "code": payload.code,
                 "code_verifier": decrypt(row.pending_verifier),
-            }
+            },
         )
         clear_pending(row)
         store_token(row, result)

@@ -25,7 +25,10 @@ from app.payments.contracts import Amount, ProviderPayment
 from app.payments.models import FinanceEvent, PaymentOrder, RefundOperation
 from app.payments.provider import ProviderUnavailable, mock_payment
 from app.payments.refund_provider import ProviderRefund
+from app.payments.refund_service import router as regression_router
 from app.payments.service import apply
+
+app.include_router(regression_router)
 
 SHOP = "contract-fixture-shop"
 

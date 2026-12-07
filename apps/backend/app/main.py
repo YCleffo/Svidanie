@@ -11,6 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.admin.analytics import router as analytics_router
 from app.admin.creators import router as creators_router
+from app.admin.installation import router as installation_router
 from app.admin.metrica import router as metrica_router
 from app.admin.operations import router as operations_router
 from app.admin.router import router as admin_router
@@ -20,6 +21,7 @@ from app.branding.router import router as branding_router
 from app.catalog.router import router as catalog_router
 from app.core.contracts import HealthResponse, ReadinessResponse
 from app.core.http import request_context
+from app.core.installation_gate import installation_gate
 from app.core.worker_health import BACKEND, reset
 from app.db import engine
 from app.engagement import router as engagement_router
@@ -39,7 +41,6 @@ from app.payments.credentials_router import router as payment_credentials_router
 from app.payments.finance_router import router as finance_router
 from app.payments.gifts import router as gifts_router
 from app.payments.promos import router as promotions_router
-from app.payments.refund_service import router as refund_router
 from app.payments.router import router as payments_router
 from app.payments.stars_receipts import receipt_loop
 from app.payments.stars_refund import router as stars_refund_router
@@ -75,7 +76,9 @@ app = FastAPI(
     openapi_url="/api/openapi.json",
     redoc_url=None,
 )
+app.middleware("http")(installation_gate)
 app.middleware("http")(request_context)
+app.include_router(installation_router)
 app.include_router(auth_router)
 app.include_router(admin_telegram_router)
 app.include_router(branding_router)
@@ -102,7 +105,6 @@ app.include_router(payment_credentials_router)
 app.include_router(stars_router)
 app.include_router(stars_refund_router)
 app.include_router(finance_router)
-app.include_router(refund_router)
 app.include_router(engagement_router)
 app.include_router(support_router)
 

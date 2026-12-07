@@ -37,6 +37,7 @@ services:
     secrets:
       - postgres_password
       - telegram_bot_token
+      - payment_credentials_key
     read_only: true
     tmpfs:
       - /tmp:mode=1777

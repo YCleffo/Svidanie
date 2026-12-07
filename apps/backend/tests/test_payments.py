@@ -35,6 +35,8 @@ async def test_provider_http_contract(monkeypatch: pytest.MonkeyPatch) -> None:
     from app.payments.provider import call
 
     monkeypatch.setattr(settings, "payment_mode", "yookassa_test")
+    monkeypatch.setattr(settings, "payment_test_guard", "isolated-ci-only")
+    monkeypatch.setattr(settings, "telegram_bot_token", "synthetic-test-token")
     monkeypatch.setattr(settings, "yookassa_shop_id", "synthetic-shop")
     monkeypatch.setattr(settings, "yookassa_secret_key", "test_synthetic")
     monkeypatch.setattr(settings, "payment_return_origin", "https://example.invalid")

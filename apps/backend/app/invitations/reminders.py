@@ -14,8 +14,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.router import same_origin, sessions
 from app.catalog.contracts import Contract
-from app.config import settings
-from app.core.telegram_test import creator_allowed
+from app.core.installation import telegram_settings
 from app.db import Base
 from app.identity.models import Creator
 from app.identity.router import CreatorView, me
@@ -140,7 +139,9 @@ async def get_reminder(invitation_id: UUID, owner: Owner, response: Response) ->
         creator = await db.get(Creator, owner.id)
         reminder = await db.get(MeetingReminder, invitation_id)
         return ReminderConfig(
-            available=bool(settings.bot_enabled and creator and creator.telegram_notifications),
+            available=bool(
+                telegram_settings().bot_enabled and creator and creator.telegram_notifications
+            ),
             reminder=view(reminder) if reminder else None,
         )
 
@@ -154,10 +155,10 @@ async def schedule_reminder(
         row = await owner_row(db, invitation_id, owner, True)
         creator = await db.get(Creator, owner.id)
         if (
-            not settings.bot_enabled
+            not telegram_settings().bot_enabled
             or not creator
             or not creator.telegram_notifications
-            or not creator_allowed(settings, creator.telegram_id)
+            or not 0 < creator.telegram_id < 2**52
         ):
             raise HTTPException(409, "Enable Telegram notifications first")
         meeting_at, due = validate_time(row, payload, now)
@@ -253,11 +254,7 @@ async def deliver_reminder(bot: Bot) -> None:
             return
         assert invitation is not None
         creator = await db.get(Creator, invitation.creator_id)
-        if (
-            not creator
-            or not creator.telegram_notifications
-            or not creator_allowed(settings, creator.telegram_id)
-        ):
+        if not creator or not creator.telegram_notifications or not 0 < creator.telegram_id < 2**52:
             reminder.status = "cancelled"
             return
         if now > reminder.due_at + timedelta(hours=1):

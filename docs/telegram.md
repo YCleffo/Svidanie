@@ -4,54 +4,30 @@ Lovrenta использует Telegram для входа авторов, зап�
 
 Контейнер bot получает обновления через исходящие HTTPS-запросы Bot API и отправляет ответы через тот же API. Mini App открывает HTTPS-адрес Lovrenta. Для polling контейнеру достаточно исходящего доступа к Telegram. [Bot API](https://core.telegram.org/bots/api#getting-updates).
 
-Настройте приложение и кнопку меню в [BotFather](https://t.me/BotFather). На сервере задайте TELEGRAM_WEBAPP_URL=https://lovrenta.ru/account, TELEGRAM_BOT_USERNAME без @, токен в файле секрета и включите TELEGRAM_AUTH_ENABLED и BOT_ENABLED. После запуска проверьте профиль, главное Mini App, меню, команды и webhook.
+Создайте бота в [BotFather](https://t.me/BotFather) и введите токен в `/admin/setup`. Сервер получает username через getMe и проверяет отсутствие webhook; бот загружает зашифрованный токен из БД, настраивает меню на канонический HTTPS-адрес и подтверждает polling. После завершения установки работают обычные обработчики. Главный Mini App при необходимости настройте в BotFather отдельно. Токен того же бота обновляется в админке без пересборки. В локальных окружениях сохраняется настройка через ENV.
 
 ```bash
 docker compose exec -T bot python -m bot.diagnostics
 ```
 
-## Изолированный стенд сайта и ЮKassa
+## Локальный запуск с обычным ботом
 
-Подготовьте отдельного бота основной сети Telegram, ngrok и разрешённый Telegram user ID. В локальном .env заполните TELEGRAM_TEST_BOT_TOKEN, TELEGRAM_TEST_USER_ID, TELEGRAM_TEST_ORIGIN и NGROK_AUTHTOKEN. Origin берётся из HTTPS-адреса туннеля.
-
-```powershell
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py doctor
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py identify
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py start
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py logs
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py stop
-```
-
-В отдельном терминале держите запущенным scripts/ops/telegram_test.py tunnel. Стенд использует проект svidanie-telegram-test, порт 18082 и выделенную БД. По умолчанию оплата выключена; владелец тестового стенда может заполнить ключи ЮKassa в его админке, либо в локальном .env по [руководству по платежам](payments.md). Скрипт сохраняет независимый ключ шифрования в .env.telegram-test. Stars и имитация оплаты отключены. Для платежей ЮKassa используйте обычный браузер, не Mini App.
-
-Если ngrok выдал новый HTTPS-адрес, передайте его команде start --origin https://<домен-ngrok>. Для первого входа в админку создайте отдельного администратора командой docker exec -it svidanie-telegram-test-backend-1 python -m app.auth.bootstrap test-admin и откройте /admin/login на HTTPS-адресе стенда. Проверьте вход, создание открытки, заказ, подтверждение оплаты, открытие ссылки получателем, ответ и уведомление. Для проверки новых платежей используйте новые черновики.
-
-## Изолированная тестовая сеть Telegram Stars
-
-Откройте отдельный [Test Server Telegram](https://core.telegram.org/bots/features#dedicated-test-environment), создайте тестовый аккаунт и бота через BotFather в этой сети. Не используйте токен обычного Telegram-бота. Заполните в .env:
-
-```dotenv
-TELEGRAM_STARS_TEST_BOT_TOKEN=
-TELEGRAM_STARS_TEST_USER_ID=
-TELEGRAM_STARS_TEST_ORIGIN=
-```
-
-Запустите туннель к порту 18083 в отдельном терминале. Используйте другой HTTPS-адрес, чем у стенда сайта.
+Укажите в `.env` токен и username бота, `BOT_ENABLED=true`, `TELEGRAM_AUTH_ENABLED=true`. Для имитации оплаты установите `PAYMENT_MODE=mock`; реальные платежи и Stars при этом выключены. Никакой персональный Telegram ID не нужен.
 
 ```powershell
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py tunnel --stars
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py identify --stars
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py doctor --stars
-.\.venv\Scripts\python.exe scripts/ops/telegram_test.py start --stars
+docker compose up -d --build --wait
+docker compose logs --tail=50 bot
 ```
 
-Скрипт использует отдельный проект svidanie-stars-test, БД svidanie_stars_test, отдельные образы и /test/ в Bot API. YooKassa здесь отключена. Оплата XTR и возвраты доступны только разрешённому тестовому аккаунту. Настройте Mini App тестового бота через BotFather и откройте её внутри клиента тестовой сети. Проверьте создание счёта, оплату, возврат, повторные события и восстановление после разрыва связи. Для остановки используйте stop --stars; данные стенда сохраняются.
+Откройте http://127.0.0.1:8077/account и войдите через Telegram. Для доступа с телефона или Mini App требуется публичный HTTPS-адрес, ведущий на тот же обычный сервер. Например, [ngrok](https://dashboard.ngrok.com/) можно направить на обычный порт командой `ngrok http 8077`. При наличии HTTPS задайте `SITE_ORIGIN`, `AUTH_ORIGINS` (один HTTPS-origin), `PAYMENT_RETURN_ORIGIN` (тот же origin), `AUTH_COOKIE_SECURE=true` и `TELEGRAM_WEBAPP_URL` (origin + /account); пересоздайте контейнеры. При смене домена обновите эти значения и при необходимости Main Mini App в BotFather. Не запускайте один токен одновременно на другом сервере.
+
+Покупка через обычный браузер или Mini App в mock-режиме идёт через стандартный заказ и имитацию подтверждения или отмены. На production цифровые покупки в Mini App выполняются через Stars, если они включены. Для обычного сайта используется ЮKassa.
 
 [Платежи](payments.md) · [Автоматические проверки](testing.md)
 
 ### Отложенная отправка открыток
 
-Для доставки нужен активный бот и единственный публичный HTTPS-origin (`AUTH_ORIGINS`), одинаковый для backend и bot. Бот принимает `/start delivery_…`, предлагает явное согласие, привязывает конкретный приватный чат и позволяет отказаться. Нельзя отправлять по произвольному username или Telegram ID. Очередь хранится в PostgreSQL, обрабатывается существующим outbox-циклом. Повтор разрешён только при явном Telegram RetryAfter; неоднозначный результат или сбой после начала отправки переводит запись в `uncertain`. Задержка более часа приводит к отказу от доставки. При тестировании используйте изолированный стенд и тестовый аккаунт.
+Для доставки нужен активный бот и единственный публичный HTTPS-origin (`AUTH_ORIGINS`), одинаковый для backend и bot. Бот принимает `/start delivery_…`, предлагает явное согласие, привязывает конкретный приватный чат и позволяет отказаться. Нельзя отправлять по произвольному username или Telegram ID. Очередь хранится в PostgreSQL, обрабатывается существующим outbox-циклом. Повтор разрешён только при явном Telegram RetryAfter; неоднозначный результат или сбой после начала отправки переводит запись в `uncertain`. Задержка более часа приводит к отказу от доставки.
 
 При включённом совместном согласовании первоначальный ответ уведомляет автора о предложении, а последующие действия получателя ставят уведомления в существующий outbox с ключом версии. Уведомления автору учитывают его настройки. Получатель проверяет новое предложение по исходной ссылке; автоматическая доставка ему уведомлений о переговорах пока не предусмотрена.
 

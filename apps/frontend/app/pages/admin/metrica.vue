@@ -1,25 +1,18 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import { RefreshCw, Download } from '@lucide/vue'
-import BasePasswordField from '~/components/ui/BasePasswordField.vue'
+import MetricaConnection from '~/components/admin/MetricaConnection.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
-import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
-import type { MetricaStatus, MetricaCounter, MetricaReport } from '#shared/types/metrica'
+import type { MetricaStatus, MetricaReport } from '#shared/types/metrica'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Яндекс Метрика' })
 const api = '/api/admin/metrica'
 const status = ref<MetricaStatus | null>(null)
-const counters = ref<MetricaCounter[]>([])
-const selectedCounter = ref('')
-const oauthUrl = ref('')
-const code = ref('')
 const busy = ref(false)
 const error = ref('')
-const info = ref('')
-const disconnectDialog = ref(false)
 const report = ref<MetricaReport | null>(null)
 const trend = ref<MetricaReport | null>(null)
 const tab = ref('overview')
@@ -64,14 +57,10 @@ function errorMessage(caught: unknown) {
 }
 async function run(action: () => Promise<void>) {
   if (busy.value) return
-  busy.value = true; error.value = ''; info.value = ''
+  busy.value = true; error.value = ''
   try { await action() }
   catch (caught) { error.value = errorMessage(caught) }
   finally { busy.value = false }
-}
-async function loadCounters() {
-  counters.value = await $fetch<MetricaCounter[]>(api + '/counters')
-  selectedCounter.value = status.value?.counter_id ?? ''
 }
 async function fetchReport(force = false) {
   if (!status.value?.counter_id) return
@@ -86,46 +75,10 @@ async function fetchReport(force = false) {
     trend.value = report.value
   }
 }
-async function initialize() {
-  await run(async () => {
-    status.value = await $fetch<MetricaStatus>(api + '/status')
-    if (status.value.connected) {
-      await loadCounters()
-      await fetchReport()
-    }
-  })
-}
-async function connect() {
-  await run(async () => {
-    const result = await $fetch<{ url: string }>(api + '/connect', { method: 'POST' })
-    oauthUrl.value = result.url
-    status.value = await $fetch<MetricaStatus>(api + '/status')
-  })
-}
-async function exchange() {
-  await run(async () => {
-    const entered = code.value.trim()
-    code.value = ''
-    status.value = await $fetch<MetricaStatus>(api + '/exchange', { method: 'POST', body: { code: entered } })
-    oauthUrl.value = ''; report.value = null; trend.value = null
-    await loadCounters()
-    info.value = 'Яндекс подключён. Выберите счётчик.'
-  })
-}
-async function disconnect() {
-  await run(async () => {
-    status.value = await $fetch<MetricaStatus>(api + '/disconnect', { method: 'POST' })
-    counters.value = []; selectedCounter.value = ''; oauthUrl.value = ''; code.value = ''; report.value = null; trend.value = null
-    disconnectDialog.value = false
-    info.value = 'Интеграция отключена. При необходимости отзовите доступ в Яндекс ID.'
-  })
-}
-async function saveCounter() {
-  await run(async () => {
-    status.value = await $fetch<MetricaStatus>(api + '/counter', { method: 'PUT', body: { counter_id: selectedCounter.value } })
-    offset.value = 1
-    await fetchReport()
-  })
+async function connectionChanged(value: MetricaStatus | null) {
+  status.value = value
+  report.value = null; trend.value = null; offset.value = 1
+  if (value?.connected && value.counter_id) await run(() => fetchReport())
 }
 function refresh(force = false) { return run(() => fetchReport(force)) }
 function selectTab(key: string) {
@@ -166,38 +119,13 @@ function exportCsv() {
   const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map(row => row.map(escape).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' }))
   const anchor = document.createElement('a'); anchor.href = url; anchor.download = 'metrica-' + tab.value + '-' + start.value + '-' + end.value + '.csv'; anchor.click(); setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
-onMounted(initialize)
 </script>
 
 <template>
   <main class="admin-page metrica-page">
     <AdminPageHeader title="Яндекс Метрика" description="Посещаемость, аудитория, источники и конверсии." />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
-    <BaseButton v-if="error && !status" variant="secondary" :disabled="busy" @click="initialize">Повторить загрузку</BaseButton>
-    <BaseNotice v-if="info" kind="success">{{ info }}</BaseNotice>
-    <section class="editor-panel editor-content metrica-connection">
-      <div class="metrica-heading"><div><h2>Подключение</h2><p class="metrica-muted">{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить статус" title="Обновить статус" @click="initialize"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></div>
-      <p v-if="status && !status.configured">Настройте OAuth-приложение с правами metrika:read и серверными переменными METRICA_CLIENT_ID, METRICA_CLIENT_SECRET, METRICA_ENCRYPTION_KEY.</p>
-      <template v-if="status?.configured">
-        <div class="metrica-actions">
-          <BaseButton :disabled="busy" @click="connect">{{ status.connected ? 'Подключить другой аккаунт' : 'Подключить Яндекс' }}</BaseButton>
-          <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnectDialog = true">Отключить</BaseButton>
-        </div>
-        <div v-if="status.pending" class="metrica-oauth">
-          <p>Откройте страницу авторизации Яндекса и вставьте полученный код. Он действует 10 минут.</p>
-          <a v-if="oauthUrl" :href="oauthUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary">Открыть Яндекс ↗</a>
-          <form class="metrica-actions" @submit.prevent="exchange">
-            <BasePasswordField v-model="code"  label="Код подтверждения" maxlength="1024" autocomplete="off" :disabled="busy" placeholder="Вставьте код подтверждения" />
-            <BaseButton type="submit" :disabled="busy || !code.trim()">Подтвердить</BaseButton>
-          </form>
-        </div>
-        <div v-if="status.connected" class="metrica-counter">
-          <label class="field">Счётчик Метрики<select v-model="selectedCounter" class="ui-input" :disabled="busy"><option value="">Выберите счётчик</option><option v-for="item in counters" :key="item.id" :value="String(item.id)">{{ item.name }} · {{ item.site || item.id }}</option></select></label>
-          <BaseButton variant="secondary" :disabled="busy || !selectedCounter || selectedCounter === status.counter_id" @click="saveCounter">Сохранить</BaseButton>
-        </div>
-        <small v-if="status.expires_at" class="metrica-muted">Токен действует до {{ new Date(status.expires_at).toLocaleString('ru-RU') }}. Обновляется сервером автоматически, если доступно.</small>
-      </template>
-    </section>
+    <MetricaConnection @changed="connectionChanged" />
     <template v-if="status?.connected && status.counter_id">
       <section class="editor-panel editor-content metrica-filters">
         <div class="metrica-heading"><h2>Период отчёта</h2><div class="metrica-actions"><BaseButton icon-only variant="secondary" :loading="busy" :disabled="!validPeriod" aria-label="Обновить данные" title="Обновить данные" @click="refresh(true)"><RefreshCw :size="19" aria-hidden="true" /></BaseButton><BaseButton icon-only variant="secondary" :disabled="busy || !report" aria-label="Скачать CSV" title="Скачать CSV" @click="exportCsv"><Download :size="19" aria-hidden="true" /></BaseButton></div></div>
@@ -240,11 +168,7 @@ onMounted(initialize)
       </div>
     </template>
     <p class="metrica-muted">Токены не передаются в браузер. Отчёты кешируются на сервере до 10 минут. Аналитический счётчик на публичные страницы этим разделом не устанавливается.</p>
-    <BaseDialog v-model="disconnectDialog" title="Отключение Яндекс Метрики" :close-disabled="busy">
-      <p>Удалить сохранённые токены и отключить интеграцию с Яндекс Метрикой?</p>
-      <BaseButton :loading="busy" @click="disconnect">Подтвердить</BaseButton>
-      <BaseButton variant="secondary" :disabled="busy" @click="disconnectDialog = false">Отмена</BaseButton>
-    </BaseDialog>
+
   </main>
 </template>
 

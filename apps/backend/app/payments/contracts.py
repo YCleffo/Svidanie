@@ -121,7 +121,6 @@ class PaymentConfig(Contract):
     available: bool
     addons: list[AddonTariff] = Field(default_factory=list[AddonTariff])
     validity_days: Literal[30] = 30
-    test_refunds_available: bool = False
 
 
 class ProviderModel(BaseModel):

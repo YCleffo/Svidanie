@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.router import same_origin, sessions
 from app.auth.security import new_token, token_digest
 from app.config import settings
-from app.core.telegram_test import creator_allowed
+from app.core.installation import telegram_settings
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
 from app.identity.security import validate_init_data
 from app.identity.service import upsert_creator
@@ -47,9 +47,9 @@ class PollView(BaseModel):
 
 def enabled() -> bool:
     return bool(
-        settings.telegram_auth_enabled
-        and settings.telegram_bot_token
-        and re.fullmatch(r"[A-Za-z0-9_]{5,32}", settings.telegram_bot_username)
+        telegram_settings().telegram_auth_enabled
+        and telegram_settings().telegram_bot_token
+        and re.fullmatch(r"[A-Za-z0-9_]{5,32}", telegram_settings().telegram_bot_username)
     )
 
 
@@ -101,7 +101,7 @@ async def issue(
 async def status() -> dict[str, bool | str | None]:
     return {
         "telegram_enabled": enabled(),
-        "telegram_bot_username": settings.telegram_bot_username if enabled() else None,
+        "telegram_bot_username": telegram_settings().telegram_bot_username if enabled() else None,
     }
 
 
@@ -112,7 +112,7 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
     fresh = True
     try:
         identity, digest = validate_init_data(
-            payload.init_data, settings.telegram_bot_token, int(now.timestamp())
+            payload.init_data, telegram_settings().telegram_bot_token, int(now.timestamp())
         )
     except (ValueError, KeyError):
         # Old signed launch data may only confirm an already valid session.
@@ -121,14 +121,12 @@ async def miniapp(payload: InitData, request: Request, response: Response) -> No
         try:
             identity, digest = validate_init_data(
                 payload.init_data,
-                settings.telegram_bot_token,
+                telegram_settings().telegram_bot_token,
                 int(now.timestamp()),
                 max_age=SESSION_SECONDS,
             )
         except (ValueError, KeyError) as exc:
             raise HTTPException(401, "Invalid Telegram data") from exc
-    if not creator_allowed(settings, identity.id):
-        raise HTTPException(403, "This Telegram account is not configured for the test")
     async with sessions() as db, db.begin():
         current = read_cookie(request, COOKIE)
         matching = None
@@ -183,7 +181,9 @@ async def challenge(request: Request, response: Response) -> ChallengeView:
             )
         )
     cookie(response, CHALLENGE, browser, 300)
-    return ChallengeView(url=f"https://t.me/{settings.telegram_bot_username}?start=login_{code}")
+    return ChallengeView(
+        url=f"https://t.me/{telegram_settings().telegram_bot_username}?start=login_{code}"
+    )
 
 
 @router.post("/poll", dependencies=[Depends(same_origin)])
@@ -204,7 +204,7 @@ async def poll(request: Request, response: Response) -> PollView:
         creator = await db.scalar(
             select(Creator).where(Creator.id == initial.creator_id).with_for_update()
         )
-        if creator is None or not creator_allowed(settings, creator.telegram_id):
+        if creator is None:
             return PollView(status="expired")
         row = await db.scalar(query.with_for_update().execution_options(populate_existing=True))
         if row is None or row.expires_at <= datetime.now(UTC) or row.creator_id != creator.id:
@@ -235,8 +235,6 @@ async def me(request: Request) -> CreatorView:
         if result is None:
             raise HTTPException(401, "Authentication required")
         creator, miniapp = result
-        if not creator_allowed(settings, creator.telegram_id):
-            raise HTTPException(403, "This Telegram account is not configured for the test")
         return CreatorView(
             id=creator.id,
             display_name=creator.display_name,

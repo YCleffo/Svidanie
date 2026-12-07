@@ -6,9 +6,8 @@ import httpx
 from pydantic import ValidationError
 
 from app.config import Settings, settings
-from app.core.telegram_test import TEST_GUARD, manual_test_environment
 from app.payments.contracts import Mode, ProviderPayment
-from app.payments.credentials import runtime_config
+from app.payments.credentials import fixture_allowed, runtime_config
 from app.payments.models import PaymentOrder
 
 API = "https://api.yookassa.ru/v3/payments"
@@ -20,15 +19,18 @@ class ProviderUnavailable(Exception):
 
 def configured_mode(config: Settings) -> Mode:
     value = config.payment_mode
-    if (
-        value == "mock"
-        and config.deployment_mode == "local"
-        and config.payment_test_guard == "isolated-ci-only"
-        and config.telegram_bot_token == "synthetic-test-token"
-    ):
-        return "mock"
-    if config.payment_test_guard == TEST_GUARD and not manual_test_environment(config):
-        return "disabled"
+    if value == "mock":
+        return (
+            "mock"
+            if (
+                config.deployment_mode == "local"
+                and not config.telegram_stars_enabled
+                and not config.telegram_stars_refunds_enabled
+                and not config.payment_live_approved
+                and not config.payment_fiscal_external_confirmed
+            )
+            else "disabled"
+        )
     try:
         origin = urlsplit(config.payment_return_origin)
         _ = origin.port
@@ -48,7 +50,7 @@ def configured_mode(config: Settings) -> Mode:
     if (
         configured
         and value == "yookassa_test"
-        and config.deployment_mode == "local"
+        and fixture_allowed(config)
         and config.yookassa_secret_key.startswith("test_")
     ):
         return "yookassa_test"

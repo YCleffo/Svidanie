@@ -4,7 +4,6 @@ import re
 from urllib.parse import urlsplit
 
 from app.config import Settings, settings
-from app.core.telegram_test import TEST_GUARD, manual_test_environment
 from app.payments.credentials import has_vault, vault
 from app.payments.provider import configured_mode
 
@@ -16,14 +15,10 @@ def validate(config: Settings) -> None:
         except (ValueError, UnicodeError):
             raise RuntimeError("Invalid merchant vault encryption key") from None
     if config.deployment_mode == "local":
-        if (
-            config.telegram_api_test
-            or config.telegram_stars_enabled
-            or config.telegram_stars_refunds_enabled
-        ) and not (config.telegram_api_test and manual_test_environment(config)):
-            raise RuntimeError("Local Stars require an isolated Telegram test API environment")
-        if config.payment_test_guard == TEST_GUARD and not manual_test_environment(config):
-            raise RuntimeError("Invalid Telegram test configuration")
+        if config.payment_test_guard and config.payment_test_guard != "isolated-ci-only":
+            raise RuntimeError("Obsolete payment guard")
+        if config.telegram_stars_enabled or config.telegram_stars_refunds_enabled:
+            raise RuntimeError("Stars require production")
         if config.payment_mode not in ("disabled", "mock", "yookassa_test", "yookassa_live"):
             raise RuntimeError("Unknown payment mode")
         if config.payment_mode != "disabled" and configured_mode(config) != config.payment_mode:
@@ -31,8 +26,6 @@ def validate(config: Settings) -> None:
         if config.payment_test_refunds_enabled and config.payment_mode != "yookassa_test":
             raise RuntimeError("Test refunds require the test shop")
         return
-    if config.telegram_api_test:
-        raise RuntimeError("Telegram test API is prohibited in production")
     if config.deployment_mode != "production":
         raise RuntimeError("Unknown deployment mode")
     origin = config.auth_origins
@@ -65,9 +58,15 @@ def validate(config: Settings) -> None:
     if config.payment_mode not in ("disabled", "yookassa_live") or config.payment_test_guard:
         raise RuntimeError("Test and synthetic payment modes are prohibited in production")
     if config.payment_mode == "yookassa_live" and configured_mode(config) != "yookassa_live":
-        # A server can boot before owners have entered merchant credentials, but only with all live policy gates already approved.
+        # The wizard verifies credentials and records explicit live/fiscal approval in the DB.
+        # Allow boot with a vault but no legacy direct credentials; runtime remains disabled.
         candidate = config.model_copy(
-            update={"yookassa_shop_id": "vault", "yookassa_secret_key": "live_pending"}
+            update={
+                "yookassa_shop_id": "vault",
+                "yookassa_secret_key": "live_pending",
+                "payment_live_approved": True,
+                "payment_fiscal_external_confirmed": True,
+            }
         )
         if not (
             has_vault(config)
@@ -80,7 +79,9 @@ def validate(config: Settings) -> None:
         raise RuntimeError("Test refunds are prohibited in production")
     if config.telegram_stars_refunds_enabled and not config.telegram_stars_enabled:
         raise RuntimeError("Stars refunds require Stars checkout")
-    if config.telegram_stars_enabled and not (config.telegram_auth_enabled and config.bot_enabled):
+    if config.telegram_stars_enabled and not (
+        (config.telegram_auth_enabled and config.bot_enabled) or has_vault(config)
+    ):
         raise RuntimeError("Stars requires configured Telegram identity and enabled bot")
     if config.telegram_auth_enabled and (
         not config.telegram_bot_token

@@ -10,10 +10,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.router import sessions
 from app.config import Settings, settings
-from app.core.telegram_test import manual_test_environment
+from app.core.installation import installation_required, read_installation
 from app.db import Base
 
-MerchantMode = Literal["yookassa_test", "yookassa_live"]
+MerchantMode = Literal["yookassa_live"]
 logger = logging.getLogger(__name__)
 LOCK_ID = 612050038
 
@@ -36,27 +36,23 @@ def has_vault(config: Settings = settings) -> bool:
 
 
 def target_mode(config: Settings = settings) -> MerchantMode | None:
-    if config.payment_mode == "yookassa_test":
-        return "yookassa_test"
     if config.payment_mode == "yookassa_live":
         return "yookassa_live"
-    if (
-        config.payment_mode == "disabled"
-        and not config.telegram_api_test
-        and manual_test_environment(config)
-    ):
-        return "yookassa_test"
     return None
 
 
-def allowed_modes(config: Settings = settings) -> tuple[MerchantMode, ...]:
-    if config.telegram_api_test or config.payment_mode == "mock":
-        return ()
-    if config.deployment_mode == "production":
-        return ("yookassa_live",)
-    if manual_test_environment(config):
-        return ("yookassa_test",)
-    return ("yookassa_test", "yookassa_live")
+def fixture_allowed(config: Settings) -> bool:
+    return (
+        config.deployment_mode == "local"
+        and config.payment_test_guard == "isolated-ci-only"
+        and config.telegram_bot_token == "synthetic-test-token"
+        and not config.bot_enabled
+        and not config.telegram_stars_enabled
+    )
+
+
+def allowed_modes() -> tuple[MerchantMode, ...]:
+    return ("yookassa_live",)
 
 
 def encrypt_key(mode: str, shop_id: str, secret: str) -> str:
@@ -81,13 +77,13 @@ async def lock_configuration(db: AsyncSession, *, exclusive: bool = False) -> No
         await db.execute(text(query), {"key": LOCK_ID})
 
 
-async def runtime_config(db: AsyncSession | None = None) -> Settings:
+async def merchant_config(db: AsyncSession | None = None) -> Settings:
     selected = target_mode()
     if selected is None or not has_vault():
         return settings
     if db is None:
         async with sessions() as session:
-            return await runtime_config(session)
+            return await merchant_config(session)
     row = await db.get(MerchantCredential, selected)
     if row is None:
         return settings
@@ -103,7 +99,37 @@ async def runtime_config(db: AsyncSession | None = None) -> Settings:
             "payment_mode": selected,
             "yookassa_shop_id": row.shop_id,
             "yookassa_secret_key": secret,
-            "payment_test_refunds_enabled": selected == "yookassa_test"
-            and (settings.payment_test_refunds_enabled or manual_test_environment(settings)),
+        }
+    )
+
+
+async def runtime_config(db: AsyncSession | None = None) -> Settings:
+    if settings.deployment_mode != "production":
+        if settings.payment_mode == "mock":
+            # Never simulate payments on an already installed production database,
+            # even if an operator accidentally starts it with the local Compose file.
+            row = await read_installation(db)
+            if row is not None and (
+                row.completed_at is not None or row.payments_approved_at is not None
+            ):
+                return settings.model_copy(update={"payment_mode": "disabled"})
+        return await merchant_config(db)
+    if db is None:
+        async with sessions() as session:
+            return await runtime_config(session)
+    if installation_required(await read_installation(db), settings):
+        return settings.model_copy(
+            update={
+                "payment_mode": "disabled",
+                "payment_live_approved": False,
+                "payment_fiscal_external_confirmed": False,
+            }
+        )
+    config = await merchant_config(db)
+    # Explicit, password-confirmed installation approval never overrides the ENV kill switch.
+    return config.model_copy(
+        update={
+            "payment_live_approved": True,
+            "payment_fiscal_external_confirmed": True,
         }
     )

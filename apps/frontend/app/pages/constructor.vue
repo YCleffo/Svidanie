@@ -714,7 +714,6 @@ async function restartDraft() {
           <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
 
-          <BaseNotice v-if="payment?.test_environment" kind="info">Тестовая сеть Telegram Stars.</BaseNotice>
           <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовый магазин ЮKassa — оплата без списания реальных денег.</BaseNotice>
           <p class="publication-price constructor-final-price" aria-live="polite">
             Создание и предпросмотр бесплатны.

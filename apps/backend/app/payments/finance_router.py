@@ -79,7 +79,7 @@ async def events(
 async def refund(order_id: UUID, payload: RefundRequest, actor: Actor) -> RefundView:
     # Only guarded mock payments. No outbound money-moving call is implemented.
     if not payload.confirm or await runtime_mode() != "mock":
-        raise HTTPException(409, "Only isolated mock refunds are enabled")
+        raise HTTPException(409, "Only local mock refunds are enabled")
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
         initial = await db.get(PaymentOrder, order_id)

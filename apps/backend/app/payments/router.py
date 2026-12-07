@@ -65,8 +65,6 @@ async def config() -> PaymentConfig:
             mode=selected,
             tariff=TariffView.model_validate(row, from_attributes=True),
             available=selected != "disabled" and row.enabled,
-            test_refunds_available=selected == "yookassa_test"
-            and runtime.payment_test_refunds_enabled,
         )
 
 

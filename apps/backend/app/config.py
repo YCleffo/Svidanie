@@ -23,8 +23,6 @@ class Settings(BaseSettings):
     telegram_auth_enabled: bool = False
     telegram_bot_token: str = ""
     telegram_bot_username: str = ""
-    telegram_test_user_id: int = 0
-    telegram_api_test: bool = False
     telegram_stars_enabled: bool = False
     telegram_stars_refunds_enabled: bool = False
     payment_credentials_key: SecretStr = SecretStr("")

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 test('publication price is only shown on the final constructor step', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.route('**/api/payments/config', route => route.fulfill({
-    json: { mode: 'disabled', tariff: { amount_minor: 43210, label: 'Publication', enabled: true, revision: 1 }, available: false, validity_days: 30, addons: [], test_refunds_available: false },
+    json: { mode: 'disabled', tariff: { amount_minor: 43210, label: 'Publication', enabled: true, revision: 1 }, available: false, validity_days: 30, addons: [] },
   }))
   await page.goto('/')
   await expect(page.locator('main')).not.toContainText('₽')

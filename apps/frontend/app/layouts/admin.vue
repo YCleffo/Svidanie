@@ -3,10 +3,12 @@ import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, Ex
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
+import type { InstallationPublic } from '#shared/types/installation'
 
 const { branding, displayName } = useBranding()
 const account = useState<AccountView | null>('admin-account', () => null)
 const pending = ref(true)
+const setupRequired = useState<boolean>('installation-required', () => false)
 const error = ref('')
 const route = useRoute()
 const mobile = ref(false)
@@ -37,6 +39,7 @@ onBeforeUnmount(() => {
 watch(() => route.path, closeMobile)
 const links = [
   { to: '/admin', label: 'Обзор', icon: LayoutDashboard },
+  { to: '/admin/setup', label: 'Настройка сервиса', icon: ShieldCheck },
   { to: '/admin/community', label: 'Отзывы и партнёры', icon: MessageSquareHeart },
   { to: '/admin/branding', label: 'Настройки бренда', icon: Palette },
   { to: '/admin/profile', label: 'Мой профиль', icon: UserRound },
@@ -53,12 +56,16 @@ const links = [
   { to: '/admin/legal', label: 'Юридические документы', icon: FileText },
   { to: '/admin/audit', label: 'Журнал изменений', icon: History },
 ]
+const visibleLinks = computed(() => setupRequired.value ? links.filter(link => ['/admin/setup', '/admin/legal'].includes(link.to)) : links)
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 async function verify() {
   pending.value = true
   error.value = ''
   try {
     account.value = await $fetch<AccountView>('/api/auth/me')
+    const setup = await $fetch<InstallationPublic>('/internal/installation', { retry: 0 })
+    setupRequired.value = setup.required
+    if (setup.required && !['/admin/setup', '/admin/legal'].includes(route.path)) await navigateTo('/admin/setup', { replace: true })
   } catch (caught) {
     account.value = null
     const response = caught as { statusCode?: number, status?: number }
@@ -85,12 +92,12 @@ async function logout() {
       <div class="admin-brand"><div class="brand brand-centered"><img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="88" height="88"><strong v-else class="brand-name">{{ displayName }}</strong></div></div>
       </div>
       <nav id="admin-navigation" class="admin-nav" aria-label="Разделы управления">
-        <NuxtLink v-for="link in links" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion"><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
+        <NuxtLink v-for="link in visibleLinks" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion"><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
       </nav>
       <div class="admin-sidebar-actions">
         <div class="admin-profile" aria-label="Текущий аккаунт">
           <strong class="admin-profile-login" :title="account.login">{{ account.login }}</strong>
-          <NuxtLink to="/" class="admin-profile-action" aria-label="На сайт" title="На сайт"><ExternalLink :size="18" aria-hidden="true" /></NuxtLink>
+          <NuxtLink v-if="!setupRequired" to="/" class="admin-profile-action" aria-label="На сайт" title="На сайт"><ExternalLink :size="18" aria-hidden="true" /></NuxtLink>
           <button type="button" class="admin-profile-action" aria-label="Выйти" title="Выйти" @click="logout"><LogOut :size="18" aria-hidden="true" /></button>
         </div>
       </div>
@@ -103,7 +110,7 @@ async function logout() {
     <section v-else-if="error" class="editor-panel editor-content">
       <BaseNotice kind="error">{{ error }}</BaseNotice>
       <BaseButton block @click="verify">Повторить проверку</BaseButton>
-      <NuxtLink to="/" class="back-link">На главную</NuxtLink>
+      <NuxtLink v-if="!setupRequired" to="/" class="back-link">На главную</NuxtLink>
     </section>
     <p v-else role="status">Переходим ко входу…</p>
   </main>

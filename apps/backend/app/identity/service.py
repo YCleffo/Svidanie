@@ -7,8 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.router import sessions
 from app.auth.security import token_digest
-from app.config import settings
-from app.core.telegram_test import creator_allowed
 from app.identity.models import Creator, LoginChallenge
 from app.identity.security import TelegramIdentity
 
@@ -42,8 +40,6 @@ async def cancel(code: str) -> None:
 
 
 async def approve(code: str, identity: TelegramIdentity) -> bool:
-    if not creator_allowed(settings, identity.id):
-        return False
     async with sessions() as db, db.begin():
         row = await db.scalar(
             select(LoginChallenge)

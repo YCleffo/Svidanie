@@ -453,7 +453,6 @@ async function copy(row: Invitation) {
     <MotionToggle />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <GiftCertificatesPanel :config="paymentConfig" :orders="orders" :disabled="paymentLocked" :payment-blocked="telegramPaymentBlocked" :telegram="telegram.active.value" @changed="refreshGifts" @refresh="refreshPayment" @stars="openStarsInvoice" @simulate="simulatePayment" />
-    <BaseNotice v-if="paymentConfig?.test_environment" kind="info">Тестовая сеть Telegram. Используются тестовые Stars.</BaseNotice>
     <BaseNotice v-if="paymentConfig?.mode === 'yookassa_test'" kind="info">Тестовая оплата ЮKassa. Используйте только тестовую карту, реальные деньги не списываются.</BaseNotice>
     <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
     <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>

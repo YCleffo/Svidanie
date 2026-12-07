@@ -155,6 +155,10 @@ async def reconcile(
         )
         if order is None:
             raise HTTPException(404, "Order not found")
+        if simulated is not None and order.mode != "mock":
+            raise HTTPException(409, "Only mock orders can be simulated")
+        if webhook_id is not None and order.mode == "mock":
+            raise HTTPException(409, "Mock orders cannot accept provider notifications")
         if order.status in ("succeeded", "canceled"):
             return view(order)
         if webhook_id is not None and order.provider_id not in (None, webhook_id):
@@ -316,7 +320,7 @@ async def prepare_order(
                 payload.currency,
                 scope_for(
                     selected,
-                    config.deployment_mode == "production" and not config.telegram_api_test,
+                    config.deployment_mode == "production",
                 ),
             )
         if quote_only:

@@ -2,7 +2,6 @@ import pytest
 
 from app.config import Settings
 from app.core.preflight import validate
-from app.core.telegram_test import creator_allowed, manual_test_environment
 
 
 def production(**overrides: object) -> Settings:
@@ -59,95 +58,61 @@ def test_production_rejects_unsafe_config(overrides: dict[str, object]) -> None:
         validate(production(**overrides))
 
 
-def telegram_test(**overrides: object) -> Settings:
-    origin = "https://fixture.ngrok-free.dev"
-    values: dict[str, object] = {
-        "deployment_mode": "local",
-        "postgres_db": "svidanie_telegram_test",
-        "payment_mode": "disabled",
-        "payment_test_guard": "telegram-ngrok-only",
-        "telegram_bot_token": "123456:fictional-fixture",
-        "telegram_bot_username": "fixture_bot",
-        "telegram_test_user_id": 42,
-        "bot_enabled": True,
-        "telegram_auth_enabled": True,
-        "auth_cookie_secure": True,
-        "auth_origins": origin,
-        "payment_return_origin": origin,
-        "yookassa_secret_key": "",
-        "telegram_stars_enabled": False,
-    }
-    values.update(overrides)
-    return Settings.model_validate(values)
-
-
-def test_telegram_test_runs_for_only_the_configured_creator() -> None:
-    config = telegram_test()
-    validate(config)
-    assert manual_test_environment(config)
-    assert creator_allowed(config, 42)
-    assert not creator_allowed(config, 43)
-    assert creator_allowed(production(), 43)
-
-
-@pytest.mark.parametrize(
-    "overrides",
-    [
-        {"deployment_mode": "production"},
-        {"postgres_db": "svidanie"},
-        {"auth_cookie_secure": False},
-        {"auth_origins": "https://example.com", "payment_return_origin": "https://example.com"},
-        {"payment_return_origin": "https://other.ngrok-free.dev"},
-        {"telegram_test_user_id": 0},
-        {"telegram_bot_token": "synthetic-test-token"},
-        {"telegram_stars_enabled": True},
-        {"yookassa_secret_key": "test_fixture"},
-        {"payment_mode": "mock"},
-        {"payment_mode": "yookassa_test"},
-        {"payment_test_refunds_enabled": True},
-    ],
-)
-def test_telegram_test_rejects_misconfigured_stand(overrides: dict[str, object]) -> None:
-    config = telegram_test(**overrides)
-    assert not manual_test_environment(config)
-    assert not creator_allowed(config, 42)
-    with pytest.raises(RuntimeError):
-        validate(config)
-
-
-def test_manual_sandbox_and_production_payment_gates() -> None:
+@pytest.mark.parametrize("origin", ["http://localhost:8077", "https://fixture.ngrok-free.dev"])
+def test_mock_uses_normal_local_configuration(origin: str) -> None:
     from app.payments.provider import configured_mode
 
-    config = telegram_test(
-        payment_mode="yookassa_test",
-        yookassa_shop_id="123456",
-        yookassa_secret_key="test_fixture",
-        payment_test_refunds_enabled=True,
+    config = Settings(
+        deployment_mode="local",
+        postgres_db="svidanie",
+        payment_mode="mock",
+        telegram_bot_token="123456:fixture",
+        telegram_bot_username="fixture_bot",
+        telegram_auth_enabled=True,
+        bot_enabled=True,
+        auth_origins=origin,
+        payment_return_origin=origin,
     )
     validate(config)
-    assert configured_mode(config) == "yookassa_test"
-    assert creator_allowed(config, 42) and not creator_allowed(config, 43)
-    for update in (
-        {"yookassa_secret_key": "live_fixture"},
-        {"payment_mode": "yookassa_live"},
-        {"telegram_stars_enabled": True},
+    assert configured_mode(config) == "mock"
+    for overrides in (
+        {"deployment_mode": "production"},
+        {"deployment_mode": "unknown"},
         {"payment_live_approved": True},
+        {"payment_fiscal_external_confirmed": True},
+        {"telegram_stars_enabled": True},
+        {"telegram_stars_refunds_enabled": True},
     ):
-        bad = config.model_copy(update=update)
+        bad = config.model_copy(update=overrides)
         assert configured_mode(bad) == "disabled"
         with pytest.raises(RuntimeError):
             validate(bad)
+
+
+def test_no_separate_provider_in_normal_runtime() -> None:
+    from app.payments.provider import configured_mode
+
+    config = Settings(
+        deployment_mode="local",
+        payment_mode="yookassa_test",
+        payment_return_origin="https://example.invalid",
+        yookassa_shop_id="123",
+        yookassa_secret_key="test_fixture",
+    )
+    assert configured_mode(config) == "disabled"
     with pytest.raises(RuntimeError):
-        validate(
-            production(
-                payment_mode="yookassa_test",
-                yookassa_shop_id="123456",
-                yookassa_secret_key="test_fixture",
-            )
-        )
+        validate(config)
+    fixture = config.model_copy(
+        update={
+            "payment_test_guard": "isolated-ci-only",
+            "telegram_bot_token": "synthetic-test-token",
+        }
+    )
+    validate(fixture)
+    assert configured_mode(fixture) == "yookassa_test"
     live = production(
         payment_mode="yookassa_live",
-        yookassa_shop_id="123456",
+        yookassa_shop_id="123",
         yookassa_secret_key="live_fixture",
         payment_live_approved=True,
         payment_fiscal_external_confirmed=True,
@@ -156,40 +121,12 @@ def test_manual_sandbox_and_production_payment_gates() -> None:
     assert configured_mode(live) == "yookassa_live"
 
 
-def test_stars_sandbox_is_separate_and_production_rejects_test_api() -> None:
-    from app.core.telegram import TEST_API, make_bot
-
-    config = telegram_test(
-        postgres_db="svidanie_stars_test",
-        telegram_api_test=True,
-        telegram_stars_enabled=True,
-        telegram_stars_refunds_enabled=True,
-    )
-    validate(config)
-    assert creator_allowed(config, 42) and not creator_allowed(config, 43)
-    assert (
-        TEST_API.api_url("123:fixture", "getMe")
-        == "https://api.telegram.org/bot123:fixture/test/getMe"
-    )
-    assert (
-        TEST_API.file_url("123:fixture", "file")
-        == "https://api.telegram.org/file/bot123:fixture/test/file"
-    )
-    wrong_database = config.model_copy(update={"postgres_db": "svidanie_telegram_test"})
-    with pytest.raises(RuntimeError):
-        make_bot(wrong_database)
-    with pytest.raises(RuntimeError):
-        validate(production(telegram_api_test=True))
-
-
 @pytest.mark.anyio
-async def test_stars_bot_uses_only_test_transport() -> None:
-    from app.core.telegram import TEST_API, make_bot
+async def test_bot_always_uses_normal_api() -> None:
+    from app.core.telegram import make_bot
 
-    config = telegram_test(
-        postgres_db="svidanie_stars_test",
-        telegram_api_test=True,
-        telegram_stars_enabled=True,
-    )
-    async with make_bot(config) as bot:
-        assert bot.session.api == TEST_API
+    async with make_bot(Settings(telegram_bot_token="123456:fixture")) as bot:
+        assert (
+            bot.session.api.api_url("123:fixture", "getMe")
+            == "https://api.telegram.org/bot123:fixture/getMe"
+        )

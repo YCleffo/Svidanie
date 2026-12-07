@@ -77,11 +77,7 @@ async def payment_channel(db: AsyncSession, miniapp: bool) -> tuple[str, bool]:
         selected = STARS_MODE
     if selected == "disabled":
         raise HTTPException(503, "Payments unavailable")
-    test = (
-        selected in ("mock", "yookassa_test")
-        or config.telegram_api_test
-        or config.deployment_mode != "production"
-    )
+    test = selected in ("mock", "yookassa_test") or config.deployment_mode != "production"
     return selected, test
 
 
@@ -276,7 +272,7 @@ async def redeem(payload: GiftRedeem, owner: Owner, response: Response) -> GiftR
     async with sessions() as db, db.begin():
         await lock_configuration(db)
         config = await runtime_config(db)
-        test = config.deployment_mode != "production" or config.telegram_api_test
+        test = config.deployment_mode != "production"
         digest = token_digest(payload.code)
         ident = await db.scalar(
             select(GiftCertificate.order_id).where(GiftCertificate.code_hash == digest)

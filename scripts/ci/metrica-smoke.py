@@ -20,8 +20,8 @@ from app.main import app
 
 async def main() -> None:
     assert settings.postgres_db.startswith("lovrenta_r8_test_"), "Use a disposable database"
-    settings.metrica_client_id = "synthetic-client"
-    settings.metrica_client_secret = SecretStr("synthetic-secret")
+    settings.metrica_client_id = ""
+    settings.metrica_client_secret = SecretStr("")
     settings.metrica_encryption_key = SecretStr(Fernet.generate_key().decode())
     await create("metrica-smoke-admin", "test-only-metrica-password")
     challenge = ""
@@ -101,7 +101,31 @@ async def main() -> None:
             await second.post("/api/auth/login", json=login, headers=headers)
         ).status_code == 200
         initial = await client.get(prefix + "/status")
-        assert initial.status_code == 200 and initial.json()["configured"]
+        assert initial.status_code == 200 and not initial.json()["configured"]
+        assert initial.json()["vault_available"]
+        payload = {
+            "client_id": "synthetic-client",
+            "client_secret": "synthetic-secret",
+            "password": login["password"],
+        }
+        assert (await client.put(prefix + "/oauth", json=payload)).status_code == 403
+        assert (
+            await client.put(
+                prefix + "/oauth",
+                json={**payload, "password": "incorrect-password"},
+                headers=headers,
+            )
+        ).status_code == 401
+        saved = await client.put(prefix + "/oauth", json=payload, headers=headers)
+        assert saved.status_code == 200, saved.status_code
+        assert saved.json()["configured"] and saved.json()["client_id"] == "synthetic-client"
+        assert "synthetic-secret" not in saved.text
+        async with sessions() as db:
+            row = await metrica.integration(db)
+            assert row.oauth_client_secret and "synthetic-secret" not in row.oauth_client_secret
+            assert metrica.oauth_credentials(row) == ("synthetic-client", "synthetic-secret")
+        initial = await client.get(prefix + "/status")
+        assert initial.json()["configured"]
         assert not initial.json()["connected"]
         assert (await client.post(prefix + "/connect")).status_code == 403
         connect = await client.post(prefix + "/connect", headers=headers)
@@ -176,6 +200,14 @@ async def main() -> None:
                 row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
             assert (await client.get(prefix + "/counters")).status_code == 200
             assert counts["tokens"] == 2
+            # Rotate credentials: current OAuth grant and selected counter must disappear.
+            rotated = await client.put(
+                prefix + "/oauth",
+                json={**payload, "client_secret": "rotated-fixture"},
+                headers=headers,
+            )
+            assert rotated.status_code == 200 and not rotated.json()["connected"]
+            assert rotated.json()["counter_id"] is None and "rotated-fixture" not in rotated.text
             assert (await client.post(prefix + "/disconnect", headers=headers)).status_code == 200
             assert (await client.get(prefix + "/report/overview", params=query)).status_code == 409
             async with sessions() as db:

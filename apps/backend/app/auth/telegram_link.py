@@ -13,8 +13,7 @@ from app.auth.contracts import LoginRequest
 from app.auth.models import Account, AdminTelegramChallenge, Session
 from app.auth.router import COOKIE, check_login, same_origin, sessions, view
 from app.auth.security import new_token, token_digest
-from app.config import settings
-from app.core.telegram_test import creator_allowed
+from app.core.installation import telegram_settings
 from app.identity.router import enabled
 from app.identity.security import TelegramIdentity
 
@@ -132,13 +131,13 @@ async def challenge(
         raise HTTPException(401, "Invalid credentials")
     response.headers["Cache-Control"] = "no-store"
     return ChallengeCreated(
-        url=f"https://t.me/{settings.telegram_bot_username}?start=adm_{code}",
+        url=f"https://t.me/{telegram_settings().telegram_bot_username}?start=adm_{code}",
         request_id=request_id,
     )
 
 
 async def confirm_from_bot(code: str, identity: TelegramIdentity) -> bool:
-    if not enabled() or not creator_allowed(settings, identity.id):
+    if not enabled():
         return False
     async with sessions() as db, db.begin():
         row = await db.scalar(
@@ -163,8 +162,6 @@ async def confirm(payload: ChallengeInput, request: Request, response: Response)
             row = await pending(db, account, session)
             if row is None or row.id != payload.request_id or row.candidate_id is None:
                 raise HTTPException(409, "Challenge unavailable")
-            if not creator_allowed(settings, row.candidate_id):
-                raise HTTPException(403, "Telegram account unavailable")
             action = (
                 "account.telegram.relinked"
                 if account.telegram_id is not None

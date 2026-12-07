@@ -12,6 +12,7 @@ from app.auth.contracts import LoginRequest
 from app.auth.router import check_login, current_account, same_origin, sessions, view
 from app.auth.telegram_link import locked_account
 from app.config import settings
+from app.core.installation import telegram_settings
 from app.payments.credentials import (
     MerchantCredential,
     MerchantMode,
@@ -58,7 +59,8 @@ class CredentialInput(BaseModel):
 
 def prefix_valid(mode: MerchantMode, secret: str) -> bool:
     return (
-        secret.startswith("test_" if mode == "yookassa_test" else "live_")
+        mode == "yookassa_live"
+        and secret.startswith("live_")
         and secret.isascii()
         and all(c.isalnum() or c in "_-" for c in secret)
     )
@@ -66,6 +68,8 @@ def prefix_valid(mode: MerchantMode, secret: str) -> bool:
 
 async def verify_provider(mode: MerchantMode, shop: str, secret: str) -> None:
     # Fixed destination, authenticated read-only request; never create a payment.
+    if mode != "yookassa_live":
+        raise HTTPException(422, "Invalid merchant mode")
     try:
         async with httpx.AsyncClient(
             auth=(shop, secret), timeout=10, follow_redirects=False, trust_env=False
@@ -80,8 +84,7 @@ async def verify_provider(mode: MerchantMode, shop: str, secret: str) -> None:
             if data.get("type") != "list" or not isinstance(items, list):
                 raise ValueError
             if any(
-                not isinstance(row, dict)
-                or cast(dict[str, object], row).get("test") is not (mode == "yookassa_test")
+                not isinstance(row, dict) or cast(dict[str, object], row).get("test") is not False
                 for row in cast(list[object], items)
             ):
                 raise ValueError
@@ -123,7 +126,7 @@ async def status(response: Response) -> CredentialConfig:
             active_mode=configured_mode(await runtime_config(db)),
             deployment_target=target_mode(),
             telegram_configured=bool(
-                settings.telegram_bot_token and settings.telegram_bot_username
+                telegram_settings().telegram_bot_token and telegram_settings().telegram_bot_username
             ),
             shops=shops,
         )
@@ -133,7 +136,7 @@ async def status(response: Response) -> CredentialConfig:
 async def save(
     mode: MerchantMode, payload: CredentialInput, request: Request, response: Response
 ) -> CredentialStatus:
-    if not has_vault() or mode not in allowed_modes():
+    if not has_vault():
         raise HTTPException(403, "Merchant configuration unavailable")
     secret = payload.secret_key.get_secret_value()
     if not prefix_valid(mode, secret):

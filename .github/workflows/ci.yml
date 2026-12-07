@@ -461,6 +461,7 @@ jobs:
       PUBLIC_ORIGIN: https://lovrenta.example
       TLS_BIND_ADDRESS: 127.0.0.1
       TLS_PORT: '18443'
+      POSTGRES_DB: svidanie_installation_ci
     steps:
       - uses: actions/checkout@v7
       - name: Start the production stack with temporary TLS and Docker secrets
@@ -469,7 +470,8 @@ jobs:
           export TLS_CERT_DIR="$RUNNER_TEMP/lovrenta-tls"
           install -d -m 700 "$SECRET_DIR" "$TLS_CERT_DIR"
           openssl rand -hex 32 > "$SECRET_DIR/postgres_password"
-          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key" "$SECRET_DIR/payment_credentials_key"
+          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key"
+          openssl rand -base64 32 | tr "+/" "-_" > "$SECRET_DIR/payment_credentials_key"
           chmod 644 "$SECRET_DIR"/*
           openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
             -subj /CN=lovrenta.example -addext subjectAltName=DNS:lovrenta.example \
@@ -491,5 +493,14 @@ jobs:
           request --fail "$PUBLIC_ORIGIN/healthz"
           request --fail "$PUBLIC_ORIGIN/api/ready" | jq -e '.database == "connected"'
           request --fail --dump-header - --output /dev/null "$PUBLIC_ORIGIN/" | grep -i 'strict-transport-security: max-age='
-          request --fail "$PUBLIC_ORIGIN/api/payments/config" | jq -e '.mode == "disabled" and .available == false'
+          request --fail "$PUBLIC_ORIGIN/api/installation" | jq -e '.required == true'
+          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/payments/config")" = 503
+          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/constructor")" = 302
+          request --fail "$PUBLIC_ORIGIN/setup" | grep "Lovrenta" > /dev/null
+          request --fail "$PUBLIC_ORIGIN/robots.txt" | grep "^Disallow: /$"
+          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/admin/installation")" = 401
           test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/admin/payments")" = 401
+          compose stop bot
+          compose exec -T backend python - < scripts/ci/installation-smoke.py
+          request --fail "$PUBLIC_ORIGIN/api/installation" | jq -e '.required == false'
+          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/")" = 200

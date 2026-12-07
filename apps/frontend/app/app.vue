@@ -58,8 +58,8 @@ useHead(() => ({
 <template>
   <div :style="{ '--brand-primary': branding.primaryColor, '--brand-foreground': brandForeground(branding.primaryColor), '--brand-ink': brandInk(branding.primaryColor) }" class="min-h-dvh">
     <NuxtLayout><NuxtPage /></NuxtLayout>
-    <LegalFooter v-if="!route.path.startsWith('/admin') && !route.meta.themedFooter" />
-    <CookieNotice />
+    <LegalFooter v-if="route.path !== '/setup' && !route.path.startsWith('/admin') && !route.meta.themedFooter" />
+    <CookieNotice v-if="route.path !== '/setup' && route.path !== '/admin/setup' && route.path !== '/admin/login'" />
     <BuildRecoveryNotice />
   </div>
 </template>

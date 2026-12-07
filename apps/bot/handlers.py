@@ -14,8 +14,7 @@ from aiogram.types import (
 from app.auth.router import sessions
 from app.auth.telegram_link import confirm_from_bot
 from app.branding.models import Branding
-from app.config import settings
-from app.core.telegram_test import creator_allowed
+from app.core.installation import telegram_settings
 from app.identity.security import TelegramIdentity
 from app.identity.service import approve, cancel
 from app.invitations.delivery import consent
@@ -27,12 +26,15 @@ router = Router()
 def available(message: Message) -> bool:
     return (
         message.chat.type == "private"
-        and settings.telegram_auth_enabled
-        and creator_allowed(settings, message.chat.id)
+        and telegram_settings().telegram_auth_enabled
+        and 0 < message.chat.id < 2**52
     )
 
 
 def base_url() -> str:
+    config = telegram_settings()
+    if config.deployment_mode == "production":
+        return config.auth_origins + "/account"
     return os.getenv("TELEGRAM_WEBAPP_URL", "")
 
 

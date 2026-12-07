@@ -14,6 +14,8 @@ from tests.helpers import make_payment_order, patch_yookassa_client
 async def test_transport_and_gates(monkeypatch: pytest.MonkeyPatch) -> None:
     for key, value in {
         "payment_mode": "yookassa_test",
+        "payment_test_guard": "isolated-ci-only",
+        "telegram_bot_token": "synthetic-test-token",
         "payment_test_refunds_enabled": True,
         "yookassa_shop_id": "fixture-shop",
         "yookassa_secret_key": "test_fixture",

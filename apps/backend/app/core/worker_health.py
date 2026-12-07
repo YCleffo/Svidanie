@@ -33,6 +33,13 @@ def fresh(name: str, max_age: int) -> bool:
         return False
 
 
+def set_bot_health_mode(mode: str) -> None:
+    ROOT.mkdir(mode=0o700, exist_ok=True)
+    temporary = ROOT / "bot-mode.tmp"
+    temporary.write_text(mode, encoding="ascii")
+    temporary.replace(ROOT / "bot-mode")
+
+
 def check(service: str) -> bool:
     if service == "backend":
         try:
@@ -43,7 +50,16 @@ def check(service: str) -> bool:
             return False
         names = BACKEND
     elif service == "bot":
-        names = BOT if os.getenv("BOT_ENABLED", "false").lower() == "true" else {"disabled": 90}
+        if os.getenv("DEPLOYMENT_MODE") == "production":
+            try:
+                mode = (ROOT / "bot-mode").read_text(encoding="ascii")
+            except OSError:
+                return False
+            if mode not in ("setup", "active"):
+                return False
+            names = BOT if mode == "active" else {"setup": 90}
+        else:
+            names = BOT if os.getenv("BOT_ENABLED", "false").lower() == "true" else {"disabled": 90}
     else:
         return False
     stale = [name for name, age in names.items() if not fresh(name, age)]

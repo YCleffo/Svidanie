@@ -188,7 +188,9 @@ def main() -> None:
         "--preflight", action="store_true", help="Validate isolation without starting containers"
     )
     parser.add_argument(
-        "--smoke-only", choices=SMOKES, help="Run one database regression on the isolated project"
+        "--smoke-only",
+        choices=(*SMOKES, *(name for _, name in ISOLATED)),
+        help="Run one database regression on the isolated project",
     )
     parser.add_argument(
         "--payments-only",
@@ -308,7 +310,11 @@ def main() -> None:
                 )
                 print("PAYMENT_ACCEPTANCE_PASS", flush=True)
             else:
-                smoke(args.smoke_only)
+                selected = tuple(item for item in ISOLATED if item[1] == args.smoke_only)
+                if selected:
+                    isolated_checks(selected)
+                else:
+                    smoke(args.smoke_only)
             return
         compose(
             "up",

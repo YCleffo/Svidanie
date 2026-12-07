@@ -1,5 +1,7 @@
 export interface MetricaStatus {
   configured: boolean
+  vault_available: boolean
+  client_id: string | null
   connected: boolean
   pending: boolean
   counter_id: string | null

@@ -34,7 +34,6 @@ class StarsConfig(BaseModel):
     currency: str = "XTR"
     available: bool = False
     refunds_available: bool = False
-    test_environment: bool = False
     tariffs: list[StarsPrice]
 
 
@@ -50,7 +49,6 @@ async def config(response: Response) -> StarsConfig:
     return StarsConfig(
         available=enabled(),
         refunds_available=enabled() and settings.telegram_stars_refunds_enabled,
-        test_environment=settings.telegram_api_test,
         tariffs=await prices(),
     )
 

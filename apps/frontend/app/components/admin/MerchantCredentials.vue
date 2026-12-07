@@ -71,12 +71,12 @@ onMounted(load)
         <div><strong>{{ paymentModeLabels[row.mode] }}</strong><small>{{ row.configured ? 'Ключ настроен · магазин ' + row.shop_id : 'Ключ не настроен' }}</small><small v-if="config.deployment_target !== row.mode">Приём в этом окружении не активирован.</small></div>
         <BaseButton variant="secondary" :disabled="busy || loading || !config.editable" @click="edit(row)"><KeyRound :size="18" aria-hidden="true" />{{ row.configured ? 'Заменить ключ' : 'Настроить' }}</BaseButton>
       </article>
-      <p><strong>Telegram Stars:</strong> {{ config.telegram_configured ? 'Бот настроен' : 'Бот не настроен' }}. Использует токен бота из серверной конфигурации, отдельный платёжный ключ не требуется.</p>
+      <p><strong>Telegram Stars:</strong> {{ config.telegram_configured ? 'Бот настроен' : 'Бот не настроен' }}. Использует подключённого бота, отдельный платёжный ключ не требуется.</p>
     </template>
     <BaseDialog v-model="dialog" :title="selected ? paymentModeLabels[selected.mode] : 'Подключение'" :close-disabled="busy">
       <form class="editor-content" @submit.prevent="save">
         <label class="field">ID магазина<input v-model="shop" class="ui-input" inputmode="numeric" maxlength="64" pattern="[0-9]+" required :disabled="busy" autocomplete="off"></label>
-        <BasePasswordField v-model="key" label="Секретный ключ ЮKassa" :placeholder="selected?.mode === 'yookassa_test' ? 'test_…' : 'live_…'" autocomplete="new-password" required maxlength="256" :disabled="busy" />
+        <BasePasswordField v-model="key" label="Секретный ключ ЮKassa" placeholder="live_…" autocomplete="new-password" required maxlength="256" :disabled="busy" />
         <BasePasswordField v-model="password" label="Текущий пароль администратора" autocomplete="current-password" required :disabled="busy" />
         <p>Проверка не создаёт платежей. Сохранение ключа не снимает серверные ограничения боевого режима.</p>
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>

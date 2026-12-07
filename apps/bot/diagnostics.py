@@ -2,14 +2,14 @@
 
 import asyncio
 import json
-import os
 
 from aiogram import Bot
 from aiogram.types import MenuButtonWebApp
 
 from app.config import settings
+from app.core.installation import read_installation, telegram_config
 from app.core.telegram import make_bot
-from bot.main import validate_bot_setup, verify_bot_username
+from bot.main import validate_bot_setup, verify_bot_username, webapp_url
 from bot.menu import COMMANDS, app_url
 
 
@@ -31,12 +31,17 @@ async def inspect(bot: Bot, base: str, username: str) -> dict[str, bool | int]:
 
 
 async def main() -> int:
-    base = os.getenv("TELEGRAM_WEBAPP_URL", "")
+    config = (
+        telegram_config(await read_installation())
+        if settings.deployment_mode == "production"
+        else settings
+    )
+    base = webapp_url(config)
     if (
-        not settings.telegram_auth_enabled
-        or not settings.telegram_bot_token
-        or settings.telegram_bot_token == "synthetic-test-token"
-        or not settings.telegram_bot_username
+        not config.telegram_auth_enabled
+        or not config.telegram_bot_token
+        or config.telegram_bot_token == "synthetic-test-token"
+        or not config.telegram_bot_username
         or app_url(base) is None
     ):
         print(
@@ -49,10 +54,10 @@ async def main() -> int:
         )
         return 2
     try:
-        validate_bot_setup(settings, base)
-        async with make_bot() as bot:
+        validate_bot_setup(config, base)
+        async with make_bot(config) as bot:
             async with asyncio.timeout(45):
-                result = await inspect(bot, base, settings.telegram_bot_username)
+                result = await inspect(bot, base, config.telegram_bot_username)
     except Exception:
         print(
             json.dumps({"status": "blocked", "reason": "Telegram configuration or API unavailable"})

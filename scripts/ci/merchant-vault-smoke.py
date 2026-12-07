@@ -21,7 +21,7 @@ from app.auth.security import token_digest
 from app.config import settings
 from app.db import engine
 from app.main import app
-from app.payments.credentials import MerchantCredential, decrypt_key, runtime_config
+from app.payments.credentials import MerchantCredential, decrypt_key, merchant_config
 from app.payments.models import PaymentOrder
 from app.payments.provider import configured_mode
 
@@ -32,14 +32,14 @@ async def main() -> None:
         settings.deployment_mode == "local"
         and settings.telegram_bot_token == "synthetic-test-token"
     )
-    settings.payment_mode = "yookassa_test"
-    settings.payment_test_guard = ""
+    settings.payment_mode = "yookassa_live"
+    settings.payment_test_guard = "isolated-ci-only"
     settings.payment_return_origin = "https://example.invalid"
     settings.payment_credentials_key = SecretStr(Fernet.generate_key().decode("ascii"))
     settings.yookassa_shop_id = ""
     settings.yookassa_secret_key = ""
     password = "synthetic-admin-password"
-    secret = "test_fixture_alpha"
+    secret = "live_fixture_alpha"
     await create("merchant-fixture", password)
     path = "/api/admin/payments/credentials"
     transport = httpx.ASGITransport(app=app)
@@ -47,7 +47,7 @@ async def main() -> None:
     calls: list[tuple[str, str]] = []
 
     async def verify(mode: str, shop: str, value: str) -> None:
-        assert value.startswith("test_")
+        assert value.startswith("live_")
         calls.append((mode, shop))
 
     async with (
@@ -58,7 +58,7 @@ async def main() -> None:
     ):
         payload = {"shop_id": "12345", "secret_key": secret, "password": password, "revision": 0}
         assert (await anonymous.get(path)).status_code == 401
-        assert (await anonymous.put(path + "/yookassa_test", json=payload)).status_code == 401
+        assert (await anonymous.put(path + "/yookassa_live", json=payload)).status_code == 401
         assert (
             await admin.post(
                 "/api/auth/login", json={"login": "merchant-fixture", "password": password}
@@ -66,27 +66,28 @@ async def main() -> None:
         ).status_code == 200
         assert (
             await admin.put(
-                path + "/yookassa_test", json=payload, headers={"Origin": "https://foreign.invalid"}
+                path + "/yookassa_live", json=payload, headers={"Origin": "https://foreign.invalid"}
             )
         ).status_code == 403
         assert (
-            await admin.put(path + "/yookassa_test", json={**payload, "secret_key": "live_wrong"})
+            await admin.put(path + "/yookassa_live", json={**payload, "secret_key": "test_wrong"})
         ).status_code == 422
         assert (
-            await admin.put(path + "/yookassa_test", json={**payload, "password": "wrong"})
+            await admin.put(path + "/yookassa_live", json={**payload, "password": "wrong"})
         ).status_code == 401
         assert not calls
         with patch("app.payments.credentials_router.verify_provider", verify):
-            saved = await admin.put(path + "/yookassa_test", json=payload)
+            saved = await admin.put(path + "/yookassa_live", json=payload)
             assert saved.status_code == 200, saved.status_code
             assert saved.json()["revision"] == 1 and secret not in saved.text
             assert saved.headers["cache-control"] == "no-store"
             status = await admin.get(path)
-            assert status.json()["active_mode"] == "yookassa_test"
+            assert status.json()["active_mode"] == "disabled"
+            assert [row["mode"] for row in status.json()["shops"]] == ["yookassa_live"]
             assert secret not in status.text and "ciphertext" not in status.text
-            assert (await admin.put(path + "/yookassa_test", json=payload)).status_code == 409
+            assert (await admin.put(path + "/yookassa_live", json=payload)).status_code == 409
             async with sessions() as db, db.begin():
-                row = await db.get(MerchantCredential, "yookassa_test")
+                row = await db.get(MerchantCredential, "yookassa_live")
                 assert row is not None and secret not in row.ciphertext
                 assert decrypt_key(row) == secret
                 audit = await db.scalar(
@@ -102,7 +103,7 @@ async def main() -> None:
                         invitation_revision=1,
                         amount_minor=40000,
                         label="Fixture",
-                        mode="yookassa_test",
+                        mode="yookassa_live",
                         shop_id="12345",
                         return_url="https://example.invalid/account",
                         status="pending",
@@ -112,17 +113,17 @@ async def main() -> None:
                 )
             assert (
                 await admin.put(
-                    path + "/yookassa_test", json={**payload, "revision": 1, "shop_id": "99999"}
+                    path + "/yookassa_live", json={**payload, "revision": 1, "shop_id": "99999"}
                 )
             ).status_code == 409
             rotated = await admin.put(
-                path + "/yookassa_test",
-                json={**payload, "revision": 1, "secret_key": "test_fixture_beta"},
+                path + "/yookassa_live",
+                json={**payload, "revision": 1, "secret_key": "live_fixture_beta"},
             )
             assert rotated.status_code == 200 and rotated.json()["revision"] == 2
-            runtime = await runtime_config()
-            assert runtime.yookassa_secret_key == "test_fixture_beta"
-            assert configured_mode(runtime) == "yookassa_test"
+            runtime = await merchant_config()
+            assert runtime.yookassa_secret_key == "live_fixture_beta"
+            assert configured_mode(runtime) == "disabled"
             # Capture an authenticated principal, revoke its session, then attempt a write.
             token = admin.cookies.get(COOKIE)
             assert token is not None
@@ -143,7 +144,7 @@ async def main() -> None:
             assert (await admin.get(path)).status_code == 401
         # No fallback to the environment if ciphertext cannot be decrypted.
         settings.payment_credentials_key = SecretStr(Fernet.generate_key().decode("ascii"))
-        assert configured_mode(await runtime_config()) == "disabled"
+        assert (await merchant_config()).payment_mode == "disabled"
     await engine.dispose()
     print("MERCHANT_VAULT_SMOKE_PASS")
 

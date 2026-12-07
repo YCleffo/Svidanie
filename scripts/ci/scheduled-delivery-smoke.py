@@ -100,7 +100,6 @@ async def main() -> None:
     with (
         patch("app.invitations.delivery.available", return_value=True),
         patch("app.invitations.delivery.share_origin", return_value="https://example.invalid"),
-        patch("app.invitations.delivery.creator_allowed", return_value=True),
     ):
         ident, code = await planned()
         try:

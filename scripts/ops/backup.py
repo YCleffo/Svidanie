@@ -65,6 +65,7 @@ def digest(path: Path) -> str:
 CRITICAL_TABLES: tuple[str, ...] = (
     "accounts",
     "payment_provider_credentials",
+    "installation_state",
     "invitation_attachments",
     "scheduled_deliveries",
     "meeting_reminders",

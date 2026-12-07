@@ -9,6 +9,7 @@ from app.auth.models import Account, AdminTelegramChallenge, Session
 from app.branding.models import Branding
 from app.catalog.models import Category, Template, TemplateVersion
 from app.config import settings
+from app.core.installation import InstallationState
 from app.db import Base, engine
 from app.engagement import Partner, Referral, Review
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
@@ -58,6 +59,7 @@ assert (
     and MeetingReminder.__table__ is not None
     and VisualPreset.__table__ is not None
     and MerchantCredential.__table__ is not None
+    and InstallationState.__table__ is not None
     and PaymentOrder.__table__ is not None
     and Promotion.__table__ is not None
     and GiftCertificate.__table__ is not None
