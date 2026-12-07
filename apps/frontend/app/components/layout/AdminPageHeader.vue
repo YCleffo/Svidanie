@@ -1,5 +1,10 @@
 <script setup lang="ts">
-withDefaults(defineProps<{ title: string, description?: string }>(), { description: '' })
+import { RefreshCw } from '@lucide/vue'
+import BaseButton from '~/components/ui/BaseButton.vue'
+
+withDefaults(defineProps<{ title: string, description?: string, refresh?: () => unknown, refreshing?: boolean, refreshDisabled?: boolean, refreshLabel?: string }>(), {
+  description: '', refresh: undefined, refreshing: false, refreshDisabled: false, refreshLabel: 'Обновить',
+})
 </script>
 
 <template>
@@ -8,7 +13,10 @@ withDefaults(defineProps<{ title: string, description?: string }>(), { descripti
       <h1>{{ title }}</h1>
       <p v-if="description">{{ description }}</p>
     </div>
-    <div v-if="$slots.actions" class="admin-page-header-actions"><slot name="actions" /></div>
+    <div v-if="refresh || $slots.actions" class="admin-page-header-actions">
+      <BaseButton v-if="refresh" icon-only variant="secondary" :loading="refreshing" :disabled="refreshDisabled" :aria-label="refreshLabel" :title="refreshLabel" @click="refresh()"><RefreshCw :size="19" aria-hidden="true" /></BaseButton>
+      <slot name="actions" />
+    </div>
   </header>
 </template>
 

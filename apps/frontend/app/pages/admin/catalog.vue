@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { Plus, Pencil, FolderOpen, ChevronRight, RefreshCw, ArrowUp, ArrowDown } from '@lucide/vue'
+import { Plus, Pencil, FolderOpen, ChevronRight, ArrowUp, ArrowDown } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
@@ -229,9 +229,7 @@ function toggleTheme(theme: Theme) {
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Шаблоны и категории" description="Черновики не видны посетителям до публикации.">
-      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" :disabled="busy" aria-label="Обновить" title="Обновить" @click="reload"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
-    </AdminPageHeader>
+    <AdminPageHeader title="Шаблоны и категории" :refresh="reload" :refreshing="loading" :refresh-disabled="busy" refresh-label="Обновить" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice>
     <BaseButton v-if="listError" variant="secondary" :disabled="loading || busy" @click="reload">Повторить загрузку</BaseButton>
@@ -323,7 +321,7 @@ function toggleTheme(theme: Theme) {
             <div class="catalog-actions"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('template')">Не сохранять</BaseButton></div>
           </template>
           <template v-else>
-            <p class="demo-note">{{ dirty ? 'Есть несохранённые изменения. Сохраните черновик перед публикацией.' : 'Публикуется последняя сохранённая версия.' }}</p>
+            <p class="demo-note">{{ dirty ? 'Сохраните черновик перед публикацией.' : 'Публикуется сохранённая версия.' }}</p>
             <div class="catalog-actions">
               <BaseButton variant="secondary" :disabled="busy" @click="requestClose('template')">Закрыть шаблон</BaseButton>
               <BaseButton :loading="busy" @click="submitTemplateForm">Сохранить черновик</BaseButton>

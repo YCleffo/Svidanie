@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Plus, Pencil, RefreshCw } from '@lucide/vue'
+import { Plus, Pencil } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseField from '~/components/ui/BaseField.vue'
@@ -57,11 +57,11 @@ async function save() {
   if (!open.value) await load()
 }
 onMounted(load)
+defineExpose({ refresh: load, busy })
 </script>
 <template>
   <section class="editor-panel editor-content" aria-labelledby="promotions-title">
     <div class="promo-heading"><h2 id="promotions-title">Промокоды</h2><div class="promo-actions">
-      <BaseButton icon-only variant="secondary" :disabled="busy" title="Обновить промокоды" aria-label="Обновить промокоды" @click="load"><RefreshCw :size="17" aria-hidden="true" /></BaseButton>
       <BaseButton icon-only :disabled="busy" title="Создать промокод" aria-label="Создать промокод" @click="edit()"><Plus :size="18" aria-hidden="true" /></BaseButton>
     </div></div>
     <p class="demo-note">Скидка на публикацию, одно использование на аккаунт. Незавершённые заказы резервируют лимит.</p>

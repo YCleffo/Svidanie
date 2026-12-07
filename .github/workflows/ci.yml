@@ -332,7 +332,7 @@ jobs:
         run: |
           set -euo pipefail
           if [[ '${{ matrix.group }}' == 'services' ]]; then
-            stages=(7 8 9 11)
+            stages=(7 8 9 11 12)
           else
             stages=(10 10b 5)
           fi
@@ -344,6 +344,7 @@ jobs:
               10) script=stars-foundation-smoke.py ;;
               10b) script=stars-lifecycle-smoke.py ;;
               11) script=r11-smoke.py ;;
+              12) script=admin-reset-smoke.py ;;
               5) script=merchant-vault-smoke.py ;;
             esac
             db="lovrenta_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"

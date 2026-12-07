@@ -422,19 +422,13 @@ html:has(.constructor-grid) { overflow-anchor: none; }
 .admin-main .admin-metric { border: 1px solid var(--line); border-radius: 12px; background: var(--surface, white); }
 .admin-main .admin-metric strong { font-size: 1.45rem; }
 .admin-main .admin-record:has(+ .admin-record) { border-bottom: 1px solid var(--line); }
- .admin-profile { display:grid; grid-template-columns:minmax(0,1fr) 44px 44px; align-items:center; gap:2px; min-width:0; padding:2px 4px 2px 12px; border:1px solid var(--line); border-radius:12px; }
-.admin-profile-login { font-size:.95rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-.admin-profile-action { display:grid; place-items:center; width:44px; height:44px; color:var(--brand-ink,var(--brand-primary)); background:transparent; border:0; border-radius:9px; transition:background-color .18s ease; }
-@media(hover:hover) and (pointer:fine){.admin-profile-action:hover{background:color-mix(in srgb,var(--brand-primary) 7%,white)}}
-@media(prefers-reduced-motion:reduce){.admin-profile-action{transition:none}}
-.admin-sidebar-actions > * { min-width:0; max-width:100%; }
 @media (hover:hover) and (pointer:fine) {
-  .admin-nav a:hover:not([aria-current="page"]) > .admin-nav-motion { background:color-mix(in srgb,var(--brand-primary) 5%,white); color:var(--brand-primary); }
+  :is(.admin-nav, .admin-sidebar-actions) :is(a, button):hover:not([aria-current="page"]):not(.admin-logout) > .admin-nav-motion { background:color-mix(in srgb,var(--brand-primary) 5%,white); color:var(--brand-primary); }
 }
 .admin-layout .ui-button--primary:active:not(:disabled) { background:color-mix(in srgb,var(--brand-primary) 86%,black); }
 .admin-layout .ui-button:is(.ui-button--secondary,.ui-button--ghost):active:not(:disabled) { background:color-mix(in srgb,var(--brand-primary) 12%,white); }
 @media(prefers-reduced-motion:reduce) {
-  .admin-layout :is(.ui-button,.admin-nav a,.admin-nav-motion,.admin-profile-action,.editor-panel,.admin-metric,.admin-record) { transition:none; }
+  .admin-layout :is(.ui-button,.admin-nav a,.admin-nav-motion,.admin-sidebar-actions :is(a,button),.editor-panel,.admin-metric,.admin-record) { transition:none; }
 }
 
 [data-theme="navy"] { --card-bg:#dce7f3; --card-ink:#294d76; --paper:#f5f9ff; }

@@ -23,6 +23,16 @@
 
 [Безопасность](security.md) · [Платежи](payments.md)
 
+### Пользователи
+
+`GET /api/admin/creators` возвращает `id`, `display_name`, `username`, `invitations`, `orders`, `active_sessions`; поддерживает `q` (имя, @username или UUID), `creator_id`, `offset`, `limit`. Telegram ID не раскрывается. `POST /api/admin/creators/{creator_id}/revoke-sessions` отзывает сессии одного пользователя. `POST /api/admin/creators/revoke-sessions` принимает `{current_password}` и возвращает `{revoked}` — число удалённых сессий, включая истёкшие. Массовый выход не зависит от фильтров, не затрагивает админов и не запрещает новый вход. Изменения требуют Origin и записываются в аудит.
+
+### Управление администраторами
+
+`PUT /api/admin/accounts/{account_id}` принимает `{login,current_password}`, `PATCH` — `{active,current_password}`, `DELETE` — `{current_password}`. Текущий пароль относится к инициатору. `POST /api/admin/accounts/{account_id}/reset-password` принимает `{current_password}` и возвращает `{delivery,temporary_password,expires_at}` с `Cache-Control: no-store`. Для привязанного Telegram `delivery=telegram`, пароль не возвращается; иначе `delivery=screen`, значение выдаётся один раз. Сброс действует 24 часа и отзывает прежние сессии. Неудачная доставка откатывает сброс. Собственный аккаунт нельзя удалить, отключить или сбросить этим API.
+
+`POST /api/auth/login` и `GET /api/auth/me` возвращают признак `must_change_password`. Сессия с временным паролем не получает доступ к административным ресурсам. `POST /api/auth/change-password` принимает `{current_password,new_password}` (новый пароль от 12 до 128 символов), отзывает все сессии аккаунта и очищает cookie. Все изменяющие методы требуют разрешённого Origin. Секреты не включаются в аудит.
+
 ### Привязка Telegram администратора
 
 `GET /api/auth/telegram` возвращает текущую привязку и запрос текущей административной сессии. `POST /api/auth/telegram/challenge` принимает текущий пароль и возвращает ссылку бота и `request_id`. После подтверждения ботом `POST /api/auth/telegram/confirm` с `request_id` сохраняет привязку. `POST /api/auth/telegram/cancel` отменяет запрос; `POST /api/auth/telegram/unlink` принимает текущий пароль и отвязывает Telegram. Изменения требуют разрешённого Origin и действующей административной сессии; токен хранится в виде хеша.

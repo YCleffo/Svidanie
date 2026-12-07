@@ -84,7 +84,7 @@ watch(() => props.authenticated, value => {
   <BaseButton variant="secondary" :disabled="disabled || !templateId" block @click="show"><Bookmark :size="17" aria-hidden="true" />Мои шаблоны</BaseButton>
   <BaseDialog v-model="open" title="Мои шаблоны" :close-disabled="busy">
     <div class="editor-content">
-      <p class="demo-note">Сохраняются тема, фон и эффект открытия. Выбери тот же базовый шаблон, чтобы применить оформление. Текст, ответы, вложения, PIN и время не переносятся.</p>
+      <p class="demo-note">Только оформление: тема, фон и эффект.</p>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
       <p v-if="busy && !loaded" role="status">Загрузка…</p>

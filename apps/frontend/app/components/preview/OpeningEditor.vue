@@ -37,7 +37,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
       <BaseSegmented v-model="opening.timing" :options="timings" label="Как считать время открытия" compact />
       <BaseTemporalPicker v-if="opening.timing === 'absolute'" v-model="opensAt" mode="datetime-local" preserve-existing label="Дата и время открытия (местное время)" required />
       <label v-else class="field">Таймер в минутах (1–1440)<input v-model.number="minutes" type="number" min="1" max="1440" step="1" class="ui-input" placeholder="Например, 60"></label>
-      <p class="demo-note">Это ограничивает доступ к содержимому, но не отправляет сообщение. Отложенная отправка настраивается после публикации в личном кабинете.</p>
+      <p class="demo-note">Только открытие, не отправка.</p>
       <label class="field">Текст ожидания<textarea v-model="opening.hint" class="ui-input" maxlength="240" rows="2" placeholder="Ещё не время!"/></label>
     </template>
     <template v-else-if="opening.mode === 'scratch'">
@@ -48,7 +48,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
     <template v-else-if="opening.mode === 'pin'">
       <label class="field">Вопрос<textarea v-model="opening.pin_question" class="ui-input" maxlength="240" rows="2" placeholder="Например, когда мы познакомились?"/></label>
       <BasePasswordField v-model="pin"  label="Правильный ответ (только цифры)" inputmode="numeric" autocomplete="new-password" maxlength="8" pattern="[0-9]{1,8}" :placeholder="existingPin ? 'Пусто — сохранить текущий код' : 'От 1 до 8 цифр'" />
-      <p class="demo-note">Получатель увидит вопрос и количество цифр, но не ответ.</p>
+      <p class="demo-note">Ответ скрыт от получателя.</p>
     </template>
     <fieldset class="ambient-editor opening-effects">
       <legend>Эффект при открытии</legend>
@@ -60,7 +60,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
           {{ label }}
         </button>
       </div>
-      <p class="demo-note">{{ previewOnSelect ? 'Нажми на карточку, чтобы посмотреть эффект в живом предпросмотре. Повторное нажатие запускает его снова.' : 'Эффект проигрывается один раз при открытии.' }}</p>
+      <p class="demo-note">{{ previewOnSelect ? 'Повторное нажатие запускает эффект заново.' : 'Эффект проигрывается один раз при открытии.' }}</p>
     </fieldset>
   </fieldset>
 </template>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw, Star } from '@lucide/vue'
+import { Star } from '@lucide/vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -49,7 +49,7 @@ onMounted(load)
 </script>
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Telegram Stars" description="Тарифы цифровых услуг в XTR."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить тарифы" title="Обновить тарифы" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
+    <AdminPageHeader title="Telegram Stars" :refresh="load" :refreshing="busy" refresh-label="Обновить тарифы" />
     <BaseNotice kind="info">{{ available ? "Приём Stars разрешён сервером. Доступны только включённые тарифы." : "Приём оплаты отключён. Настройка тарифов не активирует реальные платежи." }}</BaseNotice>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>

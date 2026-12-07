@@ -48,7 +48,9 @@ class ChallengeCreated(BaseModel):
     expires_in: int = TTL
 
 
-async def locked_account(db: AsyncSession, request: Request) -> tuple[Account, Session]:
+async def locked_account(
+    db: AsyncSession, request: Request, *, allow_reset: bool = False
+) -> tuple[Account, Session]:
     raw = request.cookies.get(COOKIE)
     if not raw or len(raw) > 128:
         raise HTTPException(401, "Authentication required")
@@ -61,6 +63,11 @@ async def locked_account(db: AsyncSession, request: Request) -> tuple[Account, S
     if account is None or session is None or session.expires_at <= datetime.now(UTC):
         raise HTTPException(401, "Authentication required")
     view(account)
+    if account.password_reset_until is not None:
+        if account.password_reset_until <= datetime.now(UTC):
+            raise HTTPException(401, "Temporary password expired")
+        if not allow_reset:
+            raise HTTPException(403, "Password change required")
     return account, session
 
 

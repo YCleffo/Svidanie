@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, SecretStr, field_validator
 
 
 class AdminLogin(BaseModel):
@@ -23,11 +23,22 @@ class AdminCreate(AdminLogin):
     password: str = Field(min_length=12, max_length=128)
 
 
-class AdminEdit(AdminLogin):
-    password: str | None = Field(default=None, min_length=12, max_length=128)
+class ManagementPassword(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    current_password: SecretStr = Field(min_length=1, max_length=128)
 
 
-class AdminStatus(BaseModel):
+class AdminEdit(AdminLogin, ManagementPassword):
+    pass
+
+
+class PasswordResetResult(BaseModel):
+    delivery: str
+    temporary_password: str | None = None
+    expires_at: datetime
+
+
+class AdminStatus(ManagementPassword):
     model_config = ConfigDict(extra="forbid")
     active: bool
 
@@ -37,6 +48,8 @@ class AdminView(BaseModel):
     login: str
     active: bool
     locked_until: datetime | None
+    telegram_linked: bool = False
+    must_change_password: bool = False
 
 
 class AdminPage(BaseModel):

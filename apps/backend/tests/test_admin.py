@@ -1,6 +1,6 @@
 import httpx
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from app.admin.contracts import AdminCreate, AdminEdit
 
@@ -27,17 +27,56 @@ async def test_admin_api_anonymous(asgi_client: httpx.AsyncClient) -> None:
 
 
 def test_admin_edit_validation() -> None:
-    assert AdminEdit(login="  TEST ").login == "test"
-    assert AdminEdit(login="test").password is None
+    assert AdminEdit(login="  TEST ", current_password=SecretStr("fixture")).login == "test"
     with pytest.raises(ValidationError):
-        AdminEdit(login="bad login")
+        AdminEdit(login="bad login", current_password=SecretStr("fixture"))
     with pytest.raises(ValidationError):
-        AdminEdit(login="test", password="short")
+        AdminEdit.model_validate({"login": "test"})
+    with pytest.raises(ValidationError):
+        AdminEdit.model_validate(
+            {"login": "test", "current_password": "fixture", "password": "bypass"}
+        )
 
 
 @pytest.mark.anyio
 async def test_admin_mutation_anonymous(asgi_client: httpx.AsyncClient) -> None:
     url = "/api/admin/accounts/00000000-0000-0000-0000-000000000001"
     headers = {"Origin": "http://localhost:8077"}
-    assert (await asgi_client.put(url, json={"login": "test"}, headers=headers)).status_code == 401
-    assert (await asgi_client.delete(url, headers=headers)).status_code == 401
+    assert (
+        await asgi_client.put(
+            url, json={"login": "test", "current_password": "fixture"}, headers=headers
+        )
+    ).status_code == 401
+    assert (
+        await asgi_client.request(
+            "DELETE", url, headers=headers, json={"current_password": "fixture"}
+        )
+    ).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_reset_requires_authentication(asgi_client: httpx.AsyncClient) -> None:
+    assert (
+        await asgi_client.post(
+            "/api/admin/accounts/00000000-0000-0000-0000-000000000001/reset-password",
+            headers={"Origin": "http://localhost:8077"},
+            json={"current_password": "fixture"},
+        )
+    ).status_code == 401
+    assert (
+        await asgi_client.post(
+            "/api/auth/change-password",
+            headers={"Origin": "http://localhost:8077"},
+            json={"current_password": "fixture", "new_password": "new-fixture-password"},
+        )
+    ).status_code == 401
+
+
+@pytest.mark.anyio
+async def test_bulk_creator_logout_requires_admin(asgi_client: httpx.AsyncClient) -> None:
+    response = await asgi_client.post(
+        "/api/admin/creators/revoke-sessions",
+        headers={"Origin": "http://localhost:8077"},
+        json={"current_password": "fixture"},
+    )
+    assert response.status_code == 401

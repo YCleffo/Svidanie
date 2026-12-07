@@ -19,7 +19,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     await loginAdmin(page.request, headers, login, password)
     const analytics = async () => { const result = await page.request.get('/api/admin/analytics?days=7'); expect(result.status()).toBe(200); return await result.json() as AdminAnalytics }
     const before = await analytics()
-    await loginMiniApp(creator.request, headers, token, { id: Date.now(), first_name: 'Analytics test' })
+    await loginMiniApp(creator.request, headers, token, { id: Date.now(), first_name: 'Analytics test', username: 'analytics_fixture' })
     const id = (await (await creator.request.get('/api/identity/me')).json()).id as string
     const config = await (await request.get('/api/payments/config')).json() as PaymentConfig
     const created = await creator.request.post('/api/invitations', { headers, data: { ...await publishedMeeting(page.request), content: { recipient: 'Analytics', message: 'Test', theme: 'rose' }, media_ids: [] } })
@@ -47,6 +47,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     const list = await (await page.request.get('/api/admin/creators?creator_id=' + id)).json() as AdminPage<CreatorSummary>
     expect(list.total).toBe(1)
     expect(list.items[0]).toMatchObject({ id, invitations: 1, orders: 1, active_sessions: 1 })
+    expect(list.items[0]).toMatchObject({ display_name: 'Analytics test', username: 'analytics_fixture' })
     expect(list.items[0]).not.toHaveProperty('telegram_id')
     const invites = await (await page.request.get('/api/admin/invitations?status=published&creator_id=' + id)).json() as AdminPage<AdminInvitation>
     expect(invites.total).toBe(1)
@@ -60,12 +61,12 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     await page.getByRole('combobox', { name: /Период/ }).selectOption('7')
     await expect(page.getByRole('button', { name: 'Скачать CSV', exact: true })).toBeEnabled()
     await page.getByRole('link', { name: 'Пользователи' }).click()
-    await page.getByLabel('UUID пользователя').fill(id)
+    await page.getByLabel('Поиск пользователей').fill('@analytics_fixture')
     await page.getByRole('button', { name: 'Найти' }).click()
     const row = page.locator('.admin-record').filter({ hasText: id })
-    await row.getByRole('button', { name: 'Завершить сессии' }).click()
+    await row.getByRole('button', { name: 'Выйти со всех устройств' }).click()
     await page.getByRole('button', { name: 'Подтвердить' }).click()
-    await expect(page.getByText('Сессии завершены.')).toBeVisible()
+    await expect(page.getByText('Вход на всех устройствах завершён.')).toBeVisible()
     expect((await creator.request.get('/api/identity/me')).status()).toBe(401)
     expect((await request.get(path)).status()).toBe(200)
     const finance = '/api/admin/finance/orders/' + order.id
@@ -73,8 +74,8 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect((await request.post(finance + '/refund', { headers, data: { confirm: true } })).status()).toBe(401)
     expect((await page.request.post(finance + '/refund', { headers, data: { confirm: false } })).status()).toBe(422)
     expect((await page.request.post(finance + '/refund', { headers: { Origin: 'https://example.invalid' }, data: { confirm: true } })).status()).toBe(403)
-    await page.goto('/admin/payments')
-    await expect(page.getByRole('heading', { name: 'Финансовый журнал' })).toBeVisible()
+    await page.goto('/admin/orders')
+    await expect(page.getByRole('heading', { name: 'Заказы', exact: true })).toBeVisible()
     const orderRow = page.locator('.admin-record').filter({ hasText: order.id }).filter({ has: page.getByRole('button', { name: 'Тестовый возврат' }) })
     await orderRow.getByRole('button', { name: 'Тестовый возврат' }).click()
     await page.getByRole('button', { name: 'Подтвердить тестовый возврат' }).click()
@@ -86,6 +87,9 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     }
     const journal = await (await page.request.get('/api/admin/finance/events?order_id=' + order.id)).json()
     expect(journal.total).toBe(2)
+    await page.goto('/admin/finance')
+    await expect(page.getByRole('heading', { name: 'Финансовый журнал', exact: true })).toBeVisible()
+    await expect(page.locator('.admin-record').filter({ hasText: order.id }).filter({ hasText: 'Возврат' })).toBeVisible()
     expect(journal.items.filter((item: { kind: string }) => item.kind === 'refund')).toHaveLength(1)
     expect((await (await page.request.post(finance + '/reconcile', { headers })).json()).refunded_minor).toBe(order.amount_minor)
     const final = await analytics()
@@ -134,10 +138,11 @@ for (const width of [320, 379, 483, 1280, 1920]) {
     await expect(refresh).toBeEnabled()
     await expect(select).toBeVisible()
     const refreshBox = (await refresh.boundingBox())!
-    const selectBox = (await select.boundingBox())!
+    const headerBox = (await page.locator('.admin-page-header').boundingBox())!
     expect(refreshBox.width).toBeCloseTo(refreshBox.height, 0)
-    expect(refreshBox.height).toBeCloseTo(selectBox.height, 0)
-    expect(refreshBox.y).toBeCloseTo(selectBox.y, 0)
+    expect(refreshBox.y).toBeGreaterThanOrEqual(headerBox.y - 1)
+    expect(refreshBox.y + refreshBox.height).toBeLessThanOrEqual(headerBox.y + headerBox.height + 1)
+    await expect(page.locator('.admin-page-header').getByRole('button', { name: 'Обновить', exact: true })).toBeVisible()
     await refresh.click()
     await expect(refresh).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Скачать CSV', exact: true })).toHaveText('')
@@ -182,3 +187,36 @@ for (const width of [320, 379, 483, 1280, 1920]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   })
 }
+
+test('creator list searches by username and confirms bulk logout independently of pagination', async ({ page }) => {
+  let revoked = false
+  let query = ''
+  const row = { id: '2f6366a1-bc6b-40f0-b4c5-f9c1c5fc13a2', display_name: 'Fixture User', username: 'fixture_user', invitations: 2, orders: 1, active_sessions: 3 }
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'fixture-admin', login: 'admin', role: 'admin' } }))
+  await page.route('**/api/admin/creators?*', route => {
+    query = new URL(route.request().url()).searchParams.get('q') || ''
+    return route.fulfill({ json: { total: 1, items: [{ ...row, active_sessions: revoked ? 0 : 3 }] } })
+  })
+  await page.route('**/api/admin/creators/revoke-sessions', route => {
+    expect(route.request().method()).toBe('POST')
+    expect(route.request().postDataJSON()).toEqual({ current_password: 'fixture-password' })
+    revoked = true
+    return route.fulfill({ json: { revoked: 42 } })
+  })
+  await page.goto('/admin/creators')
+  const profileLink = page.getByRole('link', { name: '@fixture_user', exact: true })
+  await expect(profileLink).toBeVisible()
+  await expect(profileLink).toHaveAttribute('href', 'https://t.me/fixture_user')
+  await expect(profileLink).toHaveAttribute('target', '_blank')
+  await page.getByLabel('Поиск пользователей').fill('@fixture_user')
+  await page.getByRole('button', { name: 'Найти', exact: true }).click()
+  await expect.poll(() => query).toBe('@fixture_user')
+  await page.getByRole('button', { name: 'Выйти всем пользователям', exact: true }).click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('button', { name: 'Подтвердить' })).toBeDisabled()
+  await dialog.getByLabel('Ваш текущий пароль', { exact: true }).fill('fixture-password')
+  await dialog.getByRole('button', { name: 'Подтвердить' }).click()
+  await expect(page.getByText('Завершено входов: 42')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выйти со всех устройств', exact: true })).toBeDisabled()
+  await expect(page).toHaveURL(/\/admin\/creators$/)
+})

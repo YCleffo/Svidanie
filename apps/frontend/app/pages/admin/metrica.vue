@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw, Download } from '@lucide/vue'
-import MetricaConnection from '~/components/admin/MetricaConnection.vue'
+import { Download, Settings } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -75,11 +74,17 @@ async function fetchReport(force = false) {
     trend.value = report.value
   }
 }
-async function connectionChanged(value: MetricaStatus | null) {
-  status.value = value
-  report.value = null; trend.value = null; offset.value = 1
-  if (value?.connected && value.counter_id) await run(() => fetchReport())
+async function refreshPage(force = true) {
+  await run(async () => {
+    const previous = status.value?.counter_id
+    status.value = null
+    report.value = null; trend.value = null
+    status.value = await $fetch<MetricaStatus>(api + '/status')
+    if (previous !== status.value.counter_id) offset.value = 1
+    if (status.value.connected && status.value.counter_id) await fetchReport(force)
+  })
 }
+onMounted(() => refreshPage(false))
 function refresh(force = false) { return run(() => fetchReport(force)) }
 function selectTab(key: string) {
   if (busy.value || key === tab.value) return
@@ -123,12 +128,15 @@ function exportCsv() {
 
 <template>
   <main class="admin-page metrica-page">
-    <AdminPageHeader title="Яндекс Метрика" description="Посещаемость, аудитория, источники и конверсии." />
+    <AdminPageHeader title="Яндекс Метрика" :refresh="refreshPage" :refreshing="busy" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
-    <MetricaConnection @changed="connectionChanged" />
+    <section v-if="status && (!status.connected || !status.counter_id)" class="editor-panel editor-content metrica-empty">
+      <p>{{ status.connected ? 'Выберите счётчик.' : 'Метрика не подключена.' }}</p>
+      <NuxtLink to="/admin/setup" class="ui-button ui-button--primary"><Settings :size="18" aria-hidden="true" />Настроить Метрику</NuxtLink>
+    </section>
     <template v-if="status?.connected && status.counter_id">
       <section class="editor-panel editor-content metrica-filters">
-        <div class="metrica-heading"><h2>Период отчёта</h2><div class="metrica-actions"><BaseButton icon-only variant="secondary" :loading="busy" :disabled="!validPeriod" aria-label="Обновить данные" title="Обновить данные" @click="refresh(true)"><RefreshCw :size="19" aria-hidden="true" /></BaseButton><BaseButton icon-only variant="secondary" :disabled="busy || !report" aria-label="Скачать CSV" title="Скачать CSV" @click="exportCsv"><Download :size="19" aria-hidden="true" /></BaseButton></div></div>
+        <div class="metrica-heading"><h2>Период отчёта</h2><div class="metrica-actions"><BaseButton icon-only variant="secondary" :disabled="busy || !report" aria-label="Скачать CSV" title="Скачать CSV" @click="exportCsv"><Download :size="19" aria-hidden="true" /></BaseButton></div></div>
         <div class="metrica-actions"><button v-for="days in [7, 30, 90, 365]" :key="days" type="button" class="ui-button ui-button--secondary" :aria-pressed="period === days" :disabled="busy" @click="applyPreset(days)">{{ days }} дн.</button></div>
         <form class="metrica-actions" @submit.prevent="offset = 1; refresh()">
           <label class="field">С<input v-model="start" type="date" class="ui-input" :max="end" :disabled="busy" @input="period = 0"></label>
@@ -167,11 +175,11 @@ function exportCsv() {
         </section>
       </div>
     </template>
-    <p class="metrica-muted">Токены не передаются в браузер. Отчёты кешируются на сервере до 10 минут. Аналитический счётчик на публичные страницы этим разделом не устанавливается.</p>
+    <p v-if="status?.connected && status.counter_id" class="metrica-muted">Задержка данных — до 10 минут. API не устанавливает счётчик на сайт.</p>
 
   </main>
 </template>
 
 <style scoped>
-.metrica-page{display:grid;gap:16px}.metrica-heading,.metrica-actions,.metrica-counter{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.metrica-actions{justify-content:flex-start}.metrica-heading h2{font-size:1.15rem;font-weight:750}.metrica-muted{color:var(--muted);font-size:.84rem}.metrica-connection,.metrica-filters,.metrica-result{min-width:0}.metrica-counter .field{flex:1;min-width:180px}.metrica-actions .field{min-width:140px}.metrica-oauth{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:12px}.metrica-reports{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start}.metrica-nav{padding:10px;display:grid;gap:14px}.metrica-nav h3{font-size:.75rem;font-weight:700;color:var(--muted);padding:4px 8px}.metrica-nav button{width:100%;text-align:left;padding:7px 9px;border-radius:8px;font-size:.85rem;cursor:pointer}.metrica-nav button[aria-pressed=true],.metrica-actions button[aria-pressed=true]{background:var(--occasion-soft,#f7eef2);color:var(--brand-primary);font-weight:750}.metrica-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}.metrica-metric{border:1px solid var(--line);border-radius:14px;padding:14px 12px;display:grid;gap:6px;min-width:0}.metrica-metric span{font-size:.78rem;color:var(--muted)}.metrica-metric strong{font-size:1.25rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metrica-chart{display:grid;gap:8px}.metrica-chart h3{font-weight:700}.metrica-chart svg{width:100%;height:auto}.metrica-legend{display:inline-flex;align-items:center;gap:5px;font-size:.78rem}.metrica-legend i{width:9px;height:9px;border-radius:50%}.metrica-table-wrap{overflow:auto}.metrica-table{width:100%;border-collapse:collapse;font-size:.86rem}.metrica-table th,.metrica-table td{text-align:left;padding:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.metrica-table td{font-variant-numeric:tabular-nums;text-align:right}.metrica-table thead th{color:var(--muted);font-size:.75rem}.metrica-table tbody th{font-weight:550}.metrica-table th:not(:first-child){text-align:right}@media(max-width:850px){.metrica-reports{grid-template-columns:1fr}.metrica-nav{display:flex;overflow-x:auto;gap:16px}.metrica-nav>div{min-width:145px}.metrica-nav button{padding:6px 8px}.metrica-metric strong{font-size:1.12rem}}
+.metrica-page{display:grid;gap:16px}.metrica-empty{justify-items:start}.metrica-heading,.metrica-actions,.metrica-counter{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}.metrica-actions{justify-content:flex-start}.metrica-heading h2{font-size:1.15rem;font-weight:750}.metrica-muted{color:var(--muted);font-size:.84rem}.metrica-connection,.metrica-filters,.metrica-result{min-width:0}.metrica-counter .field{flex:1;min-width:180px}.metrica-actions .field{min-width:140px}.metrica-oauth{border:1px solid var(--line);border-radius:12px;padding:12px;display:grid;gap:12px}.metrica-reports{display:grid;grid-template-columns:190px minmax(0,1fr);gap:14px;align-items:start}.metrica-nav{padding:10px;display:grid;gap:14px}.metrica-nav h3{font-size:.75rem;font-weight:700;color:var(--muted);padding:4px 8px}.metrica-nav button{width:100%;text-align:left;padding:7px 9px;border-radius:8px;font-size:.85rem;cursor:pointer}.metrica-nav button[aria-pressed=true],.metrica-actions button[aria-pressed=true]{background:var(--occasion-soft,#f7eef2);color:var(--brand-primary);font-weight:750}.metrica-metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px}.metrica-metric{border:1px solid var(--line);border-radius:14px;padding:14px 12px;display:grid;gap:6px;min-width:0}.metrica-metric span{font-size:.78rem;color:var(--muted)}.metrica-metric strong{font-size:1.25rem;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}.metrica-chart{display:grid;gap:8px}.metrica-chart h3{font-weight:700}.metrica-chart svg{width:100%;height:auto}.metrica-legend{display:inline-flex;align-items:center;gap:5px;font-size:.78rem}.metrica-legend i{width:9px;height:9px;border-radius:50%}.metrica-table-wrap{overflow:auto}.metrica-table{width:100%;border-collapse:collapse;font-size:.86rem}.metrica-table th,.metrica-table td{text-align:left;padding:10px;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.metrica-table td{font-variant-numeric:tabular-nums;text-align:right}.metrica-table thead th{color:var(--muted);font-size:.75rem}.metrica-table tbody th{font-weight:550}.metrica-table th:not(:first-child){text-align:right}@media(max-width:850px){.metrica-reports{grid-template-columns:1fr}.metrica-nav{display:flex;overflow-x:auto;gap:16px}.metrica-nav>div{min-width:145px}.metrica-nav button{padding:6px 8px}.metrica-metric strong{font-size:1.12rem}}
 </style>

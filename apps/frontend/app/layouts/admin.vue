@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
+import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, ShoppingBag, BookOpen, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
+import BaseLoader from '~/components/ui/BaseLoader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
@@ -47,6 +48,8 @@ const links = [
   { to: '/admin/creators', label: 'Пользователи', icon: Users },
   { to: '/admin/catalog', label: 'Шаблоны и категории', icon: Layers },
   { to: '/admin/payments', label: 'Платежи', icon: CreditCard },
+  { to: '/admin/orders', label: 'Заказы', icon: ShoppingBag },
+  { to: '/admin/finance', label: 'Финансовый журнал', icon: BookOpen },
   { to: '/admin/stars', label: 'Telegram Stars', icon: Star },
   { to: '/admin/operations', label: 'Очереди и безопасность', icon: Activity },
   { to: '/admin/invitations', label: 'Открытки', icon: Mail },
@@ -63,6 +66,11 @@ async function verify() {
   error.value = ''
   try {
     account.value = await $fetch<AccountView>('/api/auth/me')
+    if (account.value.must_change_password) {
+      account.value = null
+      await navigateTo('/admin/login', { replace: true })
+      return
+    }
     const setup = await $fetch<InstallationPublic>('/internal/installation', { retry: 0 })
     setupRequired.value = setup.required
     if (setup.required && !['/admin/setup', '/admin/legal'].includes(route.path)) await navigateTo('/admin/setup', { replace: true })
@@ -85,7 +93,7 @@ async function logout() {
 </script>
 
 <template>
-  <div v-if="account && !pending" class="admin-layout" :data-collapsed="collapsed" :data-mobile="mobile">
+  <div v-if="account && !pending" class="admin-layout" :data-collapsed="collapsed" :data-mobile="mobile" :style="{ '--admin-nav-count': visibleLinks.length }">
     <aside class="admin-sidebar">
       <div class="admin-sidebar-header">
       <button type="button" class="admin-collapse" :aria-expanded="!collapsed" aria-controls="admin-navigation" :aria-label="collapsed ? 'Развернуть меню' : 'Свернуть меню'" :title="collapsed ? 'Развернуть меню' : 'Свернуть меню'" @click="toggleSidebar"><ChevronLeft :size="17" aria-hidden="true" /></button>
@@ -94,24 +102,25 @@ async function logout() {
       <nav id="admin-navigation" class="admin-nav" aria-label="Разделы управления">
         <NuxtLink v-for="link in visibleLinks" :key="link.to" :to="link.to" :aria-label="link.label" :title="link.label" :aria-current="route.path === link.to ? 'page' : undefined"><span class="admin-nav-motion"><component :is="link.icon" :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">{{ link.label }}</span></span></NuxtLink>
       </nav>
-      <div class="admin-sidebar-actions">
-        <div class="admin-profile" aria-label="Текущий аккаунт">
-          <strong class="admin-profile-login" :title="account.login">{{ account.login }}</strong>
-          <NuxtLink v-if="!setupRequired" to="/" class="admin-profile-action" aria-label="На сайт" title="На сайт"><ExternalLink :size="18" aria-hidden="true" /></NuxtLink>
-          <button type="button" class="admin-profile-action" aria-label="Выйти" title="Выйти" @click="logout"><LogOut :size="18" aria-hidden="true" /></button>
-        </div>
+      <div class="admin-sidebar-actions" role="group" aria-label="Действия">
+        <NuxtLink v-if="!setupRequired" to="/" aria-label="На сайт" title="На сайт"><span class="admin-nav-motion"><ExternalLink :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">На сайт</span></span></NuxtLink>
+        <button type="button" class="admin-logout" aria-label="Выйти" title="Выйти" @click="logout"><span class="admin-nav-motion"><LogOut :size="19" :stroke-width="1.8" aria-hidden="true" /><span class="admin-nav-label">Выйти</span></span></button>
       </div>
     </aside>
     <button v-if="mobile && !collapsed" type="button" class="admin-mobile-dismiss" aria-label="Закрыть меню" @click="closeMobile" />
     <div class="admin-main" :inert="mobile && !collapsed"><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><slot /></div>
   </div>
-  <main v-else class="site-shell auth-shell admin-auth-shell">
-    <p v-if="pending" role="status">Проверка сессии…</p>
+  <main v-else class="site-shell auth-shell admin-auth-shell" :class="{ 'admin-session-loading': pending || !error }">
+    <BaseLoader v-if="pending" icon-only />
     <section v-else-if="error" class="editor-panel editor-content">
       <BaseNotice kind="error">{{ error }}</BaseNotice>
       <BaseButton block @click="verify">Повторить проверку</BaseButton>
       <NuxtLink v-if="!setupRequired" to="/" class="back-link">На главную</NuxtLink>
     </section>
-    <p v-else role="status">Переходим ко входу…</p>
+    <BaseLoader v-else icon-only />
   </main>
 </template>
+
+<style scoped>
+.admin-session-loading { min-height: 100dvh; place-content: center; }
+</style>

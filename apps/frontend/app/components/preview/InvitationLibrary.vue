@@ -11,7 +11,6 @@ import MeetingCalendar from './MeetingCalendar.vue'
 import { invitationShare, shareKind, shareText, shareHtml } from '#shared/utils/invitation-share'
 import BackgroundEditor from './BackgroundEditor.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
-import MotionToggle from './MotionToggle.vue'
 import { defaultPolicy } from '#shared/types/background'
 import AccessEditor from './AccessEditor.vue'
 import OpeningEditor from './OpeningEditor.vue'
@@ -450,7 +449,6 @@ async function copy(row: Invitation) {
     </BaseDialog>
     <CelebrationBurst :trigger="burst" fountain />
     <h2>Мои открытки</h2>
-    <MotionToggle />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <GiftCertificatesPanel :config="paymentConfig" :orders="orders" :disabled="paymentLocked" :payment-blocked="telegramPaymentBlocked" :telegram="telegram.active.value" @changed="refreshGifts" @refresh="refreshPayment" @stars="openStarsInvoice" @simulate="simulatePayment" />
     <BaseNotice v-if="paymentConfig?.mode === 'yookassa_test'" kind="info">Тестовая оплата ЮKassa. Используйте только тестовую карту, реальные деньги не списываются.</BaseNotice>

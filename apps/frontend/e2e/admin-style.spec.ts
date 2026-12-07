@@ -29,7 +29,7 @@ for (const width of [320, 800, 1280]) {
     }
     await expect(page.locator('.admin-brand .brand-icon')).toHaveCSS('width', '88px')
 
-    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(17)
+    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(19)
     await expect(nav.locator('a[href="/admin/setup"]')).toBeVisible()
     if (width >= 800) {
       await expect(nav).toHaveCSS('scrollbar-width', 'auto')
@@ -53,34 +53,39 @@ for (const width of [320, 800, 1280]) {
       await expect(icon).toHaveCSS('width', '19px')
       await expect(icon).toHaveCSS('height', '19px')
     }
-    await expect(page.locator('.admin-profile')).toContainText('test-admin')
+    await expect(page.locator('.admin-profile')).toHaveCount(0)
     const sidebar = page.locator('.admin-sidebar')
     const footer = sidebar.locator('.admin-sidebar-actions')
-    const profile = footer.locator('.admin-profile')
     const external = footer.getByRole('link', { name: 'На сайт' })
     const logout = footer.getByRole('button', { name: 'Выйти' })
     const sidebarBox = (await sidebar.boundingBox())!
     const footerBox = (await footer.boundingBox())!
-    const profileBox = (await profile.boundingBox())!
     const externalBox = (await external.boundingBox())!
     const logoutBox = (await logout.boundingBox())!
-    expect(profileBox.height).toBeLessThanOrEqual(56)
-    expect(profileBox.width).toBeCloseTo(footerBox.width, 0)
-    expect(profileBox.x - sidebarBox.x).toBeCloseTo(10, 0)
-    expect(sidebarBox.x + sidebarBox.width - profileBox.x - profileBox.width - 1).toBeCloseTo(10, 0)
-    expect(sidebarBox.y + sidebarBox.height - profileBox.y - profileBox.height).toBeCloseTo(10, 0)
-    for (const box of [profileBox, externalBox, logoutBox]) {
-      expect(box.x).toBeGreaterThanOrEqual(footerBox.x - 1)
-      expect(box.x + box.width).toBeLessThanOrEqual(footerBox.x + footerBox.width + 1)
-      expect(box.x + box.width).toBeLessThanOrEqual(sidebarBox.x + sidebarBox.width)
+    const menuBox = (await nav.locator('a').first().boundingBox())!
+    expect(sidebarBox.y + sidebarBox.height - footerBox.y - footerBox.height).toBeCloseTo(10, 0)
+    for (const box of [externalBox, logoutBox]) {
+      expect(box.x).toBeCloseTo(menuBox.x, 0)
+      expect(box.width).toBeCloseTo(menuBox.width, 0)
+      expect(box.height).toBeCloseTo(menuBox.height, 0)
     }
-    expect(externalBox.width).toBe(44)
-    expect(logoutBox.width).toBe(44)
-    expect(Math.abs(externalBox.y - logoutBox.y)).toBeLessThan(1)
-    expect(logoutBox.x).toBeGreaterThanOrEqual(externalBox.x + externalBox.width)
-    await expect(profile.locator('svg')).toHaveCount(2)
-    if (width >= 800) expect(logoutBox.y + logoutBox.height).toBeLessThanOrEqual(sidebarBox.y + sidebarBox.height)
-
+    expect(logoutBox.y - externalBox.y - externalBox.height).toBeCloseTo(8, 0)
+    await expect(footer.locator('.admin-nav-motion > svg')).toHaveCount(2)
+    const accent = await logout.evaluate(el => {
+      const probe = document.createElement('span')
+      probe.style.color = 'var(--brand-primary)'
+      el.append(probe)
+      const color = getComputedStyle(probe).color
+      probe.remove()
+      return color
+    })
+    await expect(logout).toHaveCSS('background-color', accent)
+    await expect(logout).toHaveCSS('color', 'rgb(255, 255, 255)')
+    if (!mobile) {
+      await logout.hover()
+      await expect(logout.locator('.admin-nav-motion')).toHaveCSS('color', 'rgb(255, 255, 255)')
+      await page.mouse.move(0, 0)
+    }
 
     await sidebarToggle.click()
     await expect(layout).toHaveAttribute('data-collapsed', 'true')
@@ -176,16 +181,13 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.navBottom + 1)
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.footerTop)
       expect(boxes.footerBottom).toBeLessThanOrEqual(viewport.height + 1)
-      await expect(nav.getByRole('link')).toHaveCount(17)
+      await expect(nav.getByRole('link')).toHaveCount(19)
       if (collapsed) {
-        const profile = page.locator('.admin-profile')
-        await expect(profile).toHaveCSS('border-top-width', '0px')
-        await expect(profile).toHaveCSS('padding-top', '0px')
-        const squares = await page.locator('.admin-collapse, .admin-nav a, .admin-profile-action').evaluateAll(elements => elements.map(el => {
+        const squares = await page.locator('.admin-collapse, .admin-nav a, .admin-sidebar-actions a, .admin-sidebar-actions button').evaluateAll(elements => elements.map(el => {
           const rect = el.getBoundingClientRect()
           return { width: rect.width, height: rect.height, center: rect.left + rect.width / 2 }
         }))
-        expect(squares).toHaveLength(20)
+        expect(squares).toHaveLength(22)
         for (const square of squares) {
           expect(Math.abs(square.width - square.height)).toBeLessThanOrEqual(.1)
           expect(Math.abs(square.width - squares[0]!.width)).toBeLessThanOrEqual(.1)

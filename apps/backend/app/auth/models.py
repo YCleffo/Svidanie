@@ -29,6 +29,7 @@ class Account(Base):
     active: Mapped[bool] = mapped_column(default=True)
     failed_attempts: Mapped[int] = mapped_column(default=0)
     locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    password_reset_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     telegram_id: Mapped[int | None] = mapped_column(BigInteger)
     telegram_username: Mapped[str | None] = mapped_column(String(64))
 

@@ -6,9 +6,9 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.auth.contracts import AccountView, LoginRequest
+from app.auth.contracts import AccountView, LoginRequest, PasswordChange
 from app.auth.models import Account, Session
-from app.auth.security import DUMMY_HASH, new_token, token_digest, verify_password
+from app.auth.security import DUMMY_HASH, hash_password, new_token, token_digest, verify_password
 from app.config import settings
 from app.db import engine
 
@@ -27,10 +27,15 @@ async def same_origin(request: Request) -> None:
 def view(account: Account) -> AccountView:
     if not account.active or account.role != "admin":
         raise HTTPException(403, "Access denied")
-    return AccountView(id=account.id, login=account.login, role="admin")
+    return AccountView(
+        id=account.id,
+        login=account.login,
+        role="admin",
+        must_change_password=account.password_reset_until is not None,
+    )
 
 
-async def current_account(request: Request) -> AccountView:
+async def session_account(request: Request) -> AccountView:
     token = request.cookies.get(COOKIE)
     if not token or len(token) > 128:
         raise HTTPException(401, "Authentication required")
@@ -44,9 +49,21 @@ async def current_account(request: Request) -> AccountView:
         )
         if account is None:
             raise HTTPException(401, "Authentication required")
+        if (
+            account.password_reset_until is not None
+            and account.password_reset_until <= datetime.now(UTC)
+        ):
+            raise HTTPException(401, "Temporary password expired")
         result = view(account)
         result.bind_session(token_digest(token))
         return result
+
+
+async def current_account(request: Request) -> AccountView:
+    account = await session_account(request)
+    if account.must_change_password:
+        raise HTTPException(403, "Password change required")
+    return account
 
 
 async def check_login(db: AsyncSession, payload: LoginRequest) -> Account | None:
@@ -67,7 +84,12 @@ async def check_login(db: AsyncSession, payload: LoginRequest) -> Account | None
     valid = await to_thread.run_sync(
         verify_password, payload.password, account.password_hash, limiter=password_limiter
     )
-    if not valid or not account.active or account.role != "admin":
+    if (
+        not valid
+        or not account.active
+        or account.role != "admin"
+        or (account.password_reset_until is not None and account.password_reset_until <= now)
+    ):
         account.failed_attempts += 1
         if account.failed_attempts >= 5:
             account.locked_until = now + timedelta(minutes=15)
@@ -93,7 +115,9 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
                 Session(
                     token_hash=token_digest(token),
                     account_id=account.id,
-                    expires_at=now + timedelta(hours=12),
+                    expires_at=min(now + timedelta(hours=12), account.password_reset_until)
+                    if account.password_reset_until is not None
+                    else now + timedelta(hours=12),
                 )
             )
     if account is None:
@@ -113,10 +137,42 @@ async def login(payload: LoginRequest, request: Request, response: Response) -> 
 
 @router.get("/me")
 async def me(
-    account: Annotated[AccountView, Depends(current_account)], response: Response
+    account: Annotated[AccountView, Depends(session_account)], response: Response
 ) -> AccountView:
     response.headers["Cache-Control"] = "no-store"
     return account
+
+
+@router.post("/change-password", dependencies=[Depends(same_origin)])
+async def change_password(
+    payload: PasswordChange, request: Request, response: Response
+) -> AccountView:
+    from app.admin.audit import record
+    from app.auth.telegram_link import locked_account
+
+    if payload.current_password == payload.new_password:
+        raise HTTPException(422, "Choose a different password")
+    changed = None
+    async with sessions() as db, db.begin():
+        account, _ = await locked_account(db, request, allow_reset=True)
+        verified = await check_login(
+            db, LoginRequest(login=account.login, password=payload.current_password)
+        )
+        if verified is not None:
+            account.password_hash = await to_thread.run_sync(
+                hash_password, payload.new_password, limiter=password_limiter
+            )
+            account.password_reset_until = None
+            await db.execute(delete(Session).where(Session.account_id == account.id))
+            changed = view(account)
+            record(db, changed, "account.password_changed", str(account.id))
+    if changed is None:
+        raise HTTPException(401, "Invalid credentials")
+    response.delete_cookie(
+        COOKIE, path="/", httponly=True, secure=settings.auth_cookie_secure, samesite="strict"
+    )
+    response.headers["Cache-Control"] = "no-store"
+    return changed
 
 
 @router.post("/logout", status_code=204, dependencies=[Depends(same_origin)])

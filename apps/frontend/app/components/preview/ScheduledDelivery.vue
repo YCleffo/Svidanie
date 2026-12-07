@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { CalendarClock, Copy } from '@lucide/vue'
+import { CalendarClock } from '@lucide/vue'
+import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -63,10 +64,6 @@ async function cancel() {
   } catch { error.value = 'Не удалось отменить отправку. Обновите статус.'; config.value = null }
   finally { busy.value = false }
 }
-async function copy() {
-  try { await navigator.clipboard.writeText(consentUrl.value); notice.value = 'Ссылка скопирована.' }
-  catch { notice.value = 'Скопируйте ссылку вручную.' }
-}
 watch(open, value => { if (!value) { consentUrl.value = ''; notice.value = '' } })
 </script>
 
@@ -74,7 +71,7 @@ watch(open, value => { if (!value) { consentUrl.value = ''; notice.value = '' } 
   <BaseButton variant="secondary" :disabled="disabled" @click="show"><CalendarClock :size="17" aria-hidden="true" />Запланировать отправку</BaseButton>
   <BaseDialog v-model="open" title="Отложенная отправка" :close-disabled="busy">
     <div class="editor-content">
-      <p>Бот отправит ссылку на опубликованную открытку в выбранное время, если получатель заранее подтвердит согласие. Таймер открытия открытки настраивается отдельно.</p>
+      <p>Отправка через Telegram после согласия получателя.</p>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
       <p v-if="delivery" role="status">{{ labels[delivery.status] }} · {{ new Date(delivery.send_at).toLocaleString() }}</p>
@@ -86,8 +83,7 @@ watch(open, value => { if (!value) { consentUrl.value = ''; notice.value = '' } 
         <BaseButton type="submit" :disabled="!validDate" :loading="busy">{{ delivery?.status === 'awaiting' ? 'Обновить расписание и ссылку' : 'Создать расписание' }}</BaseButton>
       </form>
       <template v-if="consentUrl">
-        <label class="field">Ссылка для согласия получателя<input class="ui-input" readonly :value="consentUrl"></label>
-        <BaseButton variant="secondary" @click="copy"><Copy :size="17" aria-hidden="true" />Копировать ссылку подключения</BaseButton>
+        <BaseCopyField label="Ссылка для согласия получателя" :value="consentUrl" />
       </template>
       <BaseButton v-if="cancellable" variant="secondary" :disabled="busy" @click="cancel">Отменить отправку</BaseButton>
       <BaseButton variant="ghost" :loading="busy" @click="load">Обновить статус</BaseButton>

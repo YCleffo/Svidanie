@@ -31,11 +31,11 @@ function exportCsv() {
 <template>
   <section class="conversion-section editor-content" aria-labelledby="conversion-title">
     <h3 id="conversion-title">Конверсия открыток</h3>
-    <p class="demo-note">Каждая открытка считается один раз. Подтверждённая оплата — запись захвата средств за публикацию, включая последующие возвраты. Stars и реальные рублёвые оплаты считаются вместе только по количеству, не по сумме.</p>
+    <p class="demo-note">Оплата публикации учитывается один раз на открытку, включая возвраты. RUB и XTR объединены только по количеству.</p>
     <div class="conversion-rates">
       <article v-for="row in rows" :key="row.label" class="admin-metric"><span>{{ row.label }}</span><strong>{{ row.n.toLocaleString('ru-RU') }}</strong><small>{{ rate(row.n, row.d) }} · {{ row.n }} из {{ row.d }}</small></article>
     </div>
-    <p class="demo-note">Начало оплаты — доля от созданных; оплата — доля от начавших оплату; открытие — от опубликованных; ответ — от открытых. Тестовые и реальные оплаты могут пересекаться у одной открытки. Оплата дополнительных услуг исключена.</p>
+    <p class="demo-note">Доли от предыдущего этапа. Дополнительные услуги исключены; mock и реальные оплаты могут пересекаться.</p>
     <div class="conversion-heading">
       <h3>По шаблонам</h3>
       <div class="conversion-controls"><BaseButton icon-only variant="secondary" :disabled="disabled || !sorted.length" aria-label="Скачать CSV конверсии" title="Скачать CSV конверсии" @click="exportCsv"><Download :size="17" aria-hidden="true" /></BaseButton></div>
@@ -48,7 +48,7 @@ function exportCsv() {
       </table>
     </div>
     <BasePagination v-if="sorted.length > 15" :total="sorted.length" :offset="offset" :limit="limit" :disabled="disabled" @change="changePage" />
-    <p class="demo-note">Посещаемость, источники и цели анализируются отдельно в <NuxtLink to="/admin/metrica">Яндекс Метрике</NuxtLink>. Воронка от визита до оплаты требует согласованного идентификатора сессии и не рассчитывается из несвязанных агрегатов.</p>
+    <p class="demo-note">Посещаемость — в <NuxtLink to="/admin/metrica">Яндекс Метрике</NuxtLink>. Конверсия визитов в оплату не рассчитывается.</p>
   </section>
 </template>
 <style scoped>

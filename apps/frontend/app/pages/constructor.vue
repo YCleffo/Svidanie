@@ -652,7 +652,7 @@ async function restartDraft() {
     </div>
     <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
     <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
-      <p>Проверьте результат предыдущего сохранения. Если открытка уже создана, она откроется без повторной отправки.</p>
+      <p>Проверьте предыдущее сохранение.</p>
       <BaseButton variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
     </BaseNotice>
@@ -697,7 +697,7 @@ async function restartDraft() {
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
           <ExtraPagesEditor v-model="custom" :disabled="saving || !!saved" />
-          <MediaPicker v-if="branding.mediaEnabled" :media="media" :allow-heic="authenticated" :error="mediaError || error" @select="pick" @clear="clearPicked" />
+          <MediaPicker v-if="branding.mediaEnabled" :media="media" :allow-heic="authenticated" :disabled="saving || !!saved" :error="mediaError || error" @select="pick" @clear="clearPicked" />
           <div v-if="authenticated && branding.mediaEnabled" class="editor-content">
             <p>Файлы для открытки: {{ assetIds.length + pending.length }}/5</p>
             <div v-for="(item, index) in pending" :key="index" class="media-selected"><span>{{ item.file.name }}</span><button type="button" :aria-label="'Удалить ' + item.file.name" :disabled="saving || !!saved" @click="removePending(index)">Удалить</button></div>
@@ -709,9 +709,6 @@ async function restartDraft() {
         </div>
         <div v-else class="editor-content">
           <h2>Оформление открытки</h2>
-          <p v-if="scenario.mode === 'invitation'">После согласия получатель увидит ваш выбор и сможет заполнить оставленные ему детали встречи.</p>
-          <p v-else-if="gift">Получатель увидит послание и сюрприз, а затем сможет выбрать подарок или оставить пожелание.</p>
-          <p v-else>Получатель откроет ваше поздравление и сможет посмотреть все вложения.</p>
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
 
           <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовый магазин ЮKassa — оплата без списания реальных денег.</BaseNotice>
@@ -726,10 +723,10 @@ async function restartDraft() {
             <BaseNotice v-if="saveError" kind="error">{{ saveError }}</BaseNotice>
             <BaseNotice v-if="lostMedia" kind="info">Вернитесь к посланию и подтвердите состав вложений.</BaseNotice>
             <BaseButton v-if="creationKey && !saved" variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
-            <BaseNotice v-if="creationKey && !saved" kind="info">Повторное сохранение использует ту же операцию. Если предыдущая попытка уже завершилась, откроется ранее сохранённая открытка.</BaseNotice>
+            <BaseNotice v-if="creationKey && !saved" kind="info">Повторное сохранение не создаст дубликат.</BaseNotice>
           </template>
           <template v-else-if="saved"><BaseNotice kind="success">Открытка сохранена.</BaseNotice><NuxtLink to="/account" class="ui-button ui-button--primary">Перейти к открыткам</NuxtLink></template>
-          <template v-else><p class="demo-note">Для сохранения и публикации потребуется вход через Telegram. Черновик останется в этой вкладке.</p></template>
+          <template v-else><p class="demo-note">Для сохранения войдите через Telegram.</p></template>
         </div>
         <div class="editor-actions constructor-navigation" aria-label="Навигация конструктора">
           <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="16" aria-hidden="true" /> Назад</BaseButton>
@@ -771,14 +768,14 @@ async function restartDraft() {
             </dl>
           </section>
         </template>
-        <p class="demo-note preview-disclaimer">Изменения видны сразу. Ответы в предпросмотре не отправляются.</p>
+        <p class="demo-note preview-disclaimer">Ответы не отправляются.</p>
         </div>
       </aside>
       </Teleport>
     </div>
   </main>
     <BaseDialog v-model="signInOpen" title="Войти через Telegram">
-      <p>Войди через Telegram, чтобы сохранить открытку и перейти к публикации. Черновик сохранится в этой вкладке. PIN и незагруженные файлы может потребоваться указать заново.</p>
+      <p>Черновик сохранится в этой вкладке. PIN и незагруженные файлы могут потребоваться повторно.</p>
       <NuxtLink to="/account" class="ui-button ui-button--primary" @click="prepareSignIn">Войти через Telegram</NuxtLink>
       <BaseButton variant="secondary" block @click="signInOpen = false">Продолжить редактирование</BaseButton>
     </BaseDialog>

@@ -2,15 +2,10 @@
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import MerchantCredentials from '~/components/admin/MerchantCredentials.vue'
 import PromotionsPanel from '~/components/admin/PromotionsPanel.vue'
-import { RefreshCw } from '@lucide/vue'
-import BasePagination from '~/components/ui/BasePagination.vue'
-import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
-import BaseField from '~/components/ui/BaseField.vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
-import type { AdminPage } from '#shared/types/admin'
-import { paymentLabels, paymentModeLabels, rubles, paymentAmount, type AdminOrder, type PaymentConfig, type StarsConfig, type StarsTariff, type Tariff, type AddonTariff } from '#shared/types/payments'
+import { paymentModeLabels, rubles, type PaymentConfig, type StarsConfig, type StarsTariff, type Tariff, type AddonTariff } from '#shared/types/payments'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Платежи' })
@@ -28,84 +23,17 @@ const addonBaseline = ref<Record<string, string>>({})
 const tariffDirty = computed(() => !!tariff.value && JSON.stringify(tariff.value) !== tariffBaseline.value)
 const addonDirty = (row: AddonTariff) => JSON.stringify(row) !== addonBaseline.value[row.product]
 useUnsavedChanges(() => tariffDirty.value || premiumDirty.value || premiumStarsDirty.value || addons.value.some(addonDirty))
-const rows = ref<AdminOrder[]>([])
-const total = ref(0)
-const offset = ref(0)
-const pageSize = ref(15)
-const filter = ref('')
-const modeFilter = ref('')
 const busy = ref(false)
 const loading = ref(false)
+const merchant = useTemplateRef<InstanceType<typeof MerchantCredentials>>('merchant')
+const promotions = useTemplateRef<InstanceType<typeof PromotionsPanel>>('promotions')
+const refreshing = computed(() => loading.value || !!merchant.value?.busy || !!promotions.value?.busy)
+async function refreshPage() { if (!refreshing.value && !busy.value) await Promise.all([reloadAll(), merchant.value?.refresh(), promotions.value?.refresh()]) }
 const loadError = ref('')
-const ordersLoading = ref(false)
-const ordersError = ref('')
-const ordersLoaded = ref(false)
-const journalLoading = ref(false)
-const journalError = ref('')
-const journalLoaded = ref(false)
 const error = ref('')
 const success = ref('')
 const orderSwitchDescription = 'Выключите и сохраните тариф, чтобы остановить новые заказы. Уже созданные заказы сохранятся.'
-interface FinanceEvent { id: string, order_id: string, kind: 'capture' | 'refund', mode: string, amount_minor: number, cumulative_minor: number, source: string, created_at: string }
-const journal = ref<AdminPage<FinanceEvent>>({ items: [], total: 0 })
-const journalOffset = ref(0)
-const journalSize = ref(15)
-const recoveryTarget = ref<AdminOrder | null>(null)
-const recoveryOpen = ref(false)
-const recoveryId = ref('')
-const recoveryError = ref('')
-const recoveryValid = computed(() => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(recoveryId.value.trim()))
-function showRecovery(row: AdminOrder) { recoveryTarget.value = row; recoveryId.value = row.provider_id ?? ''; recoveryError.value = ''; recoveryOpen.value = true }
-async function recoverPayment() {
-  const row = recoveryTarget.value
-  if (!row || busy.value || !recoveryValid.value) return
-  busy.value = true; recoveryError.value = ''; error.value = ''; success.value = ''
-  try {
-    const result = await $fetch<AdminOrder>('/api/admin/finance/orders/' + row.id + '/recover', { method: 'POST', body: { provider_id: recoveryId.value.trim(), confirm: true }, retry: 0, timeout: 25000 })
-    recoveryOpen.value = false; await loadOrders(); await loadJournal(); success.value = 'Платёж сверен: ' + paymentLabels[result.status]
-  } catch { recoveryError.value = 'Не удалось сверить платёж. Проверьте ID в кабинете ЮKassa, сумму, магазин и статус заказа. Новый платёж не создавался.' }
-  finally { busy.value = false }
-}
-const target = ref<AdminOrder | null>(null)
-const confirmRefund = ref(false)
-const refunds = ref<Record<string, number>>({})
 const stars = ref<StarsConfig | null>(null)
-const starsTarget = ref<AdminOrder | null>(null)
-const confirmStarsRefund = ref(false)
-async function refundStars(row: AdminOrder) {
-  if (busy.value || !stars.value?.refunds_available) return
-  busy.value = true; error.value = ''; success.value = ''
-  try {
-    const result = await $fetch<{ status: string, refunded_xtr: number }>('/api/admin/finance/orders/' + row.id + '/stars-refund', { method: 'POST', body: { confirm: true } })
-    refunds.value[row.id] = result.refunded_xtr
-    confirmStarsRefund.value = false
-    await loadOrders(); await loadJournal()
-    success.value = result.status === 'succeeded' ? 'Возврат Stars подтверждён.' : 'Возврат требует ручной сверки.'
-  } catch { error.value = 'Возврат не подтверждён. Проверьте финансовый журнал и историю Telegram. Повторная выплата не выполняется автоматически.' }
-  finally { busy.value = false }
-}
-async function loadJournal() {
-  if (journalLoading.value) return
-  journalLoading.value = true
-  journalError.value = ''
-  try {
-    journal.value = await $fetch('/api/admin/finance/events', { query: { limit: journalSize.value, offset: journalOffset.value } })
-    journalLoaded.value = true
-  } catch { journalError.value = 'Не удалось загрузить финансовый журнал.' }
-  finally { journalLoading.value = false }
-}
-async function reconcile(row: AdminOrder, refund = false) {
-  if (busy.value) return
-  busy.value = true; error.value = ''; success.value = ''
-  try {
-    const result = await $fetch<{ refunded_minor: number }>('/api/admin/finance/orders/' + row.id + (refund ? '/refund' : '/reconcile'), { method: 'POST', ...(refund ? { body: { confirm: true } } : {}) })
-    refunds.value[row.id] = result.refunded_minor
-    confirmRefund.value = false
-    await loadOrders(); await loadJournal()
-    success.value = refund ? 'Тестовый возврат зарегистрирован.' : 'Сверка завершена.'
-  } catch { error.value = 'Операция не выполнена. Проверьте режим платежей и статус заказа.' }
-  finally { busy.value = false }
-}
 async function load(savedProduct?: string) {
   config.value = await $fetch('/api/payments/config')
   stars.value = await $fetch<StarsConfig>('/api/payments/stars/config')
@@ -129,19 +57,6 @@ async function load(savedProduct?: string) {
     addonBaseline.value[row.product] = JSON.stringify(row)
     return { ...row }
   })
-  await Promise.all([loadOrders(), loadJournal()])
-}
-async function loadOrders() {
-  if (ordersLoading.value) return
-  ordersLoading.value = true
-  ordersError.value = ''
-  try {
-    const result = await $fetch<AdminPage<AdminOrder>>('/api/admin/payments', { query: { limit: pageSize.value, offset: offset.value, status: filter.value || undefined, payment_mode: modeFilter.value || undefined } })
-    rows.value = result.items
-    total.value = result.total
-    ordersLoaded.value = true
-  } catch { ordersError.value = 'Не удалось загрузить заказы.' }
-  finally { ordersLoading.value = false }
 }
 async function reloadAll() {
   if (loading.value || busy.value) return
@@ -183,24 +98,16 @@ async function saveAddon(row: AddonTariff) {
   } catch { error.value = 'Не удалось сохранить тариф. Проверьте сумму и версию.' }
   finally { busy.value = false }
 }
-async function refresh(id: string) {
-  if (busy.value) return
-  busy.value = true; error.value = ''; success.value = ''
-  try { await $fetch('/api/admin/payments/' + id + '/refresh', { method: 'POST' }); await load(); success.value = 'Статус проверен.' }
-  catch { error.value = 'Не удалось проверить статус.' }
-  finally { busy.value = false }
-}
 </script>
+
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Платежи" description="Подключение провайдеров, тарифы и журнал заказов.">
-      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" :disabled="busy" aria-label="Обновить" title="Обновить" @click="reloadAll"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
-    </AdminPageHeader>
+    <AdminPageHeader title="Платежи" :refresh="refreshPage" :refreshing="refreshing" :refresh-disabled="busy" refresh-label="Обновить" />
     <BaseNotice v-if="loadError" kind="error">{{ loadError }}</BaseNotice>
     <BaseButton v-if="loadError" variant="secondary" :disabled="loading || busy" @click="reloadAll">Повторить загрузку</BaseButton>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
-    <MerchantCredentials @saved="reloadAll" />
-    <PromotionsPanel />
+    <MerchantCredentials ref="merchant" @saved="reloadAll" />
+    <PromotionsPanel ref="promotions" />
     <p v-if="loading && !config" role="status">Загрузка платежей…</p>
     <section v-if="config && tariff" class="editor-panel editor-content">
       <h2>Тариф публикации</h2><p>Режим: {{ paymentModeLabels[config.mode] }} · {{ config.available ? 'Приём доступен' : 'Приём выключен' }}</p>
@@ -240,42 +147,5 @@ async function refresh(id: string) {
         <BaseButton type="submit" :disabled="busy">Сохранить дополнительный тариф</BaseButton>
       </form>
     </section>
-    <section class="editor-panel editor-content">
-      <h2>Заказы</h2>
-      <div class="analytics-toolbar">
-        <label class="field">Статус<select v-model="filter" class="ui-input" :disabled="busy || loading || ordersLoading" @change="offset = 0; loadOrders()"><option value="">Все</option><option v-for="(label, value) in paymentLabels" :key="value" :value="value">{{ label }}</option></select></label>
-        <label class="field">Режим<select v-model="modeFilter" class="ui-input" :disabled="busy || loading || ordersLoading" @change="offset = 0; loadOrders()"><option value="">Все</option><option value="telegram_stars">Telegram Stars</option><option value="yookassa_live">Реальные</option><option value="yookassa_test">Архив ЮKassa</option><option value="mock">Имитация</option></select></label>
-      </div>
-      <p v-if="ordersLoading" role="status">Загрузка заказов…</p>
-      <BaseNotice v-if="ordersError" kind="error">{{ ordersError }}</BaseNotice>
-      <BaseButton v-if="ordersError" variant="secondary" :disabled="busy || loading || ordersLoading" @click="loadOrders">Повторить загрузку заказов</BaseButton>
-      <template v-if="ordersLoaded && !ordersError">
-      <p>Всего: {{ total }}</p><p v-if="!ordersLoading && !rows.length">Заказов пока нет.</p>
-      <article v-for="row in rows" :key="row.id" class="admin-record"><div><strong>{{ row.label }} · {{ paymentAmount(row.amount_minor, row.mode) }} · {{ paymentLabels[row.status] }}</strong><small>{{ paymentModeLabels[row.mode] }} · {{ row.id }}</small><small v-if="row.benefits_revoked">Полный возврат</small><small v-if="row.provider_id">ЮKassa ID: {{ row.provider_id }}</small></div><BaseButton v-if="row.mode === 'yookassa_live' && ['creating','pending','review'].includes(row.status) && !row.provider_id" variant="secondary" :disabled="busy" @click="showRecovery(row)">Восстановить платёж</BaseButton><BaseButton v-if="['creating','pending'].includes(row.status)" variant="secondary" :disabled="busy" @click="refresh(row.id)">Проверить статус</BaseButton><div v-if="['succeeded','review'].includes(row.status)" class="flex flex-wrap gap-2"><small v-if="refunds[row.id] !== undefined">Возвращено: {{ paymentAmount(refunds[row.id]!, row.mode) }}</small><BaseButton variant="secondary" :disabled="busy" @click="reconcile(row)">Сверить</BaseButton><BaseButton v-if="row.mode === 'telegram_stars' && stars?.refunds_available && !row.benefits_revoked && refunds[row.id] !== row.amount_minor" variant="secondary" :disabled="busy" @click="starsTarget = row; confirmStarsRefund = true">Вернуть Stars</BaseButton><BaseButton v-if="config?.mode === 'mock' && row.mode === 'mock' && row.status === 'succeeded' && refunds[row.id] !== row.amount_minor" variant="secondary" :disabled="busy" @click="target = row; confirmRefund = true">Тестовый возврат</BaseButton></div></article>
-      <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="busy || loading || ordersLoading" label="Страницы заказов" @change="offset = $event.offset; pageSize = $event.limit; loadOrders()" />
-      </template>
-    </section>
-    <section class="editor-panel editor-content">
-      <h2>Финансовый журнал</h2>
-      <p>Подтверждённые поступления и возвраты. Возвраты Stars требуют отдельного разрешения на сервере и явного подтверждения.</p>
-      <p v-if="journalLoading" role="status">Загрузка финансового журнала…</p>
-      <BaseNotice v-if="journalError" kind="error">{{ journalError }}</BaseNotice>
-      <BaseButton v-if="journalError" variant="secondary" :disabled="busy || loading || journalLoading" @click="loadJournal">Повторить загрузку журнала</BaseButton>
-      <template v-if="journalLoaded && !journalError">
-      <p>Всего: {{ journal.total }}</p>
-      <p v-if="!journalLoading && !journal.items.length">Операций пока нет.</p>
-      <article v-for="event in journal.items" :key="event.id" class="admin-record"><div><strong>{{ event.kind === 'capture' ? 'Поступление' : 'Возврат' }} · {{ paymentAmount(event.amount_minor, event.mode) }}</strong><small>{{ event.mode }} · {{ event.source }} · {{ new Date(event.created_at).toLocaleString('ru-RU') }}</small><small>{{ event.order_id }}</small></div></article>
-      <BasePagination :total="journal.total" :offset="journalOffset" :limit="journalSize" :disabled="busy || loading || journalLoading" label="Страницы журнала" @change="journalOffset = $event.offset; journalSize = $event.limit; loadJournal()" />
-      </template>
-    </section>
-    <BaseDialog v-model="recoveryOpen" title="Восстановить платёж ЮKassa" :close-disabled="busy">
-      <p>Укажите ID уже существующего платежа из кабинета ЮKassa. Система проверит сумму, магазин и соответствие заказу. Новый платёж и возврат не создаются.</p>
-      <BaseField v-model="recoveryId" label="ID платежа ЮKassa" :max-length="36" :disabled="busy" />
-      <BaseNotice v-if="recoveryError" kind="error">{{ recoveryError }}</BaseNotice>
-      <BaseButton :loading="busy" :disabled="!recoveryValid" block @click="recoverPayment">Сверить и восстановить</BaseButton>
-      <BaseButton variant="secondary" :disabled="busy" block @click="recoveryOpen = false">Отмена</BaseButton>
-    </BaseDialog>
-    <BaseDialog v-model="confirmStarsRefund" title="Возврат Telegram Stars"><p v-if="starsTarget">Вернуть {{ paymentAmount(starsTarget.amount_minor, starsTarget.mode) }} покупателю? Оплаченные права будут отменены после подтверждения Telegram.</p><BaseButton :disabled="busy || !starsTarget" @click="starsTarget && refundStars(starsTarget)">Подтвердить возврат Stars</BaseButton><BaseButton variant="secondary" @click="confirmStarsRefund = false">Отмена</BaseButton></BaseDialog>
-    <BaseDialog v-model="confirmRefund" title="Тестовый возврат"><p v-if="target">Вернуть {{ rubles(target.amount_minor) }} в тестовом журнале и отменить оплаченные права по этому заказу? Реальные деньги не списываются.</p><BaseButton :disabled="busy || !target" @click="target && reconcile(target, true)">Подтвердить тестовый возврат</BaseButton><BaseButton variant="secondary" @click="confirmRefund = false">Отмена</BaseButton></BaseDialog>
   </main>
 </template>

@@ -2,11 +2,12 @@ from datetime import UTC, datetime
 from typing import Annotated
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, or_, select, text
 
 from app.admin.audit import record
+from app.admin.contracts import ManagementPassword
 from app.admin.router import Actor, verify_actor
 from app.auth.router import same_origin, sessions
 from app.identity.models import Creator, CreatorSession
@@ -18,6 +19,8 @@ router = APIRouter(prefix="/api/admin", tags=["administration"])
 
 class CreatorSummary(BaseModel):
     id: UUID
+    display_name: str
+    username: str | None
     invitations: int
     orders: int
     active_sessions: int
@@ -34,13 +37,30 @@ async def creators(
     limit: Annotated[int, Query(ge=1, le=100)] = 30,
     offset: Annotated[int, Query(ge=0)] = 0,
     creator_id: UUID | None = None,
+    q: Annotated[str | None, Query(max_length=128)] = None,
 ) -> CreatorPage:
     async with sessions() as db:
-        query = select(Creator.id)
+        query = select(Creator.id, Creator.display_name, Creator.username)
         if creator_id is not None:
             query = query.where(Creator.id == creator_id)
+        if q and (term := q.strip()):
+            name = term.removeprefix("@")
+            matches = [
+                Creator.display_name.icontains(term, autoescape=True),
+                Creator.username.icontains(name or term, autoescape=True),
+            ]
+            try:
+                matches.append(Creator.id == UUID(term))
+            except ValueError:
+                pass
+            query = query.where(or_(*matches))
         total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
-        ids = list(await db.scalars(query.order_by(Creator.id).limit(limit).offset(offset)))
+        rows = (
+            (await db.execute(query.order_by(Creator.id).limit(limit).offset(offset)))
+            .tuples()
+            .all()
+        )
+        ids = [row[0] for row in rows]
         if not ids:
             return CreatorPage(total=total, items=[])
         invites = dict(
@@ -84,11 +104,13 @@ async def creators(
         items=[
             CreatorSummary(
                 id=id,
+                display_name=display_name,
+                username=username,
                 invitations=invites.get(id, 0),
                 orders=orders.get(id, 0),
                 active_sessions=active.get(id, 0),
             )
-            for id in ids
+            for id, display_name, username in rows
         ],
     )
 
@@ -103,3 +125,28 @@ async def revoke_sessions(creator_id: UUID, actor: Actor) -> None:
             raise HTTPException(404, "Creator not found")
         await db.execute(delete(CreatorSession).where(CreatorSession.creator_id == creator_id))
         record(db, actor, "creator.sessions_revoked", str(creator_id))
+
+
+class RevokedSessions(BaseModel):
+    revoked: int
+
+
+@router.post("/creators/revoke-sessions", dependencies=[Depends(same_origin)])
+async def revoke_all_sessions(
+    payload: ManagementPassword, actor: Actor, request: Request, response: Response
+) -> RevokedSessions:
+    from app.admin.installation import reauthenticate, verify_account
+
+    verified = await reauthenticate(request, payload.current_password)
+    if verified.id != actor.id:
+        raise HTTPException(401, "Authentication changed")
+    async with sessions() as db, db.begin():
+        await verify_account(db, request, verified)
+        # Serialize with inserts/deletes on the session table, not the creator
+        # accounts or their financial data. Subsequent logins remain allowed.
+        await db.execute(text("LOCK TABLE creator_sessions IN SHARE ROW EXCLUSIVE MODE"))
+        removed = delete(CreatorSession).returning(CreatorSession.token_hash).cte("removed")
+        count = await db.scalar(select(func.count()).select_from(removed)) or 0
+        record(db, actor, "creator.all_sessions_revoked", "all", str(count))
+    response.headers["Cache-Control"] = "no-store"
+    return RevokedSessions(revoked=count)

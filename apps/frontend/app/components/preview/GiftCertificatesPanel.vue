@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { Gift, Copy, RefreshCw } from '@lucide/vue'
+import { Gift, RefreshCw } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
-import BaseField from '~/components/ui/BaseField.vue'
+import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import { paymentAmount, paymentLabels, type GiftCertificate, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
 const props = defineProps<{ config: PaymentConfig | null, disabled?: boolean, paymentBlocked?: boolean, telegram: boolean, orders: PaymentOrder[] }>()
@@ -64,21 +64,16 @@ async function issue() {
   finally { busy.value = false }
   await load(true)
 }
-async function copyCode() {
-  try { await navigator.clipboard.writeText(secret.value); notice.value = 'Код скопирован.' }
-  catch { notice.value = 'Скопируй код вручную.' }
-}
 </script>
 <template>
   <BaseButton variant="secondary" :disabled="disabled" block @click="show"><Gift :size="18" aria-hidden="true" />Подарочные сертификаты</BaseButton>
   <BaseDialog v-model="open" title="Подарочные сертификаты" :close-disabled="busy">
     <div class="editor-content">
-      <p class="demo-note">Один сертификат оплачивает одну публикацию. Получатель вводит код в своём личном кабинете. Срок действия открытки начинается при активации.</p>
+      <p class="demo-note">1 сертификат = 1 публикация. Срок открытки — с активации.</p>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
       <template v-if="secret">
-        <BaseField v-model="secret" label="Подарочный код" :max-length="43" readonly />
-        <BaseButton variant="secondary" block @click="copyCode"><Copy :size="17" aria-hidden="true" />Скопировать код</BaseButton>
+        <BaseCopyField label="Подарочный код" :value="secret" />
       </template>
       <template v-if="issueTarget">
         <p>{{ issueTarget.issued ? 'Старый код перестанет действовать. Выпустить новый?' : 'Выпустить одноразовый код сертификата?' }}</p>

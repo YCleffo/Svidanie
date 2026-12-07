@@ -1,16 +1,15 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw, Download } from '@lucide/vue'
+import { Download } from '@lucide/vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseAnalyticsChart from '~/components/ui/BaseAnalyticsChart.vue'
 import ConversionBreakdown from '~/components/admin/ConversionBreakdown.vue'
 import { rubles } from '#shared/types/payments'
-import type { AccountView, AdminOverview, AdminAnalytics } from '#shared/types/admin'
+import type { AdminOverview, AdminAnalytics } from '#shared/types/admin'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Управление' })
-const account = useState<AccountView | null>('admin-account', () => null)
 const stats = ref<AdminOverview | null>(null)
 const data = ref<AdminAnalytics | null>(null)
 const days = ref(30)
@@ -85,11 +84,11 @@ function exportReport() {
 </script>
 <template>
   <main class="admin-page overview-page">
-    <AdminPageHeader title="Обзор" :description="account ? 'Вы вошли как ' + account.login + '.' : ''" />
+    <AdminPageHeader title="Обзор" :refresh="load" :refreshing="busy" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <section class="editor-panel editor-content" aria-labelledby="overview-analytics">
       <h2 id="overview-analytics" class="sr-only">Аналитика продукта</h2>
-      <div class="overview-toolbar"><p v-if="data" class="overview-period" :title="data.start + ' — ' + data.end_exclusive + ' (UTC, конец не включён)'">{{ shortPeriod }}</p><div class="overview-controls"><select v-model.number="days" class="ui-input" aria-label="Период" title="Количество дней" :disabled="busy" @change="load"><option :value="7">7</option><option :value="30">30</option><option :value="90">90</option></select><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></div></div>
+      <div class="overview-toolbar"><p v-if="data" class="overview-period" :title="data.start + ' — ' + data.end_exclusive + ' (UTC, конец не включён)'">{{ shortPeriod }}</p><div class="overview-controls"><select v-model.number="days" class="ui-input" aria-label="Период" title="Количество дней" :disabled="busy" @change="load"><option :value="7">7</option><option :value="30">30</option><option :value="90">90</option></select></div></div>
       <p v-if="busy" role="status">Загрузка показателей…</p>
       <template v-if="data">
         <div class="admin-metrics">
@@ -98,7 +97,7 @@ function exportReport() {
           <article class="admin-metric"><span>Пользователи всего</span><strong>{{ data.creators }}</strong><small>Создали открытки: {{ data.active_creators }}</small></article>
           <article class="admin-metric"><span>Ожидают оплаты / проверки</span><strong>{{ data.pending }} / {{ data.review }}</strong></article>
         </div>
-        <p class="demo-note">Валовые подтверждённые суммы. Возвраты учитываются отдельно по дате регистрации; остаток после возвратов не учитывает комиссии и не является бухгалтерской прибылью. Тестовые платежи не входят в реальные.</p>
+        <p class="demo-note">Реальные платежи. Возвраты — по дате регистрации. Остаток без учёта комиссий, не прибыль.</p>
         <div class="admin-metrics">
           <article class="admin-metric"><span>Реальные возвраты</span><strong>{{ rubles(data.live_refunded_minor) }}</strong></article>
           <article class="admin-metric"><span>Реальные поступления за вычетом возвратов</span><strong>{{ rubles(data.live_minor - data.live_refunded_minor) }}</strong></article>

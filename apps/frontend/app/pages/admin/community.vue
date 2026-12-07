@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -65,7 +64,7 @@ async function moderate(kind: 'review' | 'partner', id: string, status: 'approve
 </script>
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Отзывы и партнёры" description="Новые и изменённые отзывы публикуются только после одобрения."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
+    <AdminPageHeader title="Отзывы и партнёры" :refresh="load" :refreshing="busy" refresh-label="Обновить" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="notice" kind="success">{{ notice }}</BaseNotice>
     <p v-if="busy" role="status">Загрузка заявок…</p>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { clearCreatorRecovery } from '#shared/utils/draft-storage'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
+import BaseLoader from '~/components/ui/BaseLoader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import CommunityAccount from '~/components/preview/CommunityAccount.vue'
@@ -170,7 +171,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
         <h1 class="auth-title">Личный кабинет</h1>
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
         <BaseNotice v-if="deleted" kind="success">Аккаунт удалён. Ссылки больше не работают.</BaseNotice>
-        <p v-if="busy" role="status">Проверяем вход…</p>
+        <BaseLoader v-if="busy" icon-only />
         <template v-else-if="creator">
           <p>Здравствуйте, {{ creator.display_name }}!</p>
           <NuxtLink to="/constructor" class="ui-button ui-button--primary">Создать открытку</NuxtLink>
@@ -191,7 +192,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
           <BaseButton :variant="waiting ? 'secondary' : 'primary'" @click="begin">{{ waiting ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
         </template>
         <BaseNotice v-else kind="info">Telegram-вход пока не настроен. Конструктор доступен без регистрации.</BaseNotice>
-        <NuxtLink to="/constructor" class="back-link">К конструктору</NuxtLink>
+        <NuxtLink to="/constructor" class="ui-button ui-button--secondary account-constructor-link">К конструктору</NuxtLink>
       </section>
     <InvitationLibrary v-if="creator" />
     <MediaLibrary v-if="creator && branding.mediaEnabled" />
@@ -217,3 +218,45 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
     </main>
   </div>
 </template>
+
+<style scoped>
+@media (min-width: 760px) {
+  .auth-shell:has(> section ~ section) {
+    max-width: none;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .auth-shell > :deep(section.editor-panel) {
+    min-width: 0;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child > :is(h1, p) {
+    grid-column: 1 / -1;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child > :deep(.ui-button) {
+    grid-row: 3;
+    width: auto;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child > .ui-button--primary {
+    grid-column: 2;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child > :deep(.ui-button--secondary:not(.account-constructor-link)) {
+    grid-column: 3;
+  }
+
+  .auth-shell:has(> section ~ section) > section:first-child > .account-constructor-link {
+    grid-column: 1;
+    grid-row: 3;
+    justify-self: start;
+  }
+}
+</style>

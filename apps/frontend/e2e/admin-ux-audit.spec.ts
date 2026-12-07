@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const routes = ['','/accounts','/audit','/branding','/catalog','/community','/creators','/invitations','/legal','/media','/metrica','/operations','/payments','/stars','/support']
+const routes = ['','/accounts','/audit','/branding','/catalog','/community','/creators','/invitations','/legal','/media','/metrica','/operations','/orders','/finance','/payments','/profile','/setup','/stars','/support']
 
 test('admin verification distinguishes network failure from expired session', async ({ page }) => {
   let status = 503
@@ -33,7 +33,8 @@ for (const width of [320, 768, 1440]) {
       const header = page.locator('.admin-page > .admin-page-header')
       await expect(header, path).toHaveCount(1)
       await expect(header.locator('h1'), path).toBeVisible()
-      await expect(header.locator('p'), path).toBeVisible()
+      await expect(header.locator('p'), path).toHaveCount(0)
+      await expect(header.locator('.admin-page-header-actions button[title^="Обновить"]'), path).toHaveCount(1)
       await expect(page.locator('.admin-main h1'), path).toHaveCount(1)
       headers.push(await header.evaluate(el => {
         const h = el.querySelector('h1')!
@@ -174,4 +175,75 @@ test('support, media and legal lists use unified pagination, search and clean tr
   await page.getByRole('button', { name: 'Страница 2', exact: true }).click()
   await expect(page.locator('.admin-record')).toHaveCount(3)
   await expect(title).toHaveValue('Несохранённый заголовок')
+})
+
+test('installation uses one refresh action and keeps the Metrica guide collapsed after connection', async ({ page }) => {
+  let connected = false
+  let statusRequests = 0
+  let installationRequests = 0
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/installation', route => {
+    installationRequests++
+    return route.fulfill({ json: { required: false, production: false, vault_available: true } })
+  })
+  await page.route('**/api/admin/metrica/status', route => {
+    statusRequests++
+    return route.fulfill({ json: { configured: connected, connected, pending: false, client_id: connected ? 'fixture' : null, counter_id: connected ? '1' : null, vault_available: true, expires_at: null } })
+  })
+  await page.route('**/api/admin/metrica/counters', route => route.fulfill({ json: [{ id: 1, name: 'Fixture', site: 'example.invalid', status: null }] }))
+  await page.goto('/admin/setup')
+  const guide = page.locator('.metrica-guide')
+  const refresh = page.locator('.admin-page-header').getByRole('button', { name: 'Обновить состояние', exact: true })
+  await expect(guide).toHaveAttribute('open', '')
+  await expect(refresh).toBeEnabled()
+  await expect(page.locator('.admin-page button[title^="Обновить"]')).toHaveCount(1)
+  await guide.locator('summary').click()
+  await expect(guide).not.toHaveAttribute('open', '')
+  await refresh.click()
+  await expect.poll(() => statusRequests).toBe(2)
+  await expect.poll(() => installationRequests).toBe(2)
+  await expect(refresh).toBeEnabled()
+  await expect(guide).not.toHaveAttribute('open', '')
+  connected = true
+  await guide.locator('summary').click()
+  await refresh.click()
+  await expect.poll(() => statusRequests).toBe(3)
+  await expect(guide).not.toHaveAttribute('open', '')
+  await page.reload()
+  await expect(page.getByText('Яндекс подключён', { exact: true })).toBeVisible()
+  await expect(guide).not.toHaveAttribute('open', '')
+})
+
+test('Metrica configuration exists only in setup and reports refresh independently', async ({ page }) => {
+  let connected = false
+  let counter: string | null = null
+  let reports = 0
+  let counterRequests = 0
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/installation', route => route.fulfill({ json: { required: false, production: false, vault_available: true } }))
+  await page.route('**/api/admin/metrica/status', route => route.fulfill({ json: { configured: connected, connected, pending: false, client_id: connected ? 'fixture' : null, counter_id: counter, vault_available: true, expires_at: null } }))
+  await page.route('**/api/admin/metrica/counters', route => { counterRequests++; return route.fulfill({ json: [] }) })
+  await page.route('**/api/admin/metrica/report/**', route => {
+    reports++
+    return route.fulfill({ json: { columns: ['visits'], totals: [42], rows: [], total_rows: 0, sampled: false, sample_share: null } })
+  })
+  await page.goto('/admin/metrica')
+  await expect(page.getByText('Метрика не подключена.', { exact: true })).toBeVisible()
+  await expect(page.locator('.metrica-guide')).toHaveCount(0)
+  expect(reports).toBe(0)
+  await page.getByRole('link', { name: 'Настроить Метрику' }).click()
+  await expect(page).toHaveURL(/\/admin\/setup$/)
+  await expect(page.locator('.metrica-guide')).toBeVisible()
+  connected = true
+  await page.goto('/admin/metrica')
+  await expect(page.getByText('Выберите счётчик.', { exact: true })).toBeVisible()
+  counter = '1'
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Период отчёта' })).toBeVisible()
+  await expect(page.locator('.metrica-metric strong')).toHaveText('42')
+  await expect.poll(() => reports).toBe(2)
+  await expect(page.locator('.metrica-guide')).toHaveCount(0)
+  expect(counterRequests).toBe(0)
+  await page.getByRole('button', { name: 'Обновить', exact: true }).click()
+  await expect.poll(() => reports).toBe(4)
 })

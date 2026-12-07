@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -148,9 +147,7 @@ onMounted(() => load())
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Юридические документы" description="Редактирование, черновики, публикация и история редакций.">
-      <template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
-    </AdminPageHeader>
+    <AdminPageHeader title="Юридические документы" :refresh="load" :refreshing="busy" refresh-label="Обновить" />
     <div class="legal-tabs">
       <BaseButton v-for="item in documents" :key="item.slug" variant="secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</BaseButton>
     </div>

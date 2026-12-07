@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -50,7 +49,7 @@ onMounted(load)
 </script>
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Очереди и безопасность" description="Состояние обработки платежей и уведомлений Telegram."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
+    <AdminPageHeader title="Очереди и безопасность" :refresh="load" :refreshing="busy" refresh-label="Обновить" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseButton v-if="error && !data" variant="secondary" :disabled="busy" @click="load">Повторить загрузку</BaseButton>
     <p v-if="busy && !data" role="status">Загрузка очередей…</p>

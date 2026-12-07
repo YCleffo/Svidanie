@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { CheckCircle, Circle, RefreshCw, Send, CreditCard, ShieldCheck } from '@lucide/vue'
+import { CheckCircle, Circle, Send, ShieldCheck, ExternalLink, FileText } from '@lucide/vue'
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -23,6 +23,11 @@ const loading = ref(false)
 const error = ref('')
 const success = ref('')
 const editing = ref(false)
+const merchant = useTemplateRef<InstanceType<typeof MerchantCredentials>>('merchant')
+const metrica = useTemplateRef<InstanceType<typeof MetricaConnection>>('metrica')
+const refreshing = computed(() => loading.value || !!merchant.value?.busy || !!metrica.value?.busy)
+const refreshBlocked = computed(() => busy.value || !!metrica.value?.refreshBlocked)
+async function refreshPage() { if (!refreshing.value && !refreshBlocked.value) await Promise.all([load(), merchant.value?.refresh(), metrica.value?.refresh()]) }
 const options = { timeout: 30000, retry: 0 } as const
 let timer: ReturnType<typeof setInterval> | undefined
 
@@ -79,20 +84,18 @@ async function complete() {
 
 <template>
   <div class="admin-page">
-    <AdminPageHeader title="Настройка сервиса" description="Подключения и первоначальная инициализация.">
-      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" :disabled="busy" title="Обновить состояние" aria-label="Обновить состояние" @click="load()"><RefreshCw :size="18" aria-hidden="true" /></BaseButton></template>
-    </AdminPageHeader>
+    <AdminPageHeader title="Настройка сервиса" :refresh="refreshPage" :refreshing="refreshing" :refresh-disabled="refreshBlocked" refresh-label="Обновить состояние" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <p v-if="loading && !state" role="status">Проверяем состояние…</p>
     <template v-if="state">
-      <BaseNotice v-if="!state.production">Обязательная инициализация действует только в production. Локальный тестовый стенд настраивается через ENV.</BaseNotice>
+      <BaseNotice v-if="!state.production">Telegram и оплата настроены через ENV.</BaseNotice>
       <BaseNotice v-else-if="state.required">Сайт закрыт для посетителей до завершения всех обязательных шагов.</BaseNotice>
-      <BaseNotice v-else kind="success">Первоначальная настройка завершена. Подключения можно обновлять здесь.</BaseNotice>
+      <BaseNotice v-else kind="success">Настройка завершена.</BaseNotice>
       <BaseNotice v-if="state.production && !state.vault_available" kind="error">На сервере не настроен ключ шифрования интеграций. Обратитесь к администратору сервера.</BaseNotice>
       <section v-if="state.production" class="editor-panel editor-content">
         <div class="setup-heading"><Send :size="22" aria-hidden="true" /><div><h2>Telegram</h2><p>{{ state.telegram_username ? '@' + state.telegram_username : 'Бот ещё не подключён' }}</p></div><component :is="state.telegram_ready ? CheckCircle : Circle" :size="21" :class="{ 'setup-ready': state.telegram_ready }" aria-hidden="true" /></div>
-        <p>Создайте бота через <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer">BotFather</a> и вставьте токен. Если нужен главный Mini App, укажите в BotFather публичный HTTPS-адрес сайта.</p>
+        <p>Создайте бота через <a href="https://t.me/BotFather" target="_blank" rel="noopener noreferrer" class="setup-link">BotFather <ExternalLink :size="14" aria-hidden="true" /></a> и вставьте токен. Если нужен главный Mini App, укажите в BotFather публичный HTTPS-адрес сайта.</p>
         <BaseNotice v-if="state.telegram_configured && !state.telegram_ready">Токен сохранён. Проверяем доступность polling и настройки меню. Статус обновляется автоматически.</BaseNotice>
         <form v-if="!state.telegram_configured || editing" class="editor-content" @submit.prevent="saveTelegram">
           <BasePasswordField v-model="token" label="Токен бота" placeholder="123456789:AA…" autocomplete="new-password" required maxlength="256" :disabled="busy || !state.vault_available" />
@@ -103,19 +106,14 @@ async function complete() {
         <BaseButton v-else variant="secondary" :disabled="busy || !state.vault_available" @click="editing = true">Обновить токен</BaseButton>
         <small v-if="!state.required">После запуска можно обновить токен того же бота без пересборки контейнеров.</small>
       </section>
-      <div v-if="state.production" class="setup-heading setup-payment-heading"><CreditCard :size="22" aria-hidden="true" /><div><h2>ЮKassa</h2><p>Проверенный рабочий магазин</p></div><component :is="state.payments_configured ? CheckCircle : Circle" :size="21" :class="{ 'setup-ready': state.payments_configured }" aria-hidden="true" /></div>
-      <MerchantCredentials v-if="state.production" @saved="load()" />
-      <section class="editor-content">
-        <h2>Яндекс Метрика</h2>
-        <p>Необязательно. Можно настроить сейчас или позже в разделе Метрика. На запуск сайта не влияет.</p>
-        <MetricaConnection />
-      </section>
+      <MerchantCredentials v-if="state.production" ref="merchant" title="ЮKassa" @saved="load()" />
+      <MetricaConnection ref="metrica" title="Яндекс Метрика" />
       <section v-if="state.production && state.required" class="editor-panel editor-content">
-        <div class="setup-heading"><ShieldCheck :size="22" aria-hidden="true" /><div><h2>Готовность к запуску</h2><p>Проверка всех условий на сервере</p></div></div>
+        <div class="setup-heading"><ShieldCheck :size="22" aria-hidden="true" /><div><h2>Готовность к запуску</h2></div></div>
         <div class="setup-check"><component :is="state.telegram_ready ? CheckCircle : Circle" :size="18" :class="{ 'setup-ready': state.telegram_ready }" aria-hidden="true" /> Telegram работает</div>
         <div class="setup-check"><component :is="state.payment_policy_ready ? CheckCircle : Circle" :size="18" :class="{ 'setup-ready': state.payment_policy_ready }" aria-hidden="true" /> ЮKassa и серверный платёжный режим готовы</div>
         <div class="setup-check"><component :is="state.legal_ready ? CheckCircle : Circle" :size="18" :class="{ 'setup-ready': state.legal_ready }" aria-hidden="true" /> Юридические документы опубликованы</div>
-        <NuxtLink to="/admin/legal">Проверить документы и реквизиты</NuxtLink>
+        <NuxtLink to="/admin/legal" class="setup-link"><FileText :size="16" aria-hidden="true" />Проверить документы и реквизиты</NuxtLink>
         <BaseSwitch v-model="confirmLive" label="Подтверждаю готовность рабочего магазина" description="Договор, способы оплаты и webhook настроены." :disabled="busy" />
         <BaseSwitch v-model="confirmFiscal" label="Подтверждаю настройку фискализации" description="Чеки и возвраты настроены и проверены." :disabled="busy" />
         <BasePasswordField v-model="finalPassword" label="Пароль администратора" autocomplete="current-password" required :disabled="busy" />
@@ -134,5 +132,6 @@ async function complete() {
 .setup-heading svg, .setup-check svg { flex-shrink: 0; color: var(--muted); }
 .setup-heading .setup-ready, .setup-check .setup-ready { color: var(--brand-ink); }
 .setup-check { display: flex; align-items: center; gap: 8px; }
-.setup-payment-heading { padding-top: 6px; }
+.setup-link { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-primary); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; width: fit-content; max-width: 100%; }
+.setup-link svg { color: currentColor; flex: none; }
 </style>

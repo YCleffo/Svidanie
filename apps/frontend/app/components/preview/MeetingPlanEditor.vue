@@ -83,9 +83,9 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
 <template>
   <fieldset class="meeting-plan" :disabled="disabled">
     <legend>Детали встречи</legend>
-    <p class="meeting-hint">Для каждого пункта выбери, кто его заполнит. Лишние пункты можно пропустить.</p>
+
     <BaseSwitch :model-value="!!plan.negotiate" label="Согласовать встречу вместе" :disabled="disabled" @update:model-value="ensurePlan().negotiate = $event" />
-    <p v-if="plan.negotiate" class="meeting-hint">После ответа можно предложить другие дату, время и место. Встреча согласована только после подтверждения второй стороной.</p>
+    <p v-if="plan.negotiate" class="meeting-hint">Изменения встречи требуют подтверждения второй стороны.</p>
     <div v-for="field in choiceFields" :key="field.id" class="meeting-field">
       <div class="meeting-heading">
         <strong>{{ field.label }}</strong>
@@ -107,7 +107,7 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
       </details>
       <details v-if="plan.owners[field.id] !== 'omitted' && isOptionField(field.id)" class="meeting-list">
         <summary>{{ field.label }} — свои варианты <ChevronDown :size="17" aria-hidden="true" /></summary>
-        <p class="meeting-hint">{{ field.id === 'place' ? 'Можно предложить несколько мест.' : 'Готовые варианты можно изменить или удалить. Получатель также может ввести свой ответ.' }}</p>
+        <p class="meeting-hint">{{ field.id === 'place' ? 'Можно предложить несколько мест.' : 'Получатель может предложить свой вариант.' }}</p>
         <div v-if="availablePresets(field.id).length" class="meeting-presets">
           <button v-for="preset in availablePresets(field.id)" :key="preset" type="button" :disabled="(model.options[field.id]?.length ?? 0) >= optionLimit" @click="addPreset(field.id, preset)"><Plus :size="13" aria-hidden="true" />{{ preset }}</button>
         </div>

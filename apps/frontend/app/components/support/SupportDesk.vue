@@ -210,6 +210,7 @@ onMounted(async () => {
   } else await refresh()
   if (!disposed) timer = setInterval(() => { if (!document.hidden) void refresh(true) }, 15000)
 })
+defineExpose({ refresh, busy: computed(() => busy.value || refreshing.value) })
 onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
 </script>
 
@@ -234,7 +235,7 @@ onBeforeUnmount(() => { disposed = true; if (timer) clearInterval(timer) })
       </div>
       <div class="support-workspace" :class="{ 'support-active': thread || creating }">
         <aside class="editor-panel support-list">
-          <div class="support-heading"><h2>{{ operator ? 'Очередь' : 'Мои обращения' }}</h2><BaseButton icon-only variant="ghost" aria-label="Обновить обращения" title="Обновить обращения" :disabled="busy || refreshing" @click="refresh()"><RefreshCw :size="18" aria-hidden="true" /></BaseButton></div>
+          <div class="support-heading"><h2>{{ operator ? 'Очередь' : 'Мои обращения' }}</h2><BaseButton v-if="!operator" icon-only variant="ghost" aria-label="Обновить обращения" title="Обновить обращения" :disabled="busy || refreshing" @click="refresh()"><RefreshCw :size="18" aria-hidden="true" /></BaseButton></div>
           <BaseButton v-if="!operator" :disabled="busy" @click="createNew"><Plus :size="18" aria-hidden="true" /> Новое обращение</BaseButton>
           <p v-if="!tickets.length && !error && !refreshing" class="support-muted">Обращений пока нет.</p>
           <button v-for="ticket in visibleTickets" :key="ticket.id" type="button" class="support-ticket" :aria-pressed="thread?.ticket.id === ticket.id" :disabled="busy" @click="openTicket(ticket.id)">

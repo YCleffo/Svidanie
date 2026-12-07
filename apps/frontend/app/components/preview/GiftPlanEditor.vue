@@ -11,7 +11,7 @@ defineProps<{ disabled?: boolean }>()
     <legend>{{ giftProfiles[gift.kind].heading }}</legend>
     <BaseField v-model="gift.surprise" label="Что ждёт получателя" placeholder="Например, билеты на концерт" :max-length="240" multiline />
     <BaseField v-model="gift.handover" label="Когда ждать подарок" placeholder="Например, сегодня в 19:00" :max-length="120" />
-    <p class="demo-note">Можно оставить поля пустыми. Получатель сможет выбрать идею для подарка и написать ответ.</p>
+
   </fieldset>
 </template>
 

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { RefreshCw } from '@lucide/vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -12,7 +11,7 @@ const offset = ref(0)
 const pageSize = ref(15)
 const error = ref('')
 const loading = ref(false)
-const labels: Record<string, string> = { 'account.updated': 'Изменён администратор', 'account.deleted': 'Удалён администратор', 'account.created': 'Создан администратор', 'account.disabled': 'Доступ отключён', 'account.enabled': 'Доступ включён', 'category.created': 'Создана категория', 'category.updated': 'Изменена категория', 'template.created': 'Создан шаблон', 'template.updated': 'Изменён черновик', 'template.published': 'Опубликован шаблон', 'template.unpublished': 'Шаблон снят с публикации', 'branding.updated': 'Изменён бренд' }
+const labels: Record<string, string> = { 'creator.sessions_revoked': 'Выход пользователя', 'creator.all_sessions_revoked': 'Массовый выход пользователей', 'account.password_reset': 'Сброшен пароль администратора', 'account.password_changed': 'Изменён пароль администратора', 'account.updated': 'Изменён администратор', 'account.deleted': 'Удалён администратор', 'account.created': 'Создан администратор', 'account.disabled': 'Доступ отключён', 'account.enabled': 'Доступ включён', 'category.created': 'Создана категория', 'category.updated': 'Изменена категория', 'template.created': 'Создан шаблон', 'template.updated': 'Изменён черновик', 'template.published': 'Опубликован шаблон', 'template.unpublished': 'Шаблон снят с публикации', 'branding.updated': 'Изменён бренд' }
 async function load() {
   if (loading.value) return
   loading.value = true; error.value = ''
@@ -25,9 +24,7 @@ onMounted(load)
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Журнал изменений" description="История административных действий с момента запуска журнала.">
-      <template #actions><BaseButton icon-only variant="secondary" :loading="loading" aria-label="Обновить" title="Обновить" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template>
-    </AdminPageHeader>
+    <AdminPageHeader title="Журнал изменений" :refresh="load" :refreshing="loading" refresh-label="Обновить" />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseButton v-if="error" variant="secondary" :disabled="loading" @click="load">Повторить загрузку</BaseButton>
     <p v-if="loading" role="status">Загрузка журнала…</p>

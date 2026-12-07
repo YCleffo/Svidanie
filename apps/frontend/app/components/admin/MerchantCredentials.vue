@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { KeyRound, RefreshCw } from '@lucide/vue'
+import { KeyRound } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import { paymentModeLabels, type MerchantCredentialConfig, type MerchantCredentialStatus } from '#shared/types/payments'
 
+withDefaults(defineProps<{ title?: string }>(), { title: 'Подключение платежей' })
 const emit = defineEmits<{ saved: [] }>()
 const config = ref<MerchantCredentialConfig | null>(null)
 const selected = ref<MerchantCredentialStatus | null>(null)
@@ -54,13 +55,13 @@ async function save() {
   if (!dialog.value) { await load(); emit('saved') }
 }
 onMounted(load)
+defineExpose({ refresh: load, busy: computed(() => busy.value || loading.value) })
 </script>
 
 <template>
   <section class="editor-panel editor-content">
     <div class="admin-record">
-      <div><h2>Подключение платежей</h2><small>Ключи проверяются через API и хранятся в зашифрованном виде.</small></div>
-      <BaseButton icon-only variant="secondary" :loading="loading" :disabled="busy" title="Обновить подключение" aria-label="Обновить подключение" @click="load"><RefreshCw :size="18" aria-hidden="true" /></BaseButton>
+      <div><h2>{{ title }}</h2></div>
     </div>
     <BaseNotice v-if="error && !dialog" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
@@ -71,7 +72,7 @@ onMounted(load)
         <div><strong>{{ paymentModeLabels[row.mode] }}</strong><small>{{ row.configured ? 'Ключ настроен · магазин ' + row.shop_id : 'Ключ не настроен' }}</small><small v-if="config.deployment_target !== row.mode">Приём в этом окружении не активирован.</small></div>
         <BaseButton variant="secondary" :disabled="busy || loading || !config.editable" @click="edit(row)"><KeyRound :size="18" aria-hidden="true" />{{ row.configured ? 'Заменить ключ' : 'Настроить' }}</BaseButton>
       </article>
-      <p><strong>Telegram Stars:</strong> {{ config.telegram_configured ? 'Бот настроен' : 'Бот не настроен' }}. Использует подключённого бота, отдельный платёжный ключ не требуется.</p>
+      <p><strong>Telegram Stars:</strong> {{ config.telegram_configured ? 'Бот настроен' : 'Бот не настроен' }}</p>
     </template>
     <BaseDialog v-model="dialog" :title="selected ? paymentModeLabels[selected.mode] : 'Подключение'" :close-disabled="busy">
       <form class="editor-content" @submit.prevent="save">

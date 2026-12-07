@@ -6,7 +6,7 @@ describe('installation navigation', () => {
     for (const path of ['/', '/constructor', '/account', '/invite/example', '/legal/offer', '/support']) {
       expect(setupDestination(path)).toBe('/setup')
     }
-    for (const path of ['/admin', '/admin/payments', '/admin/profile']) {
+    for (const path of ['/admin', '/admin/payments', '/admin/orders', '/admin/finance', '/admin/profile']) {
       expect(setupDestination(path)).toBe('/admin/setup')
     }
   })

@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { RefreshCw, Copy } from '@lucide/vue'
+import { ChevronRight, ExternalLink, BookOpen, ChartNoAxesCombined, KeyRound, Link2, Unlink2, Save, CircleCheck, CircleAlert, LoaderCircle } from '@lucide/vue'
+import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BaseField from '~/components/ui/BaseField.vue'
 import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -7,7 +8,8 @@ import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { MetricaStatus, MetricaCounter } from '#shared/types/metrica'
 
-const emit = defineEmits<{ changed: [status: MetricaStatus | null] }>()
+withDefaults(defineProps<{ title?: string }>(), { title: "Подключение" })
+const emit = defineEmits<{ changed: [status: MetricaStatus | null, force: boolean] }>()
 const api = '/api/admin/metrica'
 const status = ref<MetricaStatus | null>(null)
 const counters = ref<MetricaCounter[]>([])
@@ -19,14 +21,12 @@ const error = ref('')
 const info = ref('')
 const disconnectDialog = ref(false)
 const editing = ref(false)
+const guideOpen = ref(false)
+watch([() => status.value?.configured, () => status.value?.connected], ([configured, connected]) => { if (configured !== undefined) guideOpen.value = !configured && !connected })
 const clientId = ref('')
 const clientSecret = ref('')
 const password = ref('')
 const redirectUri = 'https://oauth.yandex.ru/verification_code'
-const copyRedirect = async () => {
-  try { await navigator.clipboard.writeText(redirectUri); info.value = 'Redirect URI скопирован.' }
-  catch { info.value = redirectUri }
-}
 function errorMessage(caught: unknown) {
   const err = caught as { statusCode?: number, status?: number }
   const statusCode = err?.statusCode ?? err?.status
@@ -37,23 +37,24 @@ function errorMessage(caught: unknown) {
   if (statusCode === 401 || statusCode === 403) return 'Недостаточно прав или сессия администратора завершилась.'
   return 'Не удалось получить данные Яндекс Метрики. Попробуйте ещё раз.'
 }
-async function run(action: () => Promise<void>) {
+async function run(action: () => Promise<void>, force = false) {
   if (busy.value) return
   busy.value = true; error.value = ''; info.value = ''
   try { await action() }
   catch (caught) { error.value = errorMessage(caught) }
-  finally { busy.value = false; emit('changed', status.value) }
+  finally { busy.value = false; emit('changed', status.value, force) }
 }
 async function loadCounters() {
   counters.value = await $fetch<MetricaCounter[]>(api + '/counters')
   selectedCounter.value = status.value?.counter_id ?? ''
 }
-async function initialize() {
+const refreshBlocked = computed(() => editing.value || !!clientSecret.value || !!password.value || !!code.value || (!status.value?.configured && !!clientId.value.trim()) || (!!status.value?.connected && selectedCounter.value !== (status.value.counter_id ?? '')))
+async function initialize(force = false) {
   await run(async () => {
     status.value = await $fetch<MetricaStatus>(api + '/status')
     clientId.value = status.value.client_id ?? ''
     if (status.value.connected) await loadCounters()
-  })
+  }, force)
 }
 async function saveOAuth() {
   await run(async () => {
@@ -66,7 +67,8 @@ async function saveOAuth() {
     } finally { body.client_secret = ''; body.password = '' }
   })
 }
-onMounted(initialize)
+onMounted(() => initialize())
+defineExpose({ refresh: initialize, busy, refreshBlocked })
 onBeforeUnmount(() => { clientSecret.value = ''; password.value = ''; code.value = '' })
 
 async function connect() {
@@ -105,35 +107,36 @@ async function saveCounter() {
 <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
 <BaseNotice v-if="info" kind="success">{{ info }}</BaseNotice>
     <section class="editor-panel editor-content metrica-connection">
-      <div class="metrica-heading"><div><h2>Подключение</h2><p class="metrica-muted">{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить статус" title="Обновить статус" @click="initialize"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></div>
-      <details class="metrica-guide" :open="!!status && !status.configured">
-        <summary>Как подключить Метрику</summary>
-        <ol>
-          <li><a href="https://metrika.yandex.ru/" target="_blank" rel="noopener noreferrer">Создайте счётчик</a> для вашего домена. <a href="https://yandex.ru/support/metrica/ru/general/creating-counter.html" target="_blank" rel="noopener noreferrer">Инструкция</a>.</li>
-          <li><a href="https://yandex.ru/dev/id/doc/ru/register-api" target="_blank" rel="noopener noreferrer">Создайте OAuth-приложение</a> для API на <a href="https://oauth.yandex.ru/client/new/" target="_blank" rel="noopener noreferrer">Yandex OAuth</a>.</li>
-          <li>Выберите доступ <code>metrika:read</code> (чтение статистики), используйте фиксированный Redirect URI:</li>
-        </ol>
-        <div class="metrica-actions"><code>{{ redirectUri }}</code><BaseButton icon-only variant="secondary" title="Скопировать" aria-label="Скопировать Redirect URI" @click="copyRedirect"><Copy :size="18" /></BaseButton></div>
-        <p>Скопируйте Client ID и Client Secret из приложения, сохраните их, затем подключите аккаунт и выберите счётчик.</p>
+      <div class="metrica-heading"><div class="metrica-heading-main"><ChartNoAxesCombined :size="22" aria-hidden="true" /><div><h2>{{ title }}</h2><p class="metrica-status" :data-connected="!!status?.connected"><component :is="!status ? LoaderCircle : status.connected ? CircleCheck : CircleAlert" :size="15" aria-hidden="true" />{{ !status ? 'Проверка…' : !status.configured ? 'OAuth не настроен' : status.connected ? 'Яндекс подключён' : 'Нет подключения' }}</p></div></div></div>
+      <details class="metrica-guide" :open="guideOpen" @toggle="guideOpen = ($event.target as HTMLDetailsElement).open">
+        <summary class="ui-disclosure-summary"><ChevronRight class="ui-disclosure-icon" :size="18" aria-hidden="true" /><BookOpen :size="18" aria-hidden="true" /><span>Как подключить Метрику</span></summary>
+        <div class="metrica-guide-body">
+          <ol class="metrica-steps">
+            <li><div><strong>Создайте счётчик</strong><p>Укажите публичный домен сайта.</p><div class="metrica-links"><a href="https://metrika.yandex.ru/" target="_blank" rel="noopener noreferrer">Яндекс Метрика <ExternalLink :size="14" aria-hidden="true" /></a><a href="https://yandex.ru/support/metrica/ru/general/creating-counter.html" target="_blank" rel="noopener noreferrer">Инструкция <ExternalLink :size="14" aria-hidden="true" /></a></div></div></li>
+            <li><div><strong>Создайте OAuth-приложение</strong><p>Разрешение: <code>metrika:read</code>.</p><div class="metrica-links"><a href="https://oauth.yandex.ru/client/new/" target="_blank" rel="noopener noreferrer">Создать приложение <ExternalLink :size="14" aria-hidden="true" /></a><a href="https://yandex.ru/dev/id/doc/ru/register-api" target="_blank" rel="noopener noreferrer">Инструкция <ExternalLink :size="14" aria-hidden="true" /></a></div></div></li>
+            <li><div><BaseCopyField label="Redirect URI" :value="redirectUri" /></div></li>
+            <li><div><strong>Подключите аккаунт</strong><p>Сохраните ключи, войдите в Яндекс и выберите счётчик.</p></div></li>
+          </ol>
+        </div>
       </details>
       <BaseNotice v-if="status && !status.vault_available" kind="error">Не настроен серверный ключ шифрования.</BaseNotice>
-      <form v-if="status && (!status.configured || editing)" class="editor-content" @submit.prevent="saveOAuth">
+      <form v-if="status && (!status.configured || editing)" class="editor-content metrica-key-form" @submit.prevent="saveOAuth">
         <BaseField v-model="clientId" label="Client ID" placeholder="Client ID" :max-length="128" autocomplete="off" required :disabled="busy" />
-        <BasePasswordField v-model="clientSecret" label="Client Secret" maxlength="512" autocomplete="new-password" required :disabled="busy" />
+        <BasePasswordField v-model="clientSecret" label="Client Secret" placeholder="Client Secret" maxlength="512" autocomplete="new-password" required :disabled="busy" />
         <BasePasswordField v-model="password" label="Пароль администратора" autocomplete="current-password" required :disabled="busy" />
         <BaseNotice v-if="editing && status.connected">Замена OAuth-ключей сбросит текущее подключение.</BaseNotice>
-        <BaseButton type="submit" :loading="busy" :disabled="!status.vault_available || !clientId.trim() || !clientSecret || !password">Сохранить OAuth</BaseButton>
+        <BaseButton type="submit" :loading="busy" :disabled="!status.vault_available || !clientId.trim() || !clientSecret || !password"><Save :size="18" aria-hidden="true" />Сохранить OAuth</BaseButton>
         <BaseButton v-if="editing" variant="secondary" @click="editing = false; clientSecret = ''; password = ''">Отмена</BaseButton>
       </form>
-      <BaseButton v-else-if="status?.configured" variant="secondary" :disabled="busy" @click="editing = true">Изменить OAuth-ключи</BaseButton>
+      <BaseButton v-else-if="status?.configured" variant="secondary" :disabled="busy" @click="editing = true"><KeyRound :size="18" aria-hidden="true" />Изменить OAuth-ключи</BaseButton>
       <template v-if="status?.configured">
         <div class="metrica-actions">
-          <BaseButton :disabled="busy" @click="connect">{{ status.connected ? 'Подключить другой аккаунт' : 'Подключить Яндекс' }}</BaseButton>
-          <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnectDialog = true">Отключить</BaseButton>
+          <BaseButton :disabled="busy" @click="connect"><Link2 :size="18" aria-hidden="true" />{{ status.connected ? 'Подключить другой аккаунт' : 'Подключить Яндекс' }}</BaseButton>
+          <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnectDialog = true"><Unlink2 :size="18" aria-hidden="true" />Отключить</BaseButton>
         </div>
         <div v-if="status.pending" class="metrica-oauth">
-          <p>Откройте страницу авторизации Яндекса и вставьте полученный код. Он действует 10 минут.</p>
-          <a v-if="oauthUrl" :href="oauthUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary">Открыть Яндекс ↗</a>
+          <p>Код подтверждения действует 10 минут.</p>
+          <a v-if="oauthUrl" :href="oauthUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary">Открыть Яндекс <ExternalLink :size="18" aria-hidden="true" /></a>
           <form class="metrica-actions" @submit.prevent="exchange">
             <BasePasswordField v-model="code"  label="Код подтверждения" maxlength="1024" autocomplete="off" :disabled="busy" placeholder="Вставьте код подтверждения" />
             <BaseButton type="submit" :disabled="busy || !code.trim()">Подтвердить</BaseButton>
@@ -141,7 +144,7 @@ async function saveCounter() {
         </div>
         <div v-if="status.connected" class="metrica-counter">
           <label class="field">Счётчик Метрики<select v-model="selectedCounter" class="ui-input" :disabled="busy"><option value="">Выберите счётчик</option><option v-for="item in counters" :key="item.id" :value="String(item.id)">{{ item.name }} · {{ item.site || item.id }}</option></select></label>
-          <BaseButton variant="secondary" :disabled="busy || !selectedCounter || selectedCounter === status.counter_id" @click="saveCounter">Сохранить</BaseButton>
+          <BaseButton variant="secondary" :disabled="busy || !selectedCounter || selectedCounter === status.counter_id" @click="saveCounter"><Save :size="18" aria-hidden="true" />Сохранить</BaseButton>
         </div>
         <small v-if="status.expires_at" class="metrica-muted">Токен действует до {{ new Date(status.expires_at).toLocaleString('ru-RU') }}. Обновляется сервером автоматически, если доступно.</small>
       </template>
@@ -154,5 +157,44 @@ async function saveCounter() {
 </div>
 </template>
 <style scoped>
-.metrica-settings,.metrica-guide{display:grid;gap:12px;min-width:0}.metrica-heading,.metrica-actions,.metrica-counter{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.metrica-heading{justify-content:space-between}.metrica-muted{color:var(--muted);font-size:.84rem}.metrica-counter .field{flex:1;min-width:180px}.metrica-guide ol{padding-inline-start:22px;display:grid;gap:8px}.metrica-guide summary{cursor:pointer}.metrica-guide code{overflow-wrap:anywhere}.metrica-guide[open] summary{margin-bottom:12px}.metrica-oauth{border:1px solid var(--line);border-radius:var(--ui-control-radius);padding:12px;display:grid;gap:12px}
+.metrica-settings { display: grid; gap: 12px; min-width: 0; }
+.metrica-connection { min-width: 0; container-type: inline-size; }
+.metrica-heading, .metrica-heading-main, .metrica-actions, .metrica-counter { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.metrica-heading { justify-content: space-between; }
+.metrica-heading-main { flex: 1; flex-wrap: nowrap; gap: 12px; }
+.metrica-heading-main > svg { flex: none; color: var(--brand-primary); }
+.metrica-heading-main h2 { margin: 0; }
+.metrica-muted, .metrica-status { color: var(--muted); font-size: .84rem; }
+.metrica-status { display: flex; align-items: center; gap: 6px; margin-top: 4px; }
+.metrica-status svg { flex: none; }
+.metrica-status[data-connected=true] { color: var(--brand-ink, var(--brand-primary)); }
+.metrica-guide { min-width: 0; border: 1px solid var(--line); border-radius: var(--ui-control-radius); background: var(--page); overflow: hidden; }
+.metrica-guide > summary { min-height: var(--ui-control-height); padding: 10px 14px; font-weight: 650; color: var(--brand-primary); }
+.metrica-guide > summary:hover { background: color-mix(in srgb, var(--brand-primary) 6%, transparent); }
+.metrica-guide > summary:focus-visible { outline-offset: -3px; }
+.metrica-guide[open] > summary { border-bottom: 1px solid var(--line); }
+.metrica-guide-body { padding: 14px; }
+.metrica-steps { display: grid; gap: 16px; margin: 0; padding: 0; list-style: none; counter-reset: metrica-step; }
+.metrica-steps > li { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 10px; counter-increment: metrica-step; }
+.metrica-steps > li::before { content: counter(metrica-step); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: color-mix(in srgb, var(--brand-primary) 10%, white); color: var(--brand-primary); font-weight: 650; font-size: .8rem; }
+.metrica-steps > li > div { display: grid; gap: 5px; min-width: 0; }
+.metrica-steps strong { font-weight: 650; }
+.metrica-steps p { margin: 0; color: var(--muted); font-size: .85rem; line-height: 1.5; }
+.metrica-links { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.metrica-links a { display: inline-flex; align-items: center; gap: 5px; min-height: 32px; font-weight: 650; color: var(--brand-primary); text-decoration: underline; text-underline-offset: 3px; }
+.metrica-links svg { flex: none; }
+.metrica-counter .field, .metrica-oauth .field { flex: 1 1 180px; min-width: 0; }
+.metrica-counter, .metrica-oauth form { align-items: end; }
+.metrica-oauth { border: 1px solid var(--line); border-radius: var(--ui-control-radius); padding: 12px; display: grid; gap: 12px; }
+.metrica-key-form { align-items: start; }
+@container (min-width: 560px) {
+  .metrica-key-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metrica-key-form > :deep(:nth-child(n+3)) { grid-column: 1 / -1; }
+  .metrica-key-form > :deep(.ui-button) { justify-self: start; }
+}
+@container (max-width: 359px) {
+  .metrica-guide-body { padding: 10px; }
+  .metrica-steps > li { gap: 7px; }
+  .metrica-actions > :deep(.ui-button), .metrica-counter > :deep(.ui-button) { width: 100%; }
+}
 </style>

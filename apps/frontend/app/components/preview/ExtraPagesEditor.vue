@@ -24,7 +24,7 @@ function move(index: number, direction: number) {
 <template>
   <section class="editor-content">
     <h2>Дополнительные страницы</h2>
-    <p class="demo-note">До пяти страниц после основного послания. Получатель листает их по порядку. Пустые страницы не сохраняются.</p>
+    <p class="demo-note">До 5 страниц. Пустые не сохраняются.</p>
     <fieldset v-for="(page, index) in pages" :key="index" class="extra-page-editor" :disabled="disabled">
       <legend>Страница {{ index + 2 }}</legend>
       <BaseField v-model="page.title" label="Заголовок" placeholder="Например, наша история" :max-length="80" />

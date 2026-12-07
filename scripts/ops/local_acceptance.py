@@ -46,6 +46,7 @@ ISOLATED = (
     ("10", "stars-foundation"),
     ("10", "stars-lifecycle"),
     ("11", "r11"),
+    ("12", "admin-reset"),
     ("5", "merchant-vault"),
 )
 
