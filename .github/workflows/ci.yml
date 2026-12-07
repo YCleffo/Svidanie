@@ -109,7 +109,8 @@ jobs:
 
   integration:
     name: Integration / ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    # Keep the three-browser dependency set on a stable LTS runner.
+    runs-on: ${{ matrix.group == 'seo' && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 25
     needs: [compose_build]
     strategy:
@@ -184,9 +185,10 @@ jobs:
       - name: Load shared images
         run: docker image load -i "$RUNNER_TEMP/ci-images.tar.gz"
       - name: Verify disposable project ownership
+        id: stack_preflight
         run: |
           python scripts/ops/local_acceptance.py --preflight
-          echo 'CI_STACK_OWNED=true' >> "$GITHUB_ENV"
+          echo 'owned=true' >> "$GITHUB_OUTPUT"
       - name: Validate and start isolated stack
         run: |
           docker compose config --quiet
@@ -379,9 +381,9 @@ jobs:
       - name: Privacy quota smoke
         if: matrix.group == 'privacy'
         run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
-      - if: failure() && env.CI_STACK_OWNED == 'true'
+      - if: failure() && steps.stack_preflight.outputs.owned == 'true'
         run: docker compose logs --no-color --tail=200
-      - if: always() && env.CI_STACK_OWNED == 'true'
+      - if: always() && steps.stack_preflight.outputs.owned == 'true'
         run: docker compose down -v --remove-orphans
 
   coverage:
