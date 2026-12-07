@@ -65,11 +65,329 @@ jobs:
       - run: npm test
       - run: npm run build
 
-  compose:
-    name: Docker integration
+  compose_build:
+    name: Docker build
     runs-on: ubuntu-latest
-    timeout-minutes: 35
-    needs: [python, frontend]
+    timeout-minutes: 15
+    env:
+      COMPOSE_PROJECT_NAME: svidanie-ci
+      POSTGRES_PASSWORD: ci-local-only
+      SVIDANIE_PYTHON_IMAGE: svidanie-ci-python:local
+      COMPOSE_FILE: compose.yml
+      COMPOSE_DISABLE_ENV_FILE: 'true'
+      PHOTON_REVERSE_URL: disabled
+      TELEGRAM_STARS_ENABLED: 'false'
+      TELEGRAM_STARS_REFUNDS_ENABLED: 'false'
+      AUTH_COOKIE_SECURE: 'false'
+      AUTH_ORIGINS: http://127.0.0.1:18077
+      PAYMENT_RETURN_ORIGIN: http://127.0.0.1:18077
+      BOT_ENABLED: 'false'
+      TELEGRAM_AUTH_ENABLED: 'true'
+      TELEGRAM_BOT_TOKEN: synthetic-test-token
+      TELEGRAM_BOT_USERNAME: synthetic_test_bot
+      IDENTITY_TEST_PROJECT: svidanie-ci
+      PAYMENT_MODE: mock
+      PAYMENT_TEST_GUARD: isolated-ci-only
+      E2E_BASE_URL: http://127.0.0.1:18077
+      HTTP_PORT: '18077'
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build integration images once
+        run: |
+          docker compose config --quiet
+          docker compose build backend frontend nginx
+          docker image save svidanie-ci-python:local svidanie-ci-frontend:latest svidanie-ci-nginx:latest | gzip -1 > "$RUNNER_TEMP/ci-images.tar.gz"
+      - name: Share images with isolated runners
+        uses: actions/upload-artifact@v4
+        with:
+          name: ci-images
+          path: ${{ runner.temp }}/ci-images.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  integration:
+    name: Integration / ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    needs: [compose_build]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: 'E2E 1/4'
+            group: e2e
+            shard: 1
+          - name: 'E2E 2/4'
+            group: e2e
+            shard: 2
+          - name: 'E2E 3/4'
+            group: e2e
+            shard: 3
+          - name: 'E2E 4/4'
+            group: e2e
+            shard: 4
+          - name: 'Geocoder'
+            group: geocoder
+          - name: 'SEO (3 browsers)'
+            group: seo
+          - name: 'API and lifecycle'
+            group: lifecycle
+          - name: 'Privacy and quotas'
+            group: privacy
+          - name: 'Payments'
+            group: payments
+          - name: 'Legal, Metrica, support'
+            group: services
+          - name: 'Stars and merchant vault'
+            group: stars
+          - name: 'Backup and restore'
+            group: backup
+    env:
+      COMPOSE_PROJECT_NAME: svidanie-ci
+      POSTGRES_PASSWORD: ci-local-only
+      SVIDANIE_PYTHON_IMAGE: svidanie-ci-python:local
+      COMPOSE_FILE: compose.yml
+      COMPOSE_DISABLE_ENV_FILE: 'true'
+      PHOTON_REVERSE_URL: disabled
+      TELEGRAM_STARS_ENABLED: 'false'
+      TELEGRAM_STARS_REFUNDS_ENABLED: 'false'
+      AUTH_COOKIE_SECURE: 'false'
+      AUTH_ORIGINS: http://127.0.0.1:18077
+      PAYMENT_RETURN_ORIGIN: http://127.0.0.1:18077
+      BOT_ENABLED: 'false'
+      TELEGRAM_AUTH_ENABLED: 'true'
+      TELEGRAM_BOT_TOKEN: synthetic-test-token
+      TELEGRAM_BOT_USERNAME: synthetic_test_bot
+      IDENTITY_TEST_PROJECT: svidanie-ci
+      PAYMENT_MODE: mock
+      PAYMENT_TEST_GUARD: isolated-ci-only
+      E2E_BASE_URL: http://127.0.0.1:18077
+      HTTP_PORT: '18077'
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        if: matrix.group == 'e2e' || matrix.group == 'geocoder' || matrix.group == 'seo'
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: apps/frontend/package-lock.json
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.13'
+      - name: Download shared images
+        uses: actions/download-artifact@v4
+        with:
+          name: ci-images
+          path: ${{ runner.temp }}
+      - name: Load shared images
+        run: docker image load -i "$RUNNER_TEMP/ci-images.tar.gz"
+      - name: Verify disposable project ownership
+        run: |
+          python scripts/ops/local_acceptance.py --preflight
+          echo 'CI_STACK_OWNED=true' >> "$GITHUB_ENV"
+      - name: Validate and start isolated stack
+        run: |
+          docker compose config --quiet
+          docker compose up -d --no-build --wait --wait-timeout 180 postgres backend frontend nginx
+          docker compose ps
+      - name: Database and migration smoke
+        run: |
+          docker compose exec -T backend alembic current
+          docker compose exec -T backend alembic heads
+          docker compose exec -T backend alembic check
+          test "$(docker compose exec -T postgres psql -U svidanie -d svidanie -Atc 'SELECT amount_minor FROM payment_tariffs WHERE id=1')" = 40000
+          docker compose exec -T postgres psql -U svidanie -d svidanie -v ON_ERROR_STOP=1 -c 'SELECT 1'
+          curl --fail --silent --show-error http://127.0.0.1:18077/api/ready
+      - name: Create isolated test administrator
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          printf '%s\n' "$password" | docker compose exec -T backend python -m app.auth.bootstrap ci-admin --password-stdin
+          echo "E2E_ADMIN_LOGIN=ci-admin" >> "$GITHUB_ENV"
+          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Identity smoke (synthetic, no Telegram network)
+        if: matrix.group == 'lifecycle'
+        run: python3 scripts/ci/identity-smoke.py
+      - name: Install browser test dependencies
+        if: matrix.group == 'e2e' || matrix.group == 'geocoder' || matrix.group == 'seo'
+        working-directory: apps/frontend
+        run: |
+          npm ci --no-fund --no-audit
+          if [[ '${{ matrix.group }}' == 'seo' ]]; then
+            npx playwright install --with-deps chromium firefox webkit
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Integration tests (shard ${{ matrix.shard }}/4)
+        if: matrix.group == 'e2e'
+        working-directory: apps/frontend
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-reports"
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline-${{ matrix.shard }}.json" npm run test:e2e -- --shard=${{ matrix.shard }}/4 --workers=1 --reporter=line,json
+      - name: Upload shard report
+        if: always() && matrix.group == 'e2e'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/e2e-reports/baseline-${{ matrix.shard }}.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: Configured geocoder
+        if: matrix.group == 'geocoder'
+        run: |
+          mkdir -p "$RUNNER_TEMP/e2e-reports"
+          restore_maps() {
+            GEOAPIFY_PUBLIC_KEY='' docker compose up -d --no-deps --no-build --wait frontend
+            docker compose exec -T nginx nginx -s reload
+          }
+          trap restore_maps EXIT
+          GEOAPIFY_PUBLIC_KEY=synthetic-geocoder-fixture docker compose up -d --no-deps --no-build --wait frontend
+          docker compose exec -T nginx nginx -s reload
+          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --workers=1 --reporter=line,json)
+          restore_maps
+          trap - EXIT
+      - name: Upload configured geocoder report
+        if: always() && matrix.group == 'geocoder'
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-geocoder
+          path: ${{ runner.temp }}/e2e-reports/geocoder.json
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+      - name: SEO public launch-mode contract (reserved domain)
+        if: matrix.group == 'seo'
+        run: |
+          restore_seo() {
+            SITE_ORIGIN='' SITE_INDEX_PUBLIC=false docker compose up -d --no-deps --no-build --wait frontend
+            docker compose exec -T nginx nginx -s reload
+          }
+          trap restore_seo EXIT
+          SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
+          docker compose exec -T nginx nginx -s reload
+          for browser in chromium firefox webkit; do
+            (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts --browser="$browser" --workers=1)
+          done
+          restore_seo
+          trap - EXIT
+      - name: Invitation expiry enforcement (isolated)
+        if: matrix.group == 'lifecycle'
+        run: python3 scripts/ci/invitation-expiry-smoke.py
+      - name: Privacy retention smoke
+        if: matrix.group == 'privacy'
+        run: docker compose exec -T backend python - < scripts/ci/privacy-retention-smoke.py
+      - name: Privacy rate-limit smoke
+        if: matrix.group == 'privacy'
+        run: docker compose exec -T backend python - < scripts/ci/privacy-rate-smoke.py
+      - name: Privacy concurrency smoke
+        if: matrix.group == 'privacy'
+        run: docker compose exec -T backend python - < scripts/ci/privacy-concurrency-smoke.py
+      - name: Provider refund lifecycle (mocked transport only)
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/provider-refund-smoke.py
+      - name: Community lifecycle smoke
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/community-smoke.py
+      - name: Paid add-ons lifecycle smoke
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
+      - name: Query budget and concurrent reads
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/query-performance-smoke.py
+      - name: Invitation duplicate regression
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/invitation-duplicate-smoke.py
+      - name: Scheduled delivery regression
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/scheduled-delivery-smoke.py
+      - name: Meeting agreement regression
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/meeting-agreement-smoke.py
+      - name: Meeting reminder regression
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/meeting-reminder-smoke.py
+      - name: Visual preset regression
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/visual-presets-smoke.py
+      - name: Promotion reservation regression
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/promotions-smoke.py
+      - name: Gift certificate redemption regression
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/gift-certificates-smoke.py
+      - name: Premium publication regression
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/premium-publication-smoke.py
+      - name: Payment recovery regression
+        if: matrix.group == 'payments'
+        run: docker compose exec -T backend python - < scripts/ci/payment-recovery-smoke.py
+      - name: Custom scenario lifecycle smoke
+        if: matrix.group == 'lifecycle'
+        run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
+      - name: Legal, Metrica, support and Stars checks (isolated databases)
+        if: matrix.group == 'services' || matrix.group == 'stars'
+        run: |
+          set -euo pipefail
+          if [[ '${{ matrix.group }}' == 'services' ]]; then
+            stages=(7 8 9 11)
+          else
+            stages=(10 10b 5)
+          fi
+          for stage in "${stages[@]}"; do
+            case "$stage" in
+              7) script=legal-documents-smoke.py ;;
+              8) script=metrica-smoke.py ;;
+              9) script=support-smoke.py ;;
+              10) script=stars-foundation-smoke.py ;;
+              10b) script=stars-lifecycle-smoke.py ;;
+              11) script=r11-smoke.py ;;
+              5) script=merchant-vault-smoke.py ;;
+            esac
+            db="lovrenta_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
+            docker compose exec -T postgres createdb -U svidanie "$db"
+            trap 'docker compose exec -T postgres dropdb --if-exists -U svidanie "$db"' EXIT
+            docker compose run --rm --no-deps -T \
+              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
+              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
+              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
+              --entrypoint sh backend -c 'alembic upgrade head && alembic check'
+            docker compose run --rm --no-deps -T \
+              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
+              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
+              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
+              --entrypoint python backend - < "scripts/ci/$script"
+            docker compose exec -T postgres dropdb -U svidanie "$db"
+            trap - EXIT
+          done
+      - name: Backup and isolated recovery drill
+        if: matrix.group == 'backup'
+        run: |
+          docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py
+          docker compose stop backend
+          trap 'docker compose up -d --no-build --wait backend' EXIT
+          python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/lovrenta-backup"
+          backup=("$RUNNER_TEMP/lovrenta-backup"/svidanie-ci-*)
+          python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-ci-python:local --upgrade
+          docker compose up -d --no-build --wait backend
+          docker compose exec -T nginx nginx -s reload
+          trap - EXIT
+          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci --verify-backup
+      - name: Privacy quota smoke
+        if: matrix.group == 'privacy'
+        run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
+      - if: failure() && env.CI_STACK_OWNED == 'true'
+        run: docker compose logs --no-color --tail=200
+      - if: always() && env.CI_STACK_OWNED == 'true'
+        run: docker compose down -v --remove-orphans
+
+  coverage:
+    name: E2E coverage gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    needs: [integration]
     env:
       COMPOSE_PROJECT_NAME: svidanie-ci
       POSTGRES_PASSWORD: ci-local-only
@@ -101,149 +419,37 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
-      - name: Verify disposable project ownership
-        run: |
-          python scripts/ops/local_acceptance.py --preflight
-          echo 'CI_STACK_OWNED=true' >> "$GITHUB_ENV"
-      - name: Validate and build stack
-        run: |
-          docker compose config --quiet
-          docker compose up -d --build --wait --wait-timeout 180 postgres backend frontend nginx
-          docker compose ps
-      - name: Database and migration smoke
-        run: |
-          docker compose exec -T backend alembic current
-          docker compose exec -T backend alembic heads
-          docker compose exec -T backend alembic check
-          test "$(docker compose exec -T postgres psql -U svidanie -d svidanie -Atc 'SELECT amount_minor FROM payment_tariffs WHERE id=1')" = 40000
-          docker compose exec -T postgres psql -U svidanie -d svidanie -v ON_ERROR_STOP=1 -c 'SELECT 1'
-          curl --fail --silent --show-error http://127.0.0.1:18077/api/ready
-      - name: Create isolated test administrator
-        run: |
-          password="$(openssl rand -hex 24)"
-          echo "::add-mask::$password"
-          printf '%s\n' "$password" | docker compose exec -T backend python -m app.auth.bootstrap ci-admin --password-stdin
-          echo "E2E_ADMIN_LOGIN=ci-admin" >> "$GITHUB_ENV"
-          echo "E2E_ADMIN_PASSWORD=$password" >> "$GITHUB_ENV"
-      - name: Identity smoke (synthetic, no Telegram network)
-        run: python3 scripts/ci/identity-smoke.py
-      - name: Integration tests
+      - name: Download all E2E reports
+        uses: actions/download-artifact@v4
+        with:
+          pattern: e2e-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/e2e-reports
+      - name: Enumerate the complete baseline suite
         working-directory: apps/frontend
+        env:
+          E2E_ADMIN_LOGIN: ci-admin
+          E2E_ADMIN_PASSWORD: synthetic-list-only
         run: |
           npm ci --no-fund --no-audit
-          npx playwright install --with-deps chromium firefox webkit
-          mkdir -p "$RUNNER_TEMP/e2e-reports"
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline.json" npm run test:e2e -- --workers=1 --reporter=line,json
-      - name: Configured geocoder and strict E2E coverage
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/manifest.json" npm run test:e2e -- --list --reporter=json
+      - name: Require every test once and both geocoder configurations
         run: |
-          restore_maps() {
-            GEOAPIFY_PUBLIC_KEY='' docker compose up -d --no-deps --no-build --wait frontend
-            docker compose exec -T nginx nginx -s reload
-          }
-          trap restore_maps EXIT
-          GEOAPIFY_PUBLIC_KEY=synthetic-geocoder-fixture docker compose up -d --no-deps --no-build --wait frontend
-          docker compose exec -T nginx nginx -s reload
-          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --workers=1 --reporter=line,json)
-          python scripts/ci/check-e2e.py "$RUNNER_TEMP/e2e-reports/baseline.json" "$RUNNER_TEMP/e2e-reports/geocoder.json"
-          restore_maps
-          trap - EXIT
-      - name: SEO public launch-mode contract (reserved domain)
+          reports="$RUNNER_TEMP/e2e-reports"
+          python scripts/ci/check-e2e.py "$reports/baseline-1.json" "$reports/geocoder.json" --baseline-shard "$reports/baseline-2.json" --baseline-shard "$reports/baseline-3.json" --baseline-shard "$reports/baseline-4.json" --manifest "$reports/manifest.json"
+
+  compose:
+    name: Docker integration
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [python, frontend, production, compose_build, integration, coverage]
+    if: always()
+    steps:
+      - name: Require every quality and integration job
+        env:
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          restore_seo() {
-            SITE_ORIGIN='' SITE_INDEX_PUBLIC=false docker compose up -d --no-deps --no-build --wait frontend
-            docker compose exec -T nginx nginx -s reload
-          }
-          trap restore_seo EXIT
-          SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
-          docker compose exec -T nginx nginx -s reload
-          for browser in chromium firefox webkit; do
-            (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts --browser="$browser" --workers=1)
-          done
-          restore_seo
-          trap - EXIT
-      - name: Invitation expiry enforcement (isolated)
-        run: python3 scripts/ci/invitation-expiry-smoke.py
-      - name: Privacy retention smoke
-        run: docker compose exec -T backend python - < scripts/ci/privacy-retention-smoke.py
-      - name: Privacy rate-limit smoke
-        run: docker compose exec -T backend python - < scripts/ci/privacy-rate-smoke.py
-      - name: Privacy concurrency smoke
-        run: docker compose exec -T backend python - < scripts/ci/privacy-concurrency-smoke.py
-      - name: Provider refund lifecycle (mocked transport only)
-        run: docker compose exec -T backend python - < scripts/ci/provider-refund-smoke.py
-      - name: Community lifecycle smoke
-        run: docker compose exec -T backend python - < scripts/ci/community-smoke.py
-      - name: Paid add-ons lifecycle smoke
-        run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
-      - name: Query budget and concurrent reads
-        run: docker compose exec -T backend python - < scripts/ci/query-performance-smoke.py
-      - name: Invitation duplicate regression
-        run: docker compose exec -T backend python - < scripts/ci/invitation-duplicate-smoke.py
-      - name: Scheduled delivery regression
-        run: docker compose exec -T backend python - < scripts/ci/scheduled-delivery-smoke.py
-      - name: Meeting agreement regression
-        run: docker compose exec -T backend python - < scripts/ci/meeting-agreement-smoke.py
-      - name: Meeting reminder regression
-        run: docker compose exec -T backend python - < scripts/ci/meeting-reminder-smoke.py
-      - name: Visual preset regression
-        run: docker compose exec -T backend python - < scripts/ci/visual-presets-smoke.py
-      - name: Promotion reservation regression
-        run: docker compose exec -T backend python - < scripts/ci/promotions-smoke.py
-      - name: Gift certificate redemption regression
-        run: docker compose exec -T backend python - < scripts/ci/gift-certificates-smoke.py
-      - name: Premium publication regression
-        run: docker compose exec -T backend python - < scripts/ci/premium-publication-smoke.py
-      - name: Payment recovery regression
-        run: docker compose exec -T backend python - < scripts/ci/payment-recovery-smoke.py
-      - name: Custom scenario lifecycle smoke
-        run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
-      - name: Legal, Metrica, support and Stars checks (isolated databases)
-        run: |
-          set -euo pipefail
-          for stage in 7 8 9 10 10b 11 5; do
-            case "$stage" in
-              7) script=legal-documents-smoke.py ;;
-              8) script=metrica-smoke.py ;;
-              9) script=support-smoke.py ;;
-              10) script=stars-foundation-smoke.py ;;
-              10b) script=stars-lifecycle-smoke.py ;;
-              11) script=r11-smoke.py ;;
-              5) script=merchant-vault-smoke.py ;;
-            esac
-            db="lovrenta_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
-            docker compose exec -T postgres createdb -U svidanie "$db"
-            trap 'docker compose exec -T postgres dropdb --if-exists -U svidanie "$db"' EXIT
-            docker compose run --rm --no-deps -T \
-              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
-              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
-              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
-              --entrypoint sh backend -c 'alembic upgrade head && alembic check'
-            docker compose run --rm --no-deps -T \
-              -e "POSTGRES_DB=$db" -e AUTH_ORIGINS=http://test \
-              -e AUTH_COOKIE_SECURE=false -e BOT_ENABLED=false \
-              -e METRICA_CLIENT_ID= -e METRICA_CLIENT_SECRET= -e METRICA_ENCRYPTION_KEY= \
-              --entrypoint python backend - < "scripts/ci/$script"
-            docker compose exec -T postgres dropdb -U svidanie "$db"
-            trap - EXIT
-          done
-      - name: Backup and isolated recovery drill
-        run: |
-          docker compose exec -T -e BACKUP_DRILL_FIXTURE=1 backend python - < scripts/ci/backup-fixture.py
-          docker compose stop backend
-          trap 'docker compose up -d --no-build --wait backend' EXIT
-          python3 scripts/ops/backup.py create --project svidanie-ci --destination "$RUNNER_TEMP/lovrenta-backup"
-          backup=("$RUNNER_TEMP/lovrenta-backup"/svidanie-ci-*)
-          python3 scripts/ops/restore_drill.py "${backup[0]}" --backend-image svidanie-ci-python:local --upgrade
-          docker compose up -d --no-build --wait backend
-          docker compose exec -T nginx nginx -s reload
-          trap - EXIT
-          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci --verify-backup
-      - name: Privacy quota smoke
-        run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
-      - if: failure() && env.CI_STACK_OWNED == 'true'
-        run: docker compose logs --no-color --tail=200
-      - if: always() && env.CI_STACK_OWNED == 'true'
-        run: docker compose down -v --remove-orphans
+          python -c 'import json, os; results = json.loads(os.environ["RESULTS"]); print({name: job["result"] for name, job in results.items()}); assert all(job["result"] == "success" for job in results.values())'
 
   production:
     name: Production deployment smoke

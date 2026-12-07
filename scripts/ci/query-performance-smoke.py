@@ -1,12 +1,14 @@
 """Bound query count and concurrent read latency on the disposable synthetic database."""
 
 import asyncio
+import base64
 import math
 import statistics
 from datetime import UTC, datetime, timedelta
 from time import perf_counter
 from uuid import uuid4
 
+from fastapi import Request
 from sqlalchemy import event, select, text
 
 from app.auth.router import sessions
@@ -19,9 +21,22 @@ from app.invitations.attachments import views
 from app.invitations.contracts import InvitationCreate
 from app.invitations.models import Invitation, InvitationAttachment
 from app.invitations.router import build_view, create, listing
-from app.media.models import MediaAsset
+from app.media.router import upload
 from app.payments.addons import available_credits, pending
 from app.payments.models import PaymentOrder
+
+PNG = base64.b64decode(
+    "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII="
+)
+
+
+def image_request() -> Request:
+    async def receive():
+        return {"type": "http.request", "body": PNG, "more_body": False}
+
+    return Request(
+        {"type": "http", "headers": [(b"content-type", b"application/octet-stream")]}, receive
+    )
 
 
 async def main() -> None:
@@ -50,6 +65,8 @@ async def main() -> None:
         ),
         owner,
     )
+    # Real normalized media keeps the fixture consistent with the backup contract.
+    assets = [(await upload("image", image_request(), owner)).id for _ in range(2)]
     ids = [draft.id] + [uuid4() for _ in range(99)]
     async with sessions() as db, db.begin():
         original = await db.get(Invitation, draft.id)
@@ -84,20 +101,6 @@ async def main() -> None:
                 notify_attempts=0,
             )
         )
-        await db.flush()
-        assets = [uuid4(), uuid4()]
-        for asset in assets:
-            db.add(
-                MediaAsset(
-                    id=asset,
-                    creator_id=owner_id,
-                    kind="image",
-                    mime="image/png",
-                    size=100,
-                    created_at=now,
-                    expires_at=now + timedelta(days=1),
-                )
-            )
         await db.flush()
         for position, asset in enumerate(reversed(assets)):
             db.add(InvitationAttachment(invitation_id=ids[1], media_id=asset, position=position))

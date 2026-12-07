@@ -40,41 +40,66 @@ def cases(suite: Suite, parents: tuple[str, ...] = ()) -> list[tuple[Case, str]]
     result: list[tuple[Case, str]] = []
     for spec in suite.get("specs", []):
         for test in spec["tests"]:
-            if test["status"] == "expected" and test["expectedStatus"] != "passed":
+            status = test.get("status", "listed")
+            if status == "expected" and test["expectedStatus"] != "passed":
                 raise ValueError(f"Expected failure is not a passing test: {spec['title']}")
             key = (spec["file"], hierarchy, spec["title"], test["projectName"])
-            result.append((key, test["status"]))
+            result.append((key, status))
     for child in suite.get("suites", []):
         result.extend(cases(child, hierarchy))
     return result
 
 
-def read_report(path: Path, allowed_skip: str) -> dict[Case, str]:
+def report_rows(path: Path) -> tuple[dict[Case, str], Report]:
     report = cast(Report, json.loads(path.read_text(encoding="utf-8")))
     rows = [row for suite in report["suites"] for row in cases(suite)]
     results = dict(rows)
     if not results or len(results) != len(rows):
         raise ValueError(f"{path.name}: empty or duplicate test results")
-    for key, status in results.items():
-        if status not in ("expected", "skipped"):
-            raise ValueError(f"{path.name}: {key}: {status}")
-    skipped = [key for key, status in results.items() if status == "skipped"]
+    return results, report
+
+
+def read_reports(paths: tuple[Path, ...], allowed_skip: str) -> dict[Case, str]:
+    combined: dict[Case, str] = {}
+    for path in paths:
+        results, report = report_rows(path)
+        if combined.keys() & results.keys():
+            raise ValueError(f"{path.name}: duplicate test across shards")
+        for key, status in results.items():
+            if status not in ("expected", "skipped"):
+                raise ValueError(f"{path.name}: {key}: {status}")
+        stats = report["stats"]
+        passed = sum(status == "expected" for status in results.values())
+        skipped_count = sum(status == "skipped" for status in results.values())
+        if (
+            stats["unexpected"] != 0
+            or stats["flaky"] != 0
+            or stats["expected"] != passed
+            or stats["skipped"] != skipped_count
+        ):
+            raise ValueError(f"{path.name}: unexpected statistics: {stats}")
+        combined.update(results)
+    skipped = [key for key, status in combined.items() if status == "skipped"]
     if len(skipped) != 1 or skipped[0][2] != allowed_skip or not skipped[0][0].endswith(MAP_FILE):
-        raise ValueError(f"{path.name}: unexpected skips: {skipped}")
-    stats = report["stats"]
-    if (
-        stats["unexpected"] != 0
-        or stats["flaky"] != 0
-        or stats["expected"] != len(results) - 1
-        or stats["skipped"] != 1
-    ):
-        raise ValueError(f"{path.name}: unexpected statistics: {stats}")
-    return results
+        raise ValueError(f"Unexpected skips: {skipped}")
+    return combined
 
 
-def validate(baseline: Path, geocoder: Path) -> int:
-    default = read_report(baseline, BASE_SKIP)
-    configured = read_report(geocoder, KEY_SKIP)
+def validate(
+    baseline: Path, geocoder: Path, shards: tuple[Path, ...] = (), manifest: Path | None = None
+) -> int:
+    if shards and manifest is None:
+        raise ValueError("Sharded baseline requires a complete test manifest")
+    default = read_reports((baseline, *shards), BASE_SKIP)
+    configured = read_reports((geocoder,), KEY_SKIP)
+    if manifest is not None:
+        expected, _ = report_rows(manifest)
+        missing = expected.keys() - default.keys()
+        extra = default.keys() - expected.keys()
+        if missing or extra:
+            raise ValueError(
+                f"Baseline coverage mismatch: missing={sorted(missing)}, extra={sorted(extra)}"
+            )
     maps = {key for key in default if key[0].endswith(MAP_FILE)}
     if set(configured) != maps:
         raise ValueError("Configured geocoder suite must match the baseline map suite exactly")
@@ -90,5 +115,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("baseline", type=Path)
     parser.add_argument("geocoder", type=Path)
+    parser.add_argument("--baseline-shard", type=Path, action="append", default=[])
+    parser.add_argument("--manifest", type=Path)
     args = parser.parse_args()
-    print(f"E2E_COVERAGE_PASS unique={validate(args.baseline, args.geocoder)}", flush=True)
+    count = validate(args.baseline, args.geocoder, tuple(args.baseline_shard), args.manifest)
+    print(f"E2E_COVERAGE_PASS unique={count}", flush=True)

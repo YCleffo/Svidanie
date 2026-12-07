@@ -103,3 +103,49 @@ def test_e2e_coverage_gate(tmp_path: Path, defect: str | None) -> None:
     else:
         assert result.returncode != 0
         assert "E2E_COVERAGE_PASS" not in result.stdout
+
+
+@pytest.mark.parametrize(
+    "defect", [None, "missing", "duplicate", "no_manifest", "bad_stats", "extra"]
+)
+def test_sharded_e2e_coverage_gate(tmp_path: Path, defect: str | None) -> None:
+    baseline, configured = report(alternate=False), report(alternate=True)
+    manifest = json.loads(json.dumps(baseline))
+    first: dict[str, Any] = {
+        "suites": baseline["suites"][:1],
+        "stats": {"expected": 2, "skipped": 1, "unexpected": 0, "flaky": 0},
+    }
+    second: dict[str, Any] = {
+        "suites": baseline["suites"][1:],
+        "stats": {"expected": 1, "skipped": 0, "unexpected": 0, "flaky": 0},
+    }
+    if defect == "missing":
+        manifest["suites"][1]["specs"].append(
+            {"title": "not executed", "file": "constructor.spec.ts", "tests": [{"projectName": ""}]}
+        )
+    elif defect == "duplicate":
+        second["suites"] += first["suites"]
+        second["stats"].update(expected=3, skipped=1)
+    elif defect == "bad_stats":
+        second["stats"]["expected"] = 0
+    elif defect == "extra":
+        manifest["suites"] = manifest["suites"][:1]
+    for name, data in (
+        ("baseline", first),
+        ("shard", second),
+        ("configured", configured),
+        ("manifest", manifest),
+    ):
+        (tmp_path / f"{name}.json").write_text(json.dumps(data), encoding="utf-8")
+    args = [
+        sys.executable,
+        str(SCRIPT),
+        str(tmp_path / "baseline.json"),
+        str(tmp_path / "configured.json"),
+        "--baseline-shard",
+        str(tmp_path / "shard.json"),
+    ]
+    if defect != "no_manifest":
+        args += ["--manifest", str(tmp_path / "manifest.json")]
+    result = subprocess.run(args, capture_output=True, text=True, check=False)
+    assert (result.returncode == 0) == (defect is None), result.stderr
