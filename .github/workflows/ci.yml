@@ -109,8 +109,8 @@ jobs:
 
   integration:
     name: Integration / ${{ matrix.name }}
-    # Keep the three-browser dependency set on a stable LTS runner.
-    runs-on: ${{ matrix.group == 'seo' && 'ubuntu-24.04' || 'ubuntu-latest' }}
+    # Browser groups share the same LTS host and pinned browser runtime.
+    runs-on: ${{ (matrix.group == 'e2e' || matrix.group == 'geocoder' || matrix.group == 'seo') && 'ubuntu-24.04' || 'ubuntu-latest' }}
     timeout-minutes: 25
     needs: [compose_build]
     strategy:
@@ -215,13 +215,9 @@ jobs:
       - name: Install browser test dependencies
         if: matrix.group == 'e2e' || matrix.group == 'geocoder' || matrix.group == 'seo'
         working-directory: apps/frontend
-        run: |
-          npm ci --no-fund --no-audit
-          if [[ '${{ matrix.group }}' != 'seo' ]]; then
-            npx playwright install --with-deps chromium
-          fi
+        run: npm ci --no-fund --no-audit
       - name: Pull pinned Playwright image (three browsers)
-        if: matrix.group == 'seo'
+        if: matrix.group == 'e2e' || matrix.group == 'geocoder' || matrix.group == 'seo'
         working-directory: apps/frontend
         run: |
           version="$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")"
@@ -232,10 +228,8 @@ jobs:
           echo "CI_PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Integration tests (shard ${{ matrix.shard }}/4)
         if: matrix.group == 'e2e'
-        working-directory: apps/frontend
         run: |
-          mkdir -p "$RUNNER_TEMP/e2e-reports"
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/baseline-${{ matrix.shard }}.json" npm run test:e2e -- --shard=${{ matrix.shard }}/4 --workers=1 --reporter=line,json
+          PLAYWRIGHT_JSON_OUTPUT_NAME="/reports/baseline-${{ matrix.shard }}.json" bash scripts/ci/playwright.sh --shard=${{ matrix.shard }}/4 --workers=1 --reporter=line,json
       - name: Upload shard report
         if: always() && matrix.group == 'e2e'
         uses: actions/upload-artifact@v4
@@ -256,7 +250,7 @@ jobs:
           trap restore_maps EXIT
           GEOAPIFY_PUBLIC_KEY=synthetic-geocoder-fixture docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
-          (cd apps/frontend && E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME="$RUNNER_TEMP/e2e-reports/geocoder.json" npm run test:e2e -- location-picker.spec.ts --workers=1 --reporter=line,json)
+          E2E_GEOAPIFY_MOCK=1 PLAYWRIGHT_JSON_OUTPUT_NAME=/reports/geocoder.json bash scripts/ci/playwright.sh location-picker.spec.ts --workers=1 --reporter=line,json
           restore_maps
           trap - EXIT
       - name: Upload configured geocoder report
@@ -279,14 +273,7 @@ jobs:
           SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
           for browser in chromium firefox webkit; do
-            docker run --rm --network host --ipc host --init \
-              --user "$(id -u):$(id -g)" -e HOME=/tmp \
-              -e CI=true -e E2E_BASE_URL \
-              -e E2E_SITE_ORIGIN=https://lovrenta.example -e E2E_INDEX_PUBLIC=true \
-              --mount "type=bind,source=$GITHUB_WORKSPACE/apps/frontend,target=/workspace" \
-              --mount "type=bind,source=$(command -v node),target=/opt/ci-node,readonly" \
-              --workdir /workspace \
-              "$CI_PLAYWRIGHT_IMAGE" /opt/ci-node node_modules/@playwright/test/cli.js test seo.spec.ts --browser="$browser" --workers=1
+            E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true bash scripts/ci/playwright.sh seo.spec.ts --browser="$browser" --workers=1
           done
           restore_seo
           trap - EXIT
