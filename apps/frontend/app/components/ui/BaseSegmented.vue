@@ -10,6 +10,8 @@ const props = defineProps<{
 }>()
 const model = defineModel<T>({ required: true })
 const group = useId()
+const interactive = ref(false)
+onMounted(() => { interactive.value = true })
 const paused = useState('ambient-disabled', () => false)
 const selectedIndex = computed(() => props.options.findIndex(option => option.value === model.value))
 const capsuleStyle = computed(() => {
@@ -21,7 +23,7 @@ const capsuleStyle = computed(() => {
 </script>
 
 <template>
-  <fieldset class="base-segmented" :class="{ 'base-segmented--compact': compact }" :data-paused="paused" :disabled="disabled" data-magnetic-group>
+  <fieldset class="base-segmented" :class="{ 'base-segmented--compact': compact }" :data-paused="paused" :disabled="disabled || !interactive" data-magnetic-group>
     <legend class="sr-only">{{ label }}</legend>
     <span v-if="selectedIndex >= 0" class="segmented-capsule" :class="{ 'recipient-capsule': recipient }" :style="capsuleStyle" data-magnetic-motion aria-hidden="true" />
     <label v-for="option in options" :key="option.value" :data-selected="model === option.value">

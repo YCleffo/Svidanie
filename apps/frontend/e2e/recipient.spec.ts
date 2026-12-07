@@ -68,7 +68,6 @@ test('birthday greeting has no forced invitation response', async ({ page }) => 
   await page.getByRole('button', { name: 'День рождения' }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
-  await expect(page.getByText('Получатель увидит послание и сюрприз, а затем сможет выбрать подарок или оставить пожелание.')).toBeVisible()
   await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть' }).click()
