@@ -35,7 +35,35 @@ docker compose stop
 docker compose up -d --wait
 ```
 
-`restart` использует прежний образ и конфигурацию. После изменения исходников или переменных выполните `docker compose up -d --build --wait`. Команда `docker compose down` убирает контейнеры и сеть, сохраняя именованные тома. Флаг `-v` применяйте только к одноразовому тестовому проекту с подтверждённым владельцем.
+`restart` использует прежний образ и конфигурацию.
+
+### После изменения .env
+
+```bash
+docker compose --env-file .env config --quiet
+docker compose --env-file .env up -d --no-deps --force-recreate --wait backend bot frontend nginx
+docker compose ps
+```
+
+Для уже запущенного проекта эта команда применяет изменения `.env` (в том числе новый адрес ngrok), не перезапуская PostgreSQL и не удаляя тома. Проверить фактические адреса в контейнерах:
+
+```bash
+docker compose exec -T backend printenv AUTH_ORIGINS
+docker compose exec -T bot printenv TELEGRAM_WEBAPP_URL
+```
+
+Пересборка образов для переменных окружения основного Compose не требуется. Изменение пароля PostgreSQL в `.env` не изменяет пароль уже существующей роли в базе.
+
+### После изменения исходников
+
+```bash
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Для одновременного обновления исходников и `.env`: `docker compose up -d --build --force-recreate --wait`.
+
+Команда `docker compose down` убирает контейнеры и сеть, сохраняя именованные тома. Флаг `-v` применяйте только к одноразовому тестовому проекту с подтверждённым владельцем.
 
 Конфигурация маршрутизации `infrastructure/nginx/default.conf` входит в образ Nginx. После её изменения пересоберите и замените контейнер командой `docker compose up -d --build --wait nginx`.
 

@@ -11,6 +11,7 @@ interface Magnetic {
   originalWillChange: string
 }
 const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .cookie-actions button'
+const dialogSelector = 'dialog, [role="dialog"], [role="alertdialog"]'
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
 const settleDelay = 120
 
@@ -127,6 +128,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       reset(); return
     }
     const element = event.target instanceof Element ? event.target : null
+    if (element?.closest(dialogSelector)) { reset(); return }
     if (element?.closest('.admin-layout, .admin-auth-shell')) { release(); return }
     // Grouped decorations and their button share one translation and a stable hit area.
     const group = element?.closest<HTMLElement>('[data-magnetic-group]')
@@ -149,6 +151,7 @@ export default defineNuxtPlugin((nuxtApp) => {
       const y = event.clientY - bounds.top + own.y
       if (x >= 0 && x <= bounds.width && y >= 0 && y <= bounds.height) host = active.host
     }
+    if (host?.closest(dialogSelector)) { reset(); return }
     if (!host || host.matches(':disabled, [aria-disabled="true"]') || host.closest('[inert]')) {
       release(); return
     }
