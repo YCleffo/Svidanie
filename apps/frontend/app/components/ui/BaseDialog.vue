@@ -6,27 +6,37 @@ withDefaults(defineProps<{ title: string, size?: 'default' | 'wide', closeDisabl
 const id = useId()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 let previousFocus: HTMLElement | null = null
+let previousScroll: { left: number, top: number } | null = null
+
+function restorePosition() {
+  if (previousScroll) window.scrollTo({ ...previousScroll, behavior: 'instant' })
+}
 
 function sync(value: boolean) {
   const element = dialog.value
   if (!element) return
   if (value && !element.open) {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    previousScroll = { left: window.scrollX, top: window.scrollY }
     element.showModal()
+    restorePosition()
   } else if (!value && element.open) {
     element.close()
+    restorePosition()
   }
 }
 
 function closed() {
   open.value = false
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
+  restorePosition()
   previousFocus = null
+  previousScroll = null
 }
 
 watch(open, sync, { flush: 'post' })
 onMounted(() => sync(open.value))
-onBeforeUnmount(() => { previousFocus = null; if (dialog.value?.open) dialog.value.close() })
+onBeforeUnmount(() => { previousFocus = null; previousScroll = null; if (dialog.value?.open) dialog.value.close() })
 </script>
 
 <template>
