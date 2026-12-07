@@ -179,3 +179,31 @@ for (const deviceScaleFactor of [1, 1.25, 2]) {
     } finally { await context.close() }
   })
 }
+
+
+test('ordinary buttons stay compact and modal buttons stay stationary', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('/ui')
+  const trigger = page.getByRole('button', { name: 'Открыть окно' })
+  await expect(trigger).toBeVisible()
+  await page.evaluate(() => document.fonts.ready)
+  const box = (await trigger.boundingBox())!
+  await page.mouse.move(box.x + box.width * .85, box.y + box.height * .7)
+  const movement = () => trigger.evaluate(el => getComputedStyle(el).translate.split(' ').map(v => Math.abs(parseFloat(v) || 0)))
+  await expect.poll(async () => (await movement())[0]!).toBeGreaterThan(.2)
+  expect((await movement()).every(v => v <= 1.5)).toBe(true)
+  await trigger.click()
+  const dialog = page.getByRole('dialog', { name: 'Пример диалога' })
+  const button = dialog.getByRole('button', { name: 'Понятно' })
+  await expect(button).toBeVisible()
+  await expect.poll(() => dialog.evaluate(el => getComputedStyle(el).transform)).toBe('none')
+  const rect = (await button.boundingBox())!
+  await page.mouse.move(rect.x + rect.width * .9, rect.y + rect.height * .8)
+  await button.evaluate(async () => {
+    for (let i = 0; i < 16; i++) await new Promise<void>(resolve => requestAnimationFrame(() => resolve()))
+  })
+  await expect(button).toHaveCSS('translate', 'none')
+  expect((await button.boundingBox())!.x).toBeCloseTo(rect.x, 2)
+  await button.click()
+  await expect(dialog).not.toBeVisible()
+})

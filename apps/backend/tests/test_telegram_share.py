@@ -24,3 +24,23 @@ def test_share_rejects_invalid_origin(monkeypatch: pytest.MonkeyPatch, origin: s
     with pytest.raises(HTTPException) as error:
         share_origin()
     assert error.value.status_code == 503
+
+
+def test_publication_notification_link(monkeypatch: pytest.MonkeyPatch) -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.invitations.models import Invitation
+    from bot.outbox import publication_text
+
+    now = datetime.now(UTC)
+    invitation = Invitation(token="test-token", expires_at=now + timedelta(days=1))
+    monkeypatch.setattr(settings, "auth_origins", "https://lovrenta.example")
+    for kind in ("published", "published_mock"):
+        assert publication_text(kind, invitation, now).endswith(
+            "https://lovrenta.example/invite/test-token"
+        )
+    invitation.expires_at = now
+    assert "/invite/" not in publication_text("published", invitation, now)
+    invitation.expires_at = now + timedelta(days=1)
+    monkeypatch.setattr(settings, "auth_origins", "http://localhost:8077")
+    assert "/invite/" not in publication_text("published", invitation, now)

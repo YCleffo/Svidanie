@@ -17,14 +17,12 @@ export function shareKind(category: string, protectedCard = false): ShareKind {
   if (protectedCard) return 'surprise'
   return category === 'meeting' ? 'date' : category === 'birthday' ? 'birthday' : category === 'spring' ? 'spring' : category === 'new-year' ? 'winter' : category === 'february-23' ? 'defender' : category === 'valentine' ? 'valentine' : 'surprise'
 }
-export function shareText(kind: ShareKind, url: string): string {
-  const copy = invitationShare[kind]
-  return copy.lead + '\n\n' + copy.cta + ':\n' + url
+export function shareText(kind: ShareKind, url: string, text: string = invitationShare[kind].lead, brand = 'Lovrenta'): string {
+  return [text.trim(), brand + ': ' + url].filter(Boolean).join('\n\n')
 }
-export function shareHtml(kind: ShareKind, url: string): string {
+export function shareHtml(kind: ShareKind, url: string, text: string = invitationShare[kind].lead, brand = 'Lovrenta'): string {
   const esc = (value: string) => value.replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]!)
-  const copy = invitationShare[kind]
   const safe = new URL(url)
   if (!['https:', 'http:'].includes(safe.protocol)) throw new Error('Invalid share URL')
-  return '<p>' + esc(copy.lead) + '</p><p><a href="' + esc(safe.href) + '">' + esc(copy.cta) + '</a></p>'
+  return (text.trim() ? '<p>' + esc(text.trim()).replace(/\n/g, '<br>') + '</p>' : '') + '<p><a href="' + esc(safe.href) + '">' + esc(brand) + '</a></p>'
 }

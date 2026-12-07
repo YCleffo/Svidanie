@@ -130,7 +130,7 @@ async function saveCounter() {
       </form>
       <BaseButton v-else-if="status?.configured" variant="secondary" :disabled="busy" @click="editing = true"><KeyRound :size="18" aria-hidden="true" />Изменить OAuth-ключи</BaseButton>
       <template v-if="status?.configured">
-        <div class="metrica-actions">
+        <div class="metrica-actions ui-action-group">
           <BaseButton :disabled="busy" @click="connect"><Link2 :size="18" aria-hidden="true" />{{ status.connected ? 'Подключить другой аккаунт' : 'Подключить Яндекс' }}</BaseButton>
           <BaseButton v-if="status.connected || status.pending" variant="secondary" :disabled="busy" @click="disconnectDialog = true"><Unlink2 :size="18" aria-hidden="true" />Отключить</BaseButton>
         </div>

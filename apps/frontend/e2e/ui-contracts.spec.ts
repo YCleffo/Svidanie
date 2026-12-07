@@ -99,3 +99,57 @@ test('meeting tabs use the same height as media tabs and remain full width', asy
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
 })
+
+test('shared field focus stays inside the border and preserves error contrast', async ({ page }) => {
+  await page.goto('/ui')
+  const normal = page.getByRole('textbox', { name: 'Текстовое поле', exact: true })
+  const invalid = page.getByRole('textbox', { name: 'Поле с ошибкой', exact: true })
+  const password = page.getByLabel('Пароль', { exact: true })
+  for (const field of [normal, invalid, password]) {
+    await field.focus()
+    await expect(field).toBeFocused()
+    await expect(field).toHaveCSS('outline-style', 'solid')
+    await expect(field).toHaveCSS('outline-width', '2px')
+    await expect(field).toHaveCSS('outline-offset', '-2px')
+    const colors = await field.evaluate(el => {
+      const style = getComputedStyle(el)
+      return [style.borderTopColor, style.outlineColor]
+    })
+    expect(colors[0]).toBe(colors[1])
+  }
+  await invalid.focus()
+  await expect(invalid).toHaveCSS('outline-color', 'rgb(139, 37, 53)')
+  await page.keyboard.press('Tab')
+  await expect(password).toBeFocused()
+  await expect(password).toHaveCSS('outline-offset', '-2px')
+  await page.goto('/constructor?category=meeting')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  const textarea = page.getByRole('textbox', { name: 'Послание', exact: true })
+  await expect(textarea).toBeVisible()
+  await textarea.click()
+  await expect(textarea).toHaveCSS('outline-offset', '-2px')
+  await expect(textarea).toHaveCSS('outline-width', '2px')
+})
+
+test('action groups fill each row without horizontal overflow', async ({ page }) => {
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/ui')
+    const group = page.locator('.catalog-actions.ui-action-group')
+    await expect(group).toBeVisible()
+    expect(await group.evaluate(el => {
+      const outer = el.getBoundingClientRect()
+      const rows = new Map<number, DOMRect[]>()
+      for (const item of el.querySelectorAll('.ui-button')) {
+        const rect = item.getBoundingClientRect()
+        const y = Math.round(rect.top)
+        rows.set(y, [...(rows.get(y) ?? []), rect])
+      }
+      return [...rows.values()].every(items =>
+        Math.abs(Math.min(...items.map(r => r.left)) - outer.left) <= 1 &&
+        Math.abs(Math.max(...items.map(r => r.right)) - outer.right) <= 1
+      )
+    })).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+})

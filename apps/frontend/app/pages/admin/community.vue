@@ -76,13 +76,13 @@ async function moderate(kind: 'review' | 'partner', id: string, status: 'approve
     <p v-if="loaded && !busy && !error && !data.reviews.length">{{ filter === 'pending' ? 'Нет отзывов на модерации.' : 'Нет отзывов с выбранным статусом.' }}</p>
     <article v-for="row in data.reviews" :key="row.id" class="admin-record community-record">
       <div><strong>{{ row.alias }} · {{ row.rating }}/5 · {{ communityStatus[row.status] }}</strong><p class="review-text">{{ row.body }}</p></div>
-      <div class="community-actions"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div>
+      <div class="community-actions ui-action-group"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('review',row.id,'approved')">Одобрить отзыв</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('review',row.id,'rejected')">Отклонить отзыв</BaseButton></div>
     </article>
     <BasePagination :total="reviewTotal" :offset="reviewOffset" :limit="reviewSize" :disabled="busy || !!error" label="Страницы отзывов" @change="reviewOffset = $event.offset; reviewSize = $event.limit; load()" />
     </section>
     <section class="editor-panel editor-content">
     <h2>Заявки партнёров</h2><p v-if="loaded && !busy && !error && !data.partners.length">Заявок пока нет.</p>
-    <article v-for="row in data.partners" :key="row.id" class="admin-record community-record"><div><strong>{{ communityStatus[row.status] }}</strong><p>{{ row.description }}</p><small v-if="row.code">Код: {{ row.code }}</small></div><div class="community-actions"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('partner',row.id,'approved')">Одобрить партнёра</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('partner',row.id,'rejected')">Отклонить партнёра</BaseButton></div></article>
+    <article v-for="row in data.partners" :key="row.id" class="admin-record community-record"><div><strong>{{ communityStatus[row.status] }}</strong><p>{{ row.description }}</p><small v-if="row.code">Код: {{ row.code }}</small></div><div class="community-actions ui-action-group"><BaseButton :disabled="busy || !!error || row.status === 'approved'" @click="moderate('partner',row.id,'approved')">Одобрить партнёра</BaseButton><BaseButton variant="secondary" :disabled="busy || !!error || row.status === 'rejected'" @click="moderate('partner',row.id,'rejected')">Отклонить партнёра</BaseButton></div></article>
     <BasePagination :total="partnerTotal" :offset="partnerOffset" :limit="partnerSize" :disabled="busy || !!error" label="Страницы партнёров" @change="partnerOffset = $event.offset; partnerSize = $event.limit; load()" />
     </section>
   </main>

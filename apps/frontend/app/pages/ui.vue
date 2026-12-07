@@ -38,7 +38,7 @@ useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
       <div class="ui-catalog">
         <section class="editor-panel editor-content" :style="{ '--brand-primary': color }">
           <h2>Управление</h2>
-          <div class="catalog-actions"><BaseButton @click="notice = true">Показать уведомление</BaseButton><BaseButton variant="secondary" @click="dialog = true">Открыть окно</BaseButton><BaseButton disabled>Недоступно</BaseButton></div>
+          <div class="catalog-actions ui-action-group"><BaseButton @click="notice = true">Показать уведомление</BaseButton><BaseButton variant="secondary" @click="dialog = true">Открыть окно</BaseButton><BaseButton disabled>Недоступно</BaseButton></div>
           <BaseField v-model="text" label="Текстовое поле" placeholder="Введите текст" hint="До 120 символов." :disabled="locked" />
           <BaseField v-model="text" label="Поле с ошибкой" placeholder="Введите значение" error="Пример ошибки валидации." :disabled="locked" />
           <BasePasswordField v-model="password" label="Пароль" autocomplete="new-password" :disabled="locked" />

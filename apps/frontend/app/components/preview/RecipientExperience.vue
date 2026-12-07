@@ -459,7 +459,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 .gift-detail { white-space: pre-wrap; overflow-wrap: anywhere; }
 .gift-options { display: flex; flex-wrap: wrap; gap: .45rem; min-width: 0; padding: 0; border: 0; }
 .gift-options legend { margin-bottom: .5rem; font-weight: 700; }
-.gift-options button { font-size: .85rem; }
+.gift-options button { flex: 1 1 auto; min-width: 0; font-size: .85rem; }
 .gift-options button[aria-pressed=true] { background: var(--brand-primary); color: var(--brand-foreground); }
 .meeting-fixed{display:grid;gap:4px;text-align:left;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--brand-primary,#a8295e) 12%,transparent)}.meeting-fixed strong{font-size:.94rem;overflow-wrap:anywhere}
 .recipient-stage:has(> .ambient-layer){position:relative;isolation:isolate}

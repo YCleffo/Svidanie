@@ -136,6 +136,7 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/invitations/{invitation_id}",
         "/api/invitations/{invitation_id}/revoke",
         "/api/invitations/{invitation_id}/telegram-share",
+        "/api/invitations/{invitation_id}/telegram-share/chat",
         "/api/admin/support/tickets/{ticket_id}/attachments/{attachment_id}",
         "/api/admin/support/tickets/{ticket_id}/assignment",
         "/api/admin/support/tickets/{ticket_id}/status",

@@ -1,5 +1,11 @@
 /* Reusable UI foundation */
 .ui-catalog { display: grid; gap: 18px; align-items: start; }
+/* Action rows fill available space, including an incomplete last row.
+   Icon-only controls and compact navigation keep their own dimensions. */
+.ui-action-group { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
+.ui-action-group > .ui-button:not(.ui-button--icon) { flex: 1 1 160px; min-width: 0; max-width: 100%; }
+.ui-action-group > .ui-button--block:not(.ui-button--icon) { flex-basis: 100%; }
+.ui-action-group > .ui-button--icon { flex: none; }
 .catalog-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .icon-button { display: inline-grid; place-items: center; width: var(--ui-target-size); height: var(--ui-target-size); flex: 0 0 var(--ui-target-size); border-radius: var(--ui-control-radius); color: var(--ink); }
 .icon-button:hover { background: #f4efec; }

@@ -15,7 +15,7 @@ from aiogram.types import (
 from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from PIL import Image, ImageDraw, ImageFont
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from qrcode import QRCode
 from qrcode.constants import ERROR_CORRECT_M
 from qrcode.image.pil import PilImage
@@ -24,6 +24,7 @@ from sqlalchemy import Select, select
 from app.auth.router import same_origin, sessions
 from app.branding.models import Branding
 from app.config import settings
+from app.core.installation import telegram_settings
 from app.core.telegram import make_bot
 from app.identity.models import Creator
 from app.identity.router import CreatorView, enabled, me
@@ -38,6 +39,14 @@ Kind = Literal["date", "birthday", "spring", "winter", "defender", "valentine", 
 class PreparedShare(BaseModel):
     id: str
     expiration_date: datetime
+
+
+class ShareMessage(BaseModel):
+    text: str | None = Field(default=None, max_length=1000)
+
+
+class ChatShare(BaseModel):
+    bot_url: str
 
 
 class SharePreview(BaseModel):
@@ -173,10 +182,15 @@ async def share_qr(token: Token) -> Response:
 
 
 def share_article(
-    invitation_id: UUID, url: str, kind: Kind, brand_name: str = "Lovrenta"
+    invitation_id: UUID,
+    url: str,
+    kind: Kind,
+    brand_name: str = "Lovrenta",
+    text: str | None = None,
 ) -> InlineQueryResultArticle:
-    lead, cta = share_copy(kind)
-    message = f'{escape(lead)}\n\n<a href="{escape(url, quote=True)}">{escape(cta)}</a>'
+    lead = share_copy(kind)[0] if text is None else text.strip()
+    link = f'<a href="{escape(url, quote=True)}">{escape(brand_name)}</a>'
+    message = f"{escape(lead)}\n\n{link}" if lead else link
     return InlineQueryResultArticle(
         id=str(invitation_id),
         title=brand_name,
@@ -191,12 +205,7 @@ def share_article(
     )
 
 
-@router.post("/invitations/{invitation_id}/telegram-share", dependencies=[Depends(same_origin)])
-async def prepare_share(
-    invitation_id: UUID,
-    owner: Annotated[CreatorView, Depends(me)],
-    format: Literal["link", "qr"] = "link",
-) -> PreparedShare:
+async def share_context(invitation_id: UUID, owner: CreatorView) -> tuple[str, int, Kind, str]:
     if not enabled():
         raise HTTPException(503, "Telegram sharing unavailable")
     async with sessions() as db:
@@ -212,6 +221,45 @@ async def prepare_share(
         token, telegram_id, kind = row.token, creator.telegram_id, preview_kind(row)
         branding = await db.get(Branding, 1)
         brand_name = ((branding.name or "").strip() if branding else "") or "Lovrenta"
+    return token, telegram_id, kind, brand_name
+
+
+@router.post(
+    "/invitations/{invitation_id}/telegram-share/chat", dependencies=[Depends(same_origin)]
+)
+async def send_chat_share(
+    invitation_id: UUID,
+    owner: Annotated[CreatorView, Depends(me)],
+    payload: ShareMessage,
+) -> ChatShare:
+    token, telegram_id, kind, brand_name = await share_context(invitation_id, owner)
+    url = share_origin() + "/invite/" + token
+    content = share_article(
+        invitation_id, url, kind, brand_name, payload.text
+    ).input_message_content
+    assert isinstance(content, InputTextMessageContent)
+    try:
+        async with make_bot() as bot:
+            await bot.send_message(
+                telegram_id,
+                content.message_text,
+                parse_mode=content.parse_mode,
+                link_preview_options=content.link_preview_options,
+                request_timeout=10,
+            )
+    except Exception:
+        raise HTTPException(503, "Telegram sharing unavailable") from None
+    return ChatShare(bot_url=f"https://t.me/{telegram_settings().telegram_bot_username}")
+
+
+@router.post("/invitations/{invitation_id}/telegram-share", dependencies=[Depends(same_origin)])
+async def prepare_share(
+    invitation_id: UUID,
+    owner: Annotated[CreatorView, Depends(me)],
+    format: Literal["link", "qr"] = "link",
+    payload: ShareMessage | None = None,
+) -> PreparedShare:
+    token, telegram_id, kind, brand_name = await share_context(invitation_id, owner)
     origin = share_origin()
     url = origin + "/invite/" + token
     if format == "qr":
@@ -226,7 +274,9 @@ async def prepare_share(
             parse_mode="HTML",
         )
     else:
-        result = share_article(invitation_id, url, kind, brand_name)
+        result = share_article(
+            invitation_id, url, kind, brand_name, payload.text if payload else None
+        )
     try:
         async with make_bot() as bot:
             prepared = await bot.save_prepared_inline_message(

@@ -96,9 +96,8 @@ onBeforeUnmount(() => { generation++; clear() })
       <a :href="image" download="lovrenta-qr.png" class="ui-button ui-button--secondary">Скачать PNG</a>
       <a v-if="svg" :href="svg" download="lovrenta-qr.svg" class="ui-button ui-button--secondary">Скачать SVG</a>
     </div>
-    <BaseButton variant="ghost" @click="open = false">Закрыть окно</BaseButton>
   </BaseDialog>
 </template>
 <style scoped>
-.qr-card-preview{display:grid;justify-items:center;gap:8px;padding:16px;background:#faeff3;border-radius:22px;text-align:center;color:#352630}.qr-card-preview strong{font-size:1.15rem;color:#a8295e}.qr-card-preview span{font-size:.85rem;color:#6e5966}.qr-image{width:min(100%,280px);height:auto;background:white;border-radius:12px}.qr-actions{display:flex;flex-wrap:wrap;gap:8px}
+.qr-card-preview{display:grid;justify-items:center;gap:8px;padding:16px;background:#faeff3;border-radius:22px;text-align:center;color:#352630}.qr-card-preview strong{font-size:1.15rem;color:#a8295e}.qr-card-preview span{font-size:.85rem;color:#6e5966}.qr-image{width:min(100%,280px);height:auto;background:white;border-radius:12px}.qr-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.qr-actions>:is(button,a[download="lovrenta-invitation.png"]){grid-column:1/-1}.qr-actions>a:only-child{grid-column:1/-1}.qr-actions>a[download="lovrenta-qr.png"]:last-child{grid-column:1/-1}.qr-actions>.ui-button{width:100%;min-width:0;padding-inline:10px}@media(max-width:360px){.qr-actions{grid-template-columns:minmax(0,1fr)}}
 </style>

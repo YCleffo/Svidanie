@@ -143,3 +143,39 @@ async def test_payment_publication_safety(monkeypatch: pytest.MonkeyPatch) -> No
         assert row.status == "succeeded" and invitation.status == "published"
         assert token and invitation.token == token and invitation.revision == 2
         assert invitation.expires_at == expiry
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("bot_enabled", "guard", "expected"),
+    [(True, "", True), (False, "", False), (True, "isolated-ci-only", False)],
+)
+async def test_mock_publication_notification(
+    monkeypatch: pytest.MonkeyPatch, bot_enabled: bool, guard: str, expected: bool
+) -> None:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from app.invitations.models import Invitation
+    from app.payments.service import apply
+
+    monkeypatch.setattr(settings, "deployment_mode", "local")
+    monkeypatch.setattr(settings, "bot_enabled", bot_enabled)
+    monkeypatch.setattr(settings, "payment_test_guard", guard)
+    calls: list[str] = []
+
+    async def record(*args: object, **kwargs: object) -> None:
+        calls.append(str(args[3]))
+
+    monkeypatch.setattr("app.payments.service.enqueue", record)
+    row = make_payment_order()
+    invitation = Invitation(
+        id=row.invitation_id,
+        creator_id=row.creator_id,
+        status="draft",
+        revision=row.invitation_revision,
+    )
+    async with AsyncSession() as db:
+        data = mock_payment(row, "succeeded")
+        await apply(db, row, invitation, data)
+        await apply(db, row, invitation, data)
+    assert calls == (["published_mock"] if expected else [])

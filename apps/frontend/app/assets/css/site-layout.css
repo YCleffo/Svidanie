@@ -83,6 +83,7 @@
 .theme-swatch { width: 28px; height: 28px; border-radius: 50%; background: var(--card-bg); border: 1px solid var(--card-ink); }
 .editor-actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 26px; }
 .editor-actions .ui-button { padding-inline: 12px; }
+.editor-actions > .ui-button:not(.ui-button--icon) { flex: 1 1 0; }
 .field { display: grid; gap: 7px; min-width: 0; font-size: .9rem; font-weight: 650; }
 .field-label { font-size: inherit; font-weight: 650; }
 .ui-input { width: 100%; min-height: var(--ui-control-height); padding: 12px; border: 1px solid var(--line); border-radius: var(--ui-control-radius); background: #fbf9f7; font: inherit; font-weight: 400; }
@@ -101,6 +102,9 @@
 .ui-input:disabled { cursor: not-allowed; opacity: var(--ui-disabled-opacity); }
 .ui-input[readonly] { cursor: default; }
 .ui-input[aria-invalid="true"] { border-color: var(--ui-error); }
+/* A single inset focus outline follows the existing border without a gap. */
+.ui-input:focus { outline: 2px solid var(--brand-primary); outline-offset: -2px; border-color: var(--brand-primary); }
+.ui-input[aria-invalid="true"]:focus { outline-color: var(--ui-error); border-color: var(--ui-error); }
 .field-hint, .field-error { font-size: .78rem; overflow-wrap: anywhere; }
 .field-hint { color: var(--muted); }
 .field-error { color: var(--ui-error); }

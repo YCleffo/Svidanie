@@ -36,6 +36,9 @@ const sharing = ref(false)
 const shareOpen = ref(false)
 const shareRow = ref<Invitation | null>(null)
 const shareNotice = ref('')
+const shareMessage = ref('')
+const shareBotUrl = ref('')
+const shareError = ref(false)
 const webapp = () => (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
 const nativeTelegramShare = computed(() => telegram.active.value && !!webapp()?.isVersionAtLeast?.('8.0') && !!webapp()?.shareMessage)
 function invitationUrl(row: Invitation) { return origin.value + '/invite/' + row.token }
@@ -47,33 +50,35 @@ function kindOf(row: Invitation) {
 const shareDesign = computed(() => shareRow.value ? invitationShare[kindOf(shareRow.value)] : null)
 function showShare(row: Invitation) {
   if (!row.token || row.status !== 'published' || expired(row)) return
-  shareRow.value = row; shareNotice.value = ''; shareOpen.value = true
+  shareRow.value = row; shareNotice.value = ''; shareBotUrl.value = ''; shareError.value = false
+  shareMessage.value = invitationShare[kindOf(row)].lead
+  shareOpen.value = true
 }
 function shareable(row: Invitation) { return !!row.token && row.status === 'published' && !expired(row) }
 async function copyMessage(row: Invitation) {
   if (!shareable(row)) return
   const url = invitationUrl(row)
   const kind = kindOf(row)
+  shareError.value = false
   try {
     if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
       try {
         await navigator.clipboard.write([new ClipboardItem({
-          'text/plain': new Blob([shareText(kind, url)], { type: 'text/plain' }),
-          'text/html': new Blob([shareHtml(kind, url)], { type: 'text/html' }),
+          'text/plain': new Blob([shareText(kind, url, shareMessage.value, displayName.value)], { type: 'text/plain' }),
+          'text/html': new Blob([shareHtml(kind, url, shareMessage.value, displayName.value)], { type: 'text/html' }),
         })])
         shareNotice.value = 'Сообщение скопировано. В приложениях с форматированием ссылка будет внутри текста.'
         return
       } catch { /* fall back to plain text */ }
     }
-    await navigator.clipboard.writeText(shareText(kind, url))
+    await navigator.clipboard.writeText(shareText(kind, url, shareMessage.value, displayName.value))
     shareNotice.value = 'Сообщение со ссылкой скопировано.'
   } catch { shareNotice.value = 'Не удалось скопировать. Выделите готовый текст вручную.' }
 }
 async function shareNative(row: Invitation) {
   if (!shareable(row)) return
-  const copy = invitationShare[kindOf(row)]
   try {
-    if (navigator.share) await navigator.share({ text: copy.lead + '\n\n' + copy.cta, url: invitationUrl(row) })
+    if (navigator.share) await navigator.share({ text: shareMessage.value.trim(), url: invitationUrl(row) })
     else await copyMessage(row)
   } catch (err) {
     if ((err as Error).name !== 'AbortError') await copyMessage(row)
@@ -82,22 +87,22 @@ async function shareNative(row: Invitation) {
 async function shareTelegram(row: Invitation, format: 'link' | 'qr' = 'link') {
   if (!shareable(row) || sharing.value) return
   const sdk = webapp()
-  const copy = invitationShare[kindOf(row)]
-  const fallback = 'https://t.me/share/url?' + new URLSearchParams({ url: invitationUrl(row), text: copy.lead + '\n\n' + copy.cta + ':' })
   sharing.value = true
+  shareNotice.value = ''; shareError.value = false; shareBotUrl.value = ''
+  const path = '/api/invitations/' + row.id + '/telegram-share'
   try {
     if (nativeTelegramShare.value && sdk?.shareMessage) {
-      const prepared = await $fetch<{ id: string }>('/api/invitations/' + row.id + '/telegram-share', { method: 'POST', query: { format } })
+      const prepared = await $fetch<{ id: string }>(path, { method: 'POST', query: { format }, body: format === 'link' ? { text: shareMessage.value } : undefined })
       sdk.shareMessage(prepared.id)
       return
     }
     if (format === 'qr') { error.value = 'Скачайте PNG и отправьте его как фото.'; return }
-    if (telegram.active.value && sdk?.openTelegramLink) sdk.openTelegramLink(fallback)
-    else window.location.assign(fallback)
+    const result = await $fetch<{ bot_url: string }>(path + '/chat', { method: 'POST', body: { text: shareMessage.value }, retry: 0 })
+    shareBotUrl.value = result.bot_url
+    shareNotice.value = 'Сообщение отправлено в ваш чат с ботом. Откройте его и перешлите получателю.'
   } catch {
     if (format === 'qr') error.value = 'Не удалось подготовить QR в Telegram. Скачайте PNG и отправьте его как фото.'
-    else if (telegram.active.value && sdk?.openTelegramLink) sdk.openTelegramLink(fallback)
-    else window.location.assign(fallback)
+    else { shareError.value = true; shareNotice.value = 'Не удалось отправить сообщение. Проверьте доступность бота или скопируйте текст.' }
   } finally { sharing.value = false }
 }
 const rows = ref<Invitation[]>([])
@@ -425,25 +430,35 @@ async function copy(row: Invitation) {
 </script>
 <template>
   <section class="editor-panel editor-content ambient-burst-host">
-        <BaseDialog v-model="shareOpen" title="Поделиться приглашением">
+        <BaseDialog v-model="shareOpen" title="Поделиться приглашением" size="wide" class="share-dialog">
       <template v-if="shareRow && shareDesign && shareable(shareRow)">
-        <div class="share-social-preview">
+        <div class="share-layout">
+          <div class="share-compose">
+            <label class="field"><span class="field-label">Текст сообщения</span><textarea v-model="shareMessage" class="ui-input" rows="4" maxlength="1000" placeholder="Напишите своё послание" /></label>
+            <small class="share-count">{{ shareMessage.length }}/1000</small>
+            <p class="share-note">В Telegram ссылка будет скрыта в названии сайта.</p>
+            <div class="share-actions">
+              <BaseButton :loading="sharing" block @click="shareTelegram(shareRow)">{{ nativeTelegramShare ? 'Отправить в Telegram' : 'Получить в Telegram' }}</BaseButton>
+              <a v-if="shareBotUrl" :href="shareBotUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary ui-button--block">Открыть бота</a>
+              <BaseButton variant="secondary" @click="copyMessage(shareRow)">Копировать текст</BaseButton>
+              <BaseButton variant="secondary" @click="shareNative(shareRow)">Поделиться</BaseButton>
+              <BaseButton variant="ghost" block @click="copy(shareRow); shareNotice = success || error; shareError = !!error">Копировать ссылку</BaseButton>
+            </div>
+            <BaseNotice v-if="shareNotice" :kind="shareError ? 'error' : 'info'">{{ shareNotice }}</BaseNotice>
+            <p class="share-note">При копировании или отправке в другие приложения формат зависит от мессенджера.</p>
+          </div>
+          <div class="share-preview">
+            <span class="field-label">Предпросмотр сообщения</span>
+            <div class="share-message-preview">
+              <p v-if="shareMessage.trim()">{{ shareMessage.trim() }}</p>
+              <a :href="invitationUrl(shareRow)" target="_blank" rel="noopener noreferrer">{{ displayName }}</a>
+            </div>
+            <div class="share-social-preview">
           <img :src="'/og/' + shareDesign.image + '.png'" :alt="shareDesign.title" width="1200" height="630">
           <div><small>{{ displayName }}</small><strong>{{ shareDesign.title }}</strong><p>{{ shareDesign.description }}</p></div>
         </div>
-        <div class="share-message-preview">
-          <p>{{ shareDesign.lead }}</p>
-          <a :href="invitationUrl(shareRow)" target="_blank" rel="noopener noreferrer">{{ shareDesign.cta }}</a>
+          </div>
         </div>
-        <p class="share-note">В Telegram Mini App ссылка будет спрятана в словах. В остальных приложениях формат зависит от мессенджера.</p>
-        <BaseNotice v-if="shareNotice" kind="info">{{ shareNotice }}</BaseNotice>
-        <div class="share-actions">
-          <BaseButton :disabled="sharing" @click="shareTelegram(shareRow)">Отправить в Telegram</BaseButton>
-          <BaseButton variant="secondary" @click="shareNative(shareRow)">Поделиться</BaseButton>
-          <BaseButton variant="secondary" @click="copyMessage(shareRow)">Копировать красивый текст</BaseButton>
-          <BaseButton variant="ghost" @click="copy(shareRow); shareNotice = success || error">Копировать ссылку</BaseButton>
-        </div>
-        <label class="field">Текст для ручной отправки<textarea class="ui-input" readonly rows="4" :value="shareText(kindOf(shareRow), invitationUrl(shareRow))" /></label>
       </template>
       <p v-else>Приглашение недоступно для отправки.</p>
     </BaseDialog>
@@ -495,7 +510,7 @@ async function copy(row: Invitation) {
         <p>Доступно правок: {{ row.edit_credits }}</p>
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
-        <div v-else-if="paymentConfig && !row.pending_payment" class="flex flex-wrap gap-2">
+        <div v-else-if="paymentConfig && !row.pending_payment" class="ui-action-group">
           <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
@@ -561,5 +576,5 @@ async function copy(row: Invitation) {
   </section>
 </template>
 <style scoped>
-.share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-actions{display:flex;flex-wrap:wrap;gap:8px}
+.share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-dialog{width:min(860px,calc(100% - 24px))}.share-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.share-compose,.share-preview{display:grid;gap:12px;min-width:0}.share-count{color:var(--muted);text-align:right;margin-top:-8px}.share-message-preview p{white-space:pre-wrap;overflow-wrap:anywhere}.share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.share-actions>.ui-button--block{grid-column:1/-1}.share-compose textarea{resize:vertical;min-height:110px}@media(max-width:640px){.share-layout{grid-template-columns:minmax(0,1fr);gap:16px}}
 </style>

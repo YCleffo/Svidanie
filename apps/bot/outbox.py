@@ -4,6 +4,8 @@ from datetime import UTC, datetime, timedelta
 
 from aiogram import Bot
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.types import LinkPreviewOptions
+from fastapi import HTTPException
 from sqlalchemy import select
 
 from app.auth.router import sessions
@@ -13,6 +15,7 @@ from app.identity.telegram_notifications import TelegramNotification
 from app.invitations.delivery import deliver_scheduled
 from app.invitations.models import Invitation
 from app.invitations.reminders import deliver_reminder
+from app.invitations.telegram_share import share_origin
 
 logger = logging.getLogger(__name__)
 
@@ -22,6 +25,7 @@ MESSAGES = {
     "meeting_cancelled": "Получатель отменил согласование встречи.",
     "stars_refund": "Возврат Telegram Stars подтверждён. Проверьте историю платежей в Lovrenta.",
     "published": "💌 Оплата подтверждена. Ваша открытка опубликована!",
+    "published_mock": "Тестовая публикация завершена. Ваша открытка готова!",
     "opened": "💌 Вашу открытку открыли.",
     "extended": "✅ Оплата подтверждена. Срок действия открытки продлён.",
     "edit": "✅ Оплата подтверждена. Доступна дополнительная правка.",
@@ -29,6 +33,17 @@ MESSAGES = {
     "expired": "Срок действия вашей открытки истёк.",
     "support_reply": "💬 Получен ответ поддержки. Откройте обращение.",
 }
+
+
+def publication_text(kind: str, invitation: Invitation, now: datetime) -> str:
+    text = MESSAGES[kind]
+    if not invitation.token or not invitation.expires_at or invitation.expires_at <= now:
+        return text
+    try:
+        url = share_origin() + "/invite/" + invitation.token
+    except HTTPException:
+        return text
+    return text + "\n\n" + url
 
 
 async def deliver_one(bot: Bot) -> None:
@@ -53,7 +68,14 @@ async def deliver_one(bot: Bot) -> None:
             not creator
             or not creator.telegram_notifications
             or not text
-            or (row.invitation_id and (not invitation or invitation.status != "published"))
+            or (
+                row.invitation_id
+                and (
+                    not invitation
+                    or invitation.status != "published"
+                    or invitation.creator_id != row.creator_id
+                )
+            )
             or (
                 row.expected_expiry is not None
                 and (invitation is None or invitation.expires_at != row.expected_expiry)
@@ -66,10 +88,19 @@ async def deliver_one(bot: Bot) -> None:
         ):
             row.completed_at, row.outcome = now, "skipped"
             return
+        if row.kind in ("published", "published_mock") and invitation is not None:
+            text = publication_text(row.kind, invitation, now)
         row.attempts += 1
         row.available_at = now + timedelta(minutes=2 ** min(row.attempts, 6))
         try:
-            await asyncio.wait_for(bot.send_message(creator.telegram_id, text), timeout=15)
+            await asyncio.wait_for(
+                bot.send_message(
+                    creator.telegram_id,
+                    text,
+                    link_preview_options=LinkPreviewOptions(is_disabled=True),
+                ),
+                timeout=15,
+            )
         except TelegramRetryAfter as exc:
             row.available_at = max(row.available_at, now + timedelta(seconds=exc.retry_after))
             if row.attempts >= 5:

@@ -179,7 +179,7 @@ onMounted(() => load())
         <div ref="editor" class="legal-rich-editor" contenteditable="true" role="textbox" aria-label="Текст документа" aria-multiline="true" @input="updateBody" @keyup="captureSelection" @mouseup="captureSelection" @blur="captureSelection" @paste="paste" @drop.prevent />
         <small>Доступны переменные [[brand]], [[tariff]], [[addons]] — значения подставляются из настроек сервиса.</small>
       </div>
-      <div class="legal-actions">
+      <div class="legal-actions ui-action-group">
         <BaseButton :disabled="busy || !form.title || !form.effective_on" @click="save">Сохранить черновик</BaseButton>
         <BaseButton variant="secondary" :disabled="busy || dirty || !selected || !!selected.published_at" @click="publishDialog = true">Опубликовать редакцию</BaseButton>
         <NuxtLink :to="'/' + slug" target="_blank">Публичная страница ↗</NuxtLink>

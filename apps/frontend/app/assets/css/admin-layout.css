@@ -50,6 +50,11 @@
 .admin-record > div { display: grid; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
 .admin-record time { text-align: right; }
 .admin-record .ui-button { flex-shrink: 0; padding-inline: 10px; }
+.admin-record > .ui-action-group { display: flex; gap: 8px; flex: 1 1 320px; }
+.admin-record > .ui-action-group > .ui-button:not(.ui-button--icon) { flex-shrink: 1; }
+.order-record { flex-wrap: wrap; }
+.order-record > div:first-child { flex: 1 1 220px; }
+.ui-action-meta { flex-basis: 100%; }
 @media (min-width: 800px) {
   :is(.admin-nav, .admin-sidebar-actions) :is(a, button) { line-height: 1.3; }
   .admin-main { padding: 34px; }

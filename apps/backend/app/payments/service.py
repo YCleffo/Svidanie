@@ -7,6 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.router import sessions
 from app.auth.security import new_token
+from app.core.installation import telegram_settings
 from app.identity.models import Creator
 from app.identity.telegram_notifications import enqueue, schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
@@ -115,6 +116,20 @@ async def apply(
             )
             if invitation.expires_at and (order.product == "publication" or order.extension_days):
                 await schedule_expiry(db, order.creator_id, invitation.id, invitation.expires_at)
+        elif (
+            order.mode == "mock"
+            and order.product == "publication"
+            and telegram_settings().bot_enabled
+            and telegram_settings().deployment_mode == "local"
+            and telegram_settings().payment_test_guard != "isolated-ci-only"
+        ):
+            await enqueue(
+                db,
+                order.creator_id,
+                f"payment:{order.id}",
+                "published_mock",
+                invitation_id=invitation.id,
+            )
     elif data.status == "pending":
         order.status = "pending"
         if data.confirmation and data.confirmation.confirmation_url:

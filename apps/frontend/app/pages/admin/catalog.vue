@@ -268,9 +268,9 @@ function toggleTheme(theme: Theme) {
         <BaseNotice v-if="editorError && categoryOpen" kind="error">{{ editorError }}</BaseNotice>
         <template v-if="discard && categoryOpen">
           <p role="alert">Закрыть без сохранения изменений?</p>
-          <div class="catalog-actions"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('category')">Не сохранять</BaseButton></div>
+          <div class="catalog-actions ui-action-group"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('category')">Не сохранять</BaseButton></div>
         </template>
-        <div v-else class="catalog-actions"><BaseButton variant="secondary" :disabled="busy" @click="requestClose('category')">Закрыть</BaseButton><BaseButton type="submit" form="catalog-category-form" :loading="busy">Сохранить категорию</BaseButton></div>
+        <div v-else class="catalog-actions ui-action-group"><BaseButton variant="secondary" :disabled="busy" @click="requestClose('category')">Закрыть</BaseButton><BaseButton type="submit" form="catalog-category-form" :loading="busy">Сохранить категорию</BaseButton></div>
       </template>
     </BaseDialog>
     <BaseDialog v-model="templateDialog" :title="templateNew ? 'Добавить шаблон' : 'Редактировать шаблон'" size="wide" :close-disabled="busy">
@@ -318,11 +318,11 @@ function toggleTheme(theme: Theme) {
           <BaseNotice v-if="editorSuccess" kind="success">{{ editorSuccess }}</BaseNotice>
           <template v-if="discard">
             <p role="alert">Закрыть без сохранения изменений?</p>
-            <div class="catalog-actions"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('template')">Не сохранять</BaseButton></div>
+            <div class="catalog-actions ui-action-group"><BaseButton variant="secondary" @click="discard = false">Продолжить редактирование</BaseButton><BaseButton @click="closeEditor('template')">Не сохранять</BaseButton></div>
           </template>
           <template v-else>
             <p class="demo-note">{{ dirty ? 'Сохраните черновик перед публикацией.' : 'Публикуется сохранённая версия.' }}</p>
-            <div class="catalog-actions">
+            <div class="catalog-actions ui-action-group">
               <BaseButton variant="secondary" :disabled="busy" @click="requestClose('template')">Закрыть шаблон</BaseButton>
               <BaseButton :loading="busy" @click="submitTemplateForm">Сохранить черновик</BaseButton>
               <BaseButton v-if="!templateNew" variant="secondary" :disabled="busy || dirty" @click="publication('publish')">Опубликовать сохранённый черновик</BaseButton>
