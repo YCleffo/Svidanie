@@ -217,11 +217,19 @@ jobs:
         working-directory: apps/frontend
         run: |
           npm ci --no-fund --no-audit
-          if [[ '${{ matrix.group }}' == 'seo' ]]; then
-            npx playwright install --with-deps chromium firefox webkit
-          else
+          if [[ '${{ matrix.group }}' != 'seo' ]]; then
             npx playwright install --with-deps chromium
           fi
+      - name: Pull pinned Playwright image (three browsers)
+        if: matrix.group == 'seo'
+        working-directory: apps/frontend
+        run: |
+          version="$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")"
+          image='mcr.microsoft.com/playwright:v1.65.1-noble@sha256:766137e2d9caad4744187e53cdc89320ba6f2eb57cff097374020944b44dd0a9'
+          [[ "$image" == "mcr.microsoft.com/playwright:v$version-noble@sha256:"* ]]
+          docker pull "$image"
+          docker run --rm --mount "type=bind,source=$(command -v node),target=/opt/ci-node,readonly" "$image" /opt/ci-node -e 'if (process.versions.node.split(".")[0] !== "24") process.exit(1)'
+          echo "CI_PLAYWRIGHT_IMAGE=$image" >> "$GITHUB_ENV"
       - name: Integration tests (shard ${{ matrix.shard }}/4)
         if: matrix.group == 'e2e'
         working-directory: apps/frontend
@@ -271,7 +279,14 @@ jobs:
           SITE_ORIGIN=https://lovrenta.example SITE_INDEX_PUBLIC=true docker compose up -d --no-deps --no-build --wait frontend
           docker compose exec -T nginx nginx -s reload
           for browser in chromium firefox webkit; do
-            (cd apps/frontend && E2E_SITE_ORIGIN=https://lovrenta.example E2E_INDEX_PUBLIC=true npm run test:e2e -- seo.spec.ts --browser="$browser" --workers=1)
+            docker run --rm --network host --ipc host --init \
+              --user "$(id -u):$(id -g)" -e HOME=/tmp \
+              -e CI=true -e E2E_BASE_URL \
+              -e E2E_SITE_ORIGIN=https://lovrenta.example -e E2E_INDEX_PUBLIC=true \
+              --mount "type=bind,source=$GITHUB_WORKSPACE/apps/frontend,target=/workspace" \
+              --mount "type=bind,source=$(command -v node),target=/opt/ci-node,readonly" \
+              --workdir /workspace \
+              "$CI_PLAYWRIGHT_IMAGE" /opt/ci-node node_modules/@playwright/test/cli.js test seo.spec.ts --browser="$browser" --workers=1
           done
           restore_seo
           trap - EXIT
