@@ -12,11 +12,13 @@ from aiogram.types import (
 )
 
 from app.auth.router import sessions
+from app.auth.telegram_link import confirm_from_bot
 from app.branding.models import Branding
 from app.config import settings
 from app.core.telegram_test import creator_allowed
 from app.identity.security import TelegramIdentity
 from app.identity.service import approve, cancel
+from app.invitations.delivery import consent
 from bot.menu import WELCOME, app_button, app_url, menu_keyboard
 
 router = Router()
@@ -85,6 +87,27 @@ async def start(message: Message, command: CommandObject) -> None:
     if not available(message):
         return
     code = command.args or ""
+    if re.fullmatch(r"delivery_[A-Za-z0-9_-]{43}", code):
+        token = code[9:]
+        await message.answer(
+            "Вам предлагают получить одно запланированное послание от человека, который прислал эту ссылку. Подтвердите получение только если согласны. Можно отказаться до отправки.",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="Согласен получить", callback_data="dyes_" + token)]
+                ]
+            ),
+        )
+        return
+    if re.fullmatch(r"adm_[A-Za-z0-9_-]{43}", code):
+        await message.answer(
+            "Подтвердите привязку Telegram к вашему административному профилю Lovrenta, только если сами начали её в кабинете. Это не предоставляет права администратора.",
+            reply_markup=InlineKeyboardMarkup(
+                inline_keyboard=[
+                    [InlineKeyboardButton(text="Подтвердить привязку", callback_data=code)]
+                ]
+            ),
+        )
+        return
     if re.fullmatch(r"login_[A-Za-z0-9_-]{43}", code):
         await message.answer(
             "Подтвердите вход только если сами открыли сайт и запросили вход. Откажитесь от чужих запросов.",
@@ -152,9 +175,40 @@ async def confirm(query: CallbackQuery) -> None:
     ):
         await query.answer("Недоступно.", show_alert=True)
         return
+    if re.fullmatch(r"(dyes|dno)_[A-Za-z0-9_-]{43}", code):
+        accept = code.startswith("dyes_")
+        token = code.split("_", 1)[1]
+        if not await consent(token, query.from_user.id, accept):
+            await query.answer("Запрос недоступен или уже завершён.", show_alert=True)
+            return
+        await query.answer("Согласие сохранено." if accept else "Отправка отменена.")
+        if accept:
+            await query.message.answer(
+                "Послание придёт в назначенное время. До отправки можно отказаться.",
+                reply_markup=InlineKeyboardMarkup(
+                    inline_keyboard=[
+                        [InlineKeyboardButton(text="Отказаться", callback_data="dno_" + token)]
+                    ]
+                ),
+            )
+        return
     if code == "menu_support":
         await query.answer()
         await show_support(query.message)
+        return
+    if re.fullmatch(r"adm_[A-Za-z0-9_-]{43}", code):
+        user = query.from_user
+        success = await confirm_from_bot(
+            code[4:],
+            TelegramIdentity(id=user.id, first_name=user.first_name, username=user.username),
+        )
+        if not success:
+            await query.answer("Запрос истёк или уже использован.", show_alert=True)
+            return
+        await query.answer("Telegram подтверждён.")
+        await query.message.answer(
+            "Вернитесь в исходный административный кабинет и завершите привязку. Не подтверждайте чужие запросы."
+        )
         return
     if not re.fullmatch(r"(login|cancel)_[A-Za-z0-9_-]{43}", code):
         await query.answer()

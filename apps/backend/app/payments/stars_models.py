@@ -14,7 +14,7 @@ class StarsTariff(Base):
     __table_args__ = (
         CheckConstraint("amount_xtr BETWEEN 1 AND 10000", name="ck_stars_amount"),
         CheckConstraint(
-            "product IN ('publication','edit','extend30','extend90','extend365')",
+            "product IN ('publication','edit','extend30','extend90','extend365','premium')",
             name="ck_stars_product",
         ),
         CheckConstraint("revision >= 1", name="ck_stars_revision"),

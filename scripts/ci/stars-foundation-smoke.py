@@ -46,7 +46,14 @@ async def main() -> None:
         assert public.status_code == 200, public.text
         config = public.json()
         assert config["currency"] == "XTR" and config["available"] is False
-        assert len(config["tariffs"]) == 5
+        assert {item["product"] for item in config["tariffs"]} == {
+            "publication",
+            "edit",
+            "extend30",
+            "extend90",
+            "extend365",
+            "premium",
+        }
         assert all(not item["enabled"] for item in config["tariffs"])
         path = "/api/admin/payments/stars/tariffs"
         assert (await client.get(path)).status_code == 401

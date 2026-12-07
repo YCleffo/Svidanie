@@ -44,7 +44,9 @@ async def current_account(request: Request) -> AccountView:
         )
         if account is None:
             raise HTTPException(401, "Authentication required")
-        return view(account)
+        result = view(account)
+        result.bind_session(token_digest(token))
+        return result
 
 
 async def check_login(db: AsyncSession, payload: LoginRequest) -> Account | None:

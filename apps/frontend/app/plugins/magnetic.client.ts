@@ -109,7 +109,10 @@ export default defineNuxtPlugin((nuxtApp) => {
         state.velocity = { x: 0, y: 0 }
         if (state !== active) { clear(state); continue }
       } else moving = true
-      state.motion.style.willChange = state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', translate' : 'translate'
+      // Keep a compositor hint only while moving; settled controls need no permanent layer.
+      const hint = done && state.settleAt === null ? state.originalWillChange
+        : state.originalWillChange && state.originalWillChange !== 'auto' ? state.originalWillChange + ', translate' : 'translate'
+      if (state.motion.style.willChange !== hint) state.motion.style.willChange = hint
       state.motion.style.translate = state.position.x.toFixed(5) + 'px ' + state.position.y.toFixed(5) + 'px'
     }
     if (moving) frame = requestAnimationFrame(tick)

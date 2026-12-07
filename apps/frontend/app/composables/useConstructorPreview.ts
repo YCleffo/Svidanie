@@ -117,23 +117,27 @@ export function useConstructorPreview(
     const grid = panel.closest<HTMLElement>('.constructor-grid')
     if (!grid) return
     let frame = 0
+    let lastTop = -1
     function update() {
       frame = 0
       const top = Math.max(18, Math.ceil(grid!.getBoundingClientRect().top))
-      panel!.style.setProperty('--preview-viewport-top', top + 'px')
+      if (top !== lastTop) {
+        lastTop = top
+        panel!.style.setProperty('--preview-viewport-top', top + 'px')
+      }
     }
     function schedule() {
       if (!frame) frame = requestAnimationFrame(update)
     }
-    const observer = new ResizeObserver(schedule)
-    observer.observe(grid)
-    if (grid.parentElement) observer.observe(grid.parentElement)
+    const observer = 'ResizeObserver' in window ? new ResizeObserver(schedule) : undefined
+    observer?.observe(grid)
+    if (grid.parentElement) observer?.observe(grid.parentElement)
     window.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
     update()
     onCleanup(() => {
       cancelAnimationFrame(frame)
-      observer.disconnect()
+      observer?.disconnect()
       window.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
       panel.style.removeProperty('--preview-viewport-top')

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.invitations.models import Invitation
 from app.payments.contracts import AddonProduct, AddonTariff
+from app.payments.gift_entitlements import gift_base
 from app.payments.models import PaymentOrder, Tariff
 
 PRODUCTS: dict[AddonProduct, tuple[int, int, int]] = {
@@ -41,14 +42,42 @@ async def pending(db: AsyncSession, invitation_id: UUID) -> PaymentOrder | None:
     )
 
 
-def eligible_credit(invitation_id: UUID):
+def credit_conditions():
     return (
-        PaymentOrder.invitation_id == invitation_id,
         PaymentOrder.status == "succeeded",
-        PaymentOrder.product != "publication",
         PaymentOrder.benefits_revoked.is_(False),
         PaymentOrder.credits_used < PaymentOrder.edit_credits,
     )
+
+
+def eligible_credit(invitation_id: UUID):
+    return (PaymentOrder.invitation_id == invitation_id, *credit_conditions())
+
+
+async def payment_summaries(
+    db: AsyncSession, invitation_ids: list[UUID]
+) -> dict[UUID, tuple[int, bool]]:
+    if not invitation_ids:
+        return {}
+    rows = await db.execute(
+        select(
+            PaymentOrder.invitation_id,
+            func.coalesce(
+                func.sum(PaymentOrder.edit_credits - PaymentOrder.credits_used).filter(
+                    *credit_conditions()
+                ),
+                0,
+            ),
+            func.count().filter(PaymentOrder.status.in_(UNSETTLED)),
+        )
+        .where(PaymentOrder.invitation_id.in_(invitation_ids))
+        .group_by(PaymentOrder.invitation_id)
+    )
+    return {
+        invitation_id: (int(credits), bool(unsettled))
+        for invitation_id, credits, unsettled in rows
+        if invitation_id is not None
+    }
 
 
 async def available_credits(db: AsyncSession, invitation_id: UUID) -> int:
@@ -112,8 +141,19 @@ async def revoke_addon(
                 PaymentOrder.status == "succeeded",
             )
         )
-        if base is not None:
-            expiry = base.updated_at + timedelta(days=30)
+        grant_base = await gift_base(db, invitation.id) if base is None else None
+        if base is not None or grant_base is not None:
+            published_at = (
+                base.updated_at
+                if base is not None
+                else grant_base[1]
+                if grant_base is not None
+                else None
+            )
+            assert published_at is not None
+            expiry = published_at + timedelta(
+                days=(base.extension_days or 30) if base is not None else 30
+            )
             grants = await db.scalars(
                 select(PaymentOrder)
                 .where(

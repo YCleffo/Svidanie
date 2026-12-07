@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
@@ -30,7 +31,7 @@ for (const width of [320, 390, 430, 1280, 1920]) {
     await page.getByRole('button', { name: 'Далее' }).click()
     await expect(layer).toHaveAttribute('data-effect', 'hearts')
     await page.getByRole('button', { name: 'Далее' }).click()
-    await page.getByRole('button', { name: 'Посмотреть глазами получателя' }).click()
+    await openScenarioPreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
     await expect(preview.locator(':scope > .ambient-layer')).toHaveAttribute('data-effect', 'hearts')
     await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -63,7 +64,7 @@ test('ambient settings, persistent pause and greeting fountain', async ({ page }
   await page.getByRole('button', { name: 'День рождения', exact: true }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
-  await page.getByRole('button', { name: 'Посмотреть глазами получателя' }).click()
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   await expect(preview.locator('.ambient-burst')).toHaveCount(1)

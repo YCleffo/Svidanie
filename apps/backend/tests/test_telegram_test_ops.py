@@ -74,3 +74,23 @@ def test_manual_test_environment_ignores_working_secrets() -> None:
         check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    ("snippet", "expected"),
+    [
+        ("assert m.payment_configuration({}) == ('disabled','','')", True),
+        ("m.payment_configuration({'TELEGRAM_TEST_PAYMENT_MODE':'mock'})", False),
+        ("m.payment_configuration({'TELEGRAM_TEST_PAYMENT_MODE':'yookassa_test'})", False),
+        (
+            "m.payment_configuration({'TELEGRAM_TEST_PAYMENT_MODE':'yookassa_test','YOOKASSA_TEST_SHOP_ID':'123','YOOKASSA_TEST_SECRET_KEY':'live_fixture'})",
+            False,
+        ),
+        (
+            "assert m.payment_configuration({'TELEGRAM_TEST_PAYMENT_MODE':'yookassa_test','YOOKASSA_TEST_SHOP_ID':'123','YOOKASSA_TEST_SECRET_KEY':'test_fixture'}) == ('yookassa_test','123','test_fixture')",
+            True,
+        ),
+    ],
+)
+def test_payment_setup(snippet: str, expected: bool) -> None:
+    test_manual_test_configuration(snippet, expected)

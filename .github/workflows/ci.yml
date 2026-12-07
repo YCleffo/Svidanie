@@ -175,12 +175,32 @@ jobs:
         run: docker compose exec -T backend python - < scripts/ci/community-smoke.py
       - name: Paid add-ons lifecycle smoke
         run: docker compose exec -T backend python - < scripts/ci/paid-addons-smoke.py
+      - name: Query budget and concurrent reads
+        run: docker compose exec -T backend python - < scripts/ci/query-performance-smoke.py
+      - name: Invitation duplicate regression
+        run: docker compose exec -T backend python - < scripts/ci/invitation-duplicate-smoke.py
+      - name: Scheduled delivery regression
+        run: docker compose exec -T backend python - < scripts/ci/scheduled-delivery-smoke.py
+      - name: Meeting agreement regression
+        run: docker compose exec -T backend python - < scripts/ci/meeting-agreement-smoke.py
+      - name: Meeting reminder regression
+        run: docker compose exec -T backend python - < scripts/ci/meeting-reminder-smoke.py
+      - name: Visual preset regression
+        run: docker compose exec -T backend python - < scripts/ci/visual-presets-smoke.py
+      - name: Promotion reservation regression
+        run: docker compose exec -T backend python - < scripts/ci/promotions-smoke.py
+      - name: Gift certificate redemption regression
+        run: docker compose exec -T backend python - < scripts/ci/gift-certificates-smoke.py
+      - name: Premium publication regression
+        run: docker compose exec -T backend python - < scripts/ci/premium-publication-smoke.py
+      - name: Payment recovery regression
+        run: docker compose exec -T backend python - < scripts/ci/payment-recovery-smoke.py
       - name: Custom scenario lifecycle smoke
         run: docker compose exec -T backend python - < scripts/ci/scenario-customization-smoke.py
       - name: Legal, Metrica, support and Stars checks (isolated databases)
         run: |
           set -euo pipefail
-          for stage in 7 8 9 10 10b 11; do
+          for stage in 7 8 9 10 10b 11 5; do
             case "$stage" in
               7) script=legal-documents-smoke.py ;;
               8) script=metrica-smoke.py ;;
@@ -188,6 +208,7 @@ jobs:
               10) script=stars-foundation-smoke.py ;;
               10b) script=stars-lifecycle-smoke.py ;;
               11) script=r11-smoke.py ;;
+              5) script=merchant-vault-smoke.py ;;
             esac
             db="lovrenta_r${stage%b}_test_ci_${stage}_${GITHUB_RUN_ID}_${GITHUB_RUN_ATTEMPT}"
             docker compose exec -T postgres createdb -U svidanie "$db"
@@ -216,7 +237,7 @@ jobs:
           docker compose up -d --no-build --wait backend
           docker compose exec -T nginx nginx -s reload
           trap - EXIT
-          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci
+          python3 scripts/ops/monitor.py http://127.0.0.1:18077 --local-http --backup-dir "$RUNNER_TEMP/lovrenta-backup" --project svidanie-ci --verify-backup
       - name: Privacy quota smoke
         run: docker compose exec -T backend python - < scripts/ci/privacy-quota-smoke.py
       - if: failure() && env.CI_STACK_OWNED == 'true'
@@ -242,7 +263,7 @@ jobs:
           export TLS_CERT_DIR="$RUNNER_TEMP/lovrenta-tls"
           install -d -m 700 "$SECRET_DIR" "$TLS_CERT_DIR"
           openssl rand -hex 32 > "$SECRET_DIR/postgres_password"
-          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key"
+          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key" "$SECRET_DIR/payment_credentials_key"
           chmod 644 "$SECRET_DIR"/*
           openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
             -subj /CN=lovrenta.example -addext subjectAltName=DNS:lovrenta.example \

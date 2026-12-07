@@ -1,9 +1,13 @@
 <script setup lang="ts">
+import { Copy } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import ShareQr from './ShareQr.vue'
+import ScheduledDelivery from './ScheduledDelivery.vue'
+import MeetingAgreementPanel from './MeetingAgreementPanel.vue'
+import MeetingCalendar from './MeetingCalendar.vue'
 import { invitationShare, shareKind, shareText, shareHtml } from '#shared/utils/invitation-share'
 import BackgroundEditor from './BackgroundEditor.vue'
 import CelebrationBurst from './CelebrationBurst.vue'
@@ -15,11 +19,15 @@ import AttachmentPicker from './AttachmentPicker.vue'
 import { localDateTime, utcDateTime } from '#shared/utils/invitation-access'
 import { replyLabels, statusLabels, type Invitation, type InvitationMedia } from '#shared/types/invitations'
 import { themeLabels } from '#shared/types/catalog'
-import { paymentLabels, paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
+import BaseField from '~/components/ui/BaseField.vue'
+import BaseSegmented from '~/components/ui/BaseSegmented.vue'
+import GiftCertificatesPanel from './GiftCertificatesPanel.vue'
+import { paymentLabels, paymentAmount, starsPaymentConfig, type PublicationTier, type PromoQuote, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import ScenarioEditor from './ScenarioEditor.vue'
 import MediaLayoutEditor from './MediaLayoutEditor.vue'
 import { persistMediaLayout, type MediaLayout } from '#shared/utils/media-preview'
 import MeetingPlanEditor from './MeetingPlanEditor.vue'
+import ExtraPagesEditor from './ExtraPagesEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
 import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
 
@@ -144,6 +152,56 @@ function resumePayments() {
 const checkoutDialog = ref(false)
 const checkoutRow = ref<Invitation | null>(null)
 const checkoutAddon = ref<AddonTariff | null>(null)
+const publicationTier = ref<PublicationTier>('standard')
+const publicationAvailable = computed(() => !!(paymentConfig.value?.available || paymentConfig.value?.premium_available))
+const publicationOptions = computed<{ value: PublicationTier, label: string }[]>(() => {
+  const options: { value: PublicationTier, label: string }[] = []
+  if (paymentConfig.value?.available) options.push({ value: 'standard', label: 'Стандарт' })
+  if (paymentConfig.value?.premium_available) options.push({ value: 'premium', label: 'Premium' })
+  return options
+})
+const publicationPrice = computed(() => publicationTier.value === 'premium' ? paymentConfig.value?.premium : paymentConfig.value?.tariff)
+const selectedPublicationAvailable = computed(() => publicationTier.value === 'premium' ? !!paymentConfig.value?.premium_available : !!paymentConfig.value?.available)
+function selectPublicationTier(value: PublicationTier) { if (promoBusy.value) return; publicationTier.value = value; resetPromo() }
+const redeemTarget = ref<Invitation | null>(null)
+const redeemOpen = ref(false)
+const giftCode = ref('')
+const giftError = ref('')
+function showRedeem(row: Invitation) { redeemTarget.value = row; giftCode.value = ''; giftError.value = ''; redeemOpen.value = true }
+watch(redeemOpen, value => { if (!value) { giftCode.value = ''; redeemTarget.value = null; giftError.value = '' } })
+async function redeemGift() {
+  const row = redeemTarget.value
+  if (!row || busy.value || !/^[A-Za-z0-9_-]{43}$/.test(giftCode.value.trim())) return
+  busy.value = true; giftError.value = ''; error.value = ''; success.value = ''
+  try {
+    await $fetch('/api/payments/gifts/redeem', { ...paymentRequest, method: 'POST', body: { code: giftCode.value.trim(), invitation_id: row.id, revision: row.revision } })
+    redeemOpen.value = false
+    await loadPayments(); await load()
+    success.value = 'Сертификат активирован. Открытка опубликована.'
+  } catch { giftError.value = 'Не удалось подтвердить активацию. Проверь код и состояние черновика.' }
+  finally { busy.value = false }
+}
+async function refreshGifts() { await loadPayments(); await load() }
+const promoInput = ref('')
+const promoQuote = ref<PromoQuote | null>(null)
+const promoBusy = ref(false)
+const promoError = ref('')
+const normalizedPromo = computed(() => promoInput.value.trim().toUpperCase())
+const promoValid = computed(() => !normalizedPromo.value || promoQuote.value?.code === normalizedPromo.value)
+function resetPromo() { promoInput.value = ''; promoQuote.value = null; promoError.value = '' }
+watch(() => [checkoutRow.value?.id, checkoutAddon.value?.product, publicationTier.value, publicationPrice.value?.revision, paymentConfig.value?.mode], resetPromo)
+watch(normalizedPromo, () => { promoQuote.value = null; promoError.value = '' })
+async function applyPromo() {
+  const row = checkoutRow.value, config = paymentConfig.value, code = normalizedPromo.value
+  const tier = publicationTier.value, price = publicationPrice.value
+  if (!row || !config || !price || !selectedPublicationAvailable.value || checkoutAddon.value || promoBusy.value || !/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(code)) return
+  promoBusy.value = true; promoError.value = ''; promoQuote.value = null
+  try {
+    const result = await $fetch<PromoQuote>('/api/payments/quote', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: price.revision, publication_tier: tier, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', promo_code: code } })
+    if (checkoutDialog.value && checkoutRow.value?.id === row.id && normalizedPromo.value === code && publicationTier.value === tier && publicationPrice.value?.revision === price.revision && paymentConfig.value?.mode === config.mode) promoQuote.value = result
+  } catch { promoError.value = 'Промокод недоступен. Проверьте код или попробуйте без скидки.' }
+  finally { promoBusy.value = false }
+}
 function addonOrders(row: Invitation) { return orders.value.filter(o => o.invitation_id === row.id && o.product !== "publication" && ["creating", "pending", "review"].includes(o.status)) }
 function activeOrder(id: string) { return orders.value.find(order => order.invitation_id === id && order.product === 'publication' && order.status !== 'canceled') }
 async function loadPayments() {
@@ -250,20 +308,21 @@ async function save() {
 }
 function publish(row: Invitation) {
   if (telegramPaymentBlocked.value || paymentLocked.value) return
-  checkoutAddon.value = null; checkoutRow.value = row; checkoutDialog.value = true
+  resetPromo(); publicationTier.value = paymentConfig.value?.available ? 'standard' : 'premium'; checkoutAddon.value = null; checkoutRow.value = row; checkoutDialog.value = true
 }
 function buyAddon(row: Invitation, addon: AddonTariff) {
   if (telegramPaymentBlocked.value || paymentLocked.value) return
-  checkoutRow.value = row; checkoutAddon.value = addon; checkoutDialog.value = true
+  resetPromo(); publicationTier.value = 'standard'; checkoutRow.value = row; checkoutAddon.value = addon; checkoutDialog.value = true
 }
 async function startPayment() {
   const row = checkoutRow.value, config = paymentConfig.value
   const addon = checkoutAddon.value
-  if (paymentLocked.value || telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !config.available)) return
+  const price = addon ?? publicationPrice.value
+  if (!price || promoBusy.value || (!addon && !promoValid.value) || paymentLocked.value || telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !selectedPublicationAvailable.value)) return
   busy.value = true; error.value = ''; success.value = ''
   checkoutDialog.value = false
   try {
-    await $fetch('/api/payments/checkout', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: addon?.revision ?? config.tariff.revision, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication" } })
+    await $fetch('/api/payments/checkout', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: price.revision, publication_tier: addon ? 'standard' : publicationTier.value, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication", ...(!addon && promoQuote.value ? { promo_code: promoQuote.value.code, expected_amount_minor: promoQuote.value.amount_minor } : {}) } })
     await loadPayments()
     await load()
     success.value = 'Заказ создан.'
@@ -321,6 +380,34 @@ async function refreshPayment(order: PaymentOrder) {
 async function simulatePayment(order: PaymentOrder, outcome: 'succeeded' | 'canceled') {
   await perform(async () => { await $fetch('/api/payments/orders/' + order.id + '/mock', { ...paymentRequest, method: 'POST', body: { outcome } }) }, outcome === 'succeeded' ? (order.product === 'publication' ? 'Открытка опубликована.' : 'Дополнительная услуга оплачена.') : 'Тестовый платёж отменён.')
 }
+const duplicateKeys = new Map<string, string>()
+const duplicateTarget = ref<Invitation | null>(null)
+const duplicateDialog = ref(false)
+async function duplicateInvitation() {
+  const row = duplicateTarget.value
+  if (!row || busy.value || paymentSyncing.value || invoiceOpen.value) return
+  const storageKey = 'loventra:duplicate-request:' + row.id
+  let remembered: string | null = null
+  try { remembered = sessionStorage.getItem(storageKey) } catch { /* optional storage */ }
+  const key = duplicateKeys.get(row.id) ?? (remembered && /^[0-9a-f-]{36}$/i.test(remembered) ? remembered : crypto.randomUUID())
+  duplicateKeys.set(row.id, key)
+  try { sessionStorage.setItem(storageKey, key) } catch { /* optional storage */ }
+  busy.value = true; error.value = ''; success.value = ''
+  try {
+    const created = await $fetch<Invitation>('/api/invitations/' + row.id + '/duplicate', {
+      ...paymentRequest, method: 'POST', headers: { 'Idempotency-Key': key },
+    })
+    duplicateKeys.delete(row.id)
+    try { sessionStorage.removeItem(storageKey) } catch { /* optional storage */ }
+    duplicateDialog.value = false; duplicateTarget.value = null
+    rows.value = [created, ...rows.value.filter(item => item.id !== created.id)]
+    success.value = 'Копия сохранена как новый черновик.'
+  } catch (caught) {
+    const status = (caught as { statusCode?: number }).statusCode
+    error.value = status === 409 ? 'Не удалось создать копию: проверьте лимит открыток.'
+      : 'Не удалось подтвердить создание копии. Повторите запрос — дубликат не появится.'
+  } finally { busy.value = false }
+}
 function ask(row: Invitation, operation: 'revoke' | 'delete') { confirm.value = { row, operation }; dialog.value = true }
 async function execute() {
   const action = confirm.value
@@ -365,6 +452,9 @@ async function copy(row: Invitation) {
     <h2>Мои открытки</h2>
     <MotionToggle />
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+    <GiftCertificatesPanel :config="paymentConfig" :orders="orders" :disabled="paymentLocked" :payment-blocked="telegramPaymentBlocked" :telegram="telegram.active.value" @changed="refreshGifts" @refresh="refreshPayment" @stars="openStarsInvoice" @simulate="simulatePayment" />
+    <BaseNotice v-if="paymentConfig?.test_environment" kind="info">Тестовая сеть Telegram. Используются тестовые Stars.</BaseNotice>
+    <BaseNotice v-if="paymentConfig?.mode === 'yookassa_test'" kind="info">Тестовая оплата ЮKassa. Используйте только тестовую карту, реальные деньги не списываются.</BaseNotice>
     <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
     <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
     <BaseButton v-if="paymentPending || paymentNotice || !ordersVerified || checkoutUnconfirmed" variant="secondary" :loading="paymentSyncing" :disabled="busy || invoiceOpen" block @click="syncPaymentState">Обновить заказы</BaseButton><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
@@ -376,7 +466,7 @@ async function copy(row: Invitation) {
       <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString() }}</p>
       <p v-if="row.opened_at">Получатель открыл открытку.</p>
       <template v-if="row.response">
-        <p>Ответ: {{ row.response.gift ? 'Получено пожелание' : replyLabels[row.response.decision] }}</p>
+        <p>Ответ: {{ row.meeting_agreement ? 'Первоначальное предложение' : row.response.gift ? 'Получено пожелание' : replyLabels[row.response.decision] }}</p>
         <dl v-if="Object.keys(row.response.answers).length || row.response.gift" class="recipient-summary">
           <template v-for="field in choiceFields" :key="field.id"><template v-if="row.response.answers[field.id]"><dt>{{ field.label }}</dt><dd>{{ row.response.answers[field.id] }}</dd></template></template>
           <template v-if="row.response.gift?.choice"><dt>Идея для подарка</dt><dd>{{ row.response.gift.choice }}</dd></template>
@@ -387,8 +477,9 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !paymentConfig?.available" @click="publish(row)">Оплатить публикацию<span v-if="paymentConfig && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
-          <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !paymentConfig.available">Оплата пока недоступна.</p>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)">{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<span v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
+          <BaseButton variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="showRedeem(row)">Использовать подарочный сертификат</BaseButton>
+          <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !publicationAvailable">Оплата пока недоступна.</p>
         </template>
         <template v-else>
           <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
@@ -423,6 +514,10 @@ async function copy(row: Invitation) {
       </template>
       <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :telegram-share="nativeTelegramShare" :sharing="sharing" @telegram="shareTelegram(row, 'qr')" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
+      <MeetingCalendar v-if="!row.meeting_agreement && row.response?.decision === 'accepted' && row.response.answers.date && row.response.answers.time && row.status === 'published' && !expired(row)" :details="{ date: row.response.answers.date, time: row.response.answers.time, place: row.response.answers.place ?? '', location: row.response.location ?? null }" :version="0" :reminder-endpoint="'/api/invitations/' + row.id + '/reminder'" />
+      <MeetingAgreementPanel v-if="row.meeting_agreement && row.status === 'published' && !expired(row)" :initial="row.meeting_agreement" :endpoint="'/api/invitations/' + row.id + '/meeting'" side="author" />
+      <ScheduledDelivery v-if="row.status === 'published' && !expired(row)" :invitation-id="row.id" :expires-at="row.expires_at" :disabled="busy || invoiceOpen || paymentSyncing" />
+      <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="duplicateTarget = row; duplicateDialog = true"><Copy :size="17" aria-hidden="true" />Создать копию</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
         <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40" placeholder="Например, Саша"></label>
@@ -433,8 +528,9 @@ async function copy(row: Invitation) {
         <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
         <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="editorMedia" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <ExtraPagesEditor v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing" />
         <MediaLayoutEditor v-model="mediaLayout" :items="layoutItems" :disabled="busy || invoiceOpen || paymentSyncing" />
-        <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing || !!editing.meeting_agreement" />
         <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy || invoiceOpen || paymentSyncing" />
         <BaseButton v-else-if="availableGiftKind && !editing.response" variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="addGift">Добавить сюрприз</BaseButton>
         <ScenarioEditor v-model="custom" :mode="editing.content.mode" :images="imageChoices" :disabled="busy || invoiceOpen || paymentSyncing" />
@@ -442,7 +538,28 @@ async function copy(row: Invitation) {
       </form>
     </article>
     <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ paymentAmount(order.amount_minor, order.mode) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
-    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ"><p v-if="paymentConfig">{{ (checkoutAddon ?? paymentConfig.tariff).label }} · {{ paymentAmount((checkoutAddon ?? paymentConfig.tariff).amount_minor, paymentConfig.mode) }}</p><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ paymentConfig?.validity_days ?? 30 }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :loading="busy" :disabled="paymentLocked" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="redeemOpen" title="Подарочный сертификат" :close-disabled="busy">
+      <p>Сертификат опубликует эту открытку. Код можно использовать только один раз.</p>
+      <BaseField v-model="giftCode" label="Подарочный код" :max-length="43" :disabled="busy" autocomplete="off" />
+      <BaseNotice v-if="giftError" kind="error">{{ giftError }}</BaseNotice>
+      <BaseButton :loading="busy" :disabled="!/^[A-Za-z0-9_-]{43}$/.test(giftCode.trim())" block @click="redeemGift">Активировать сертификат</BaseButton>
+      <BaseButton variant="secondary" :disabled="busy" block @click="redeemOpen = false">Отмена</BaseButton>
+    </BaseDialog>
+    <BaseDialog v-model="duplicateDialog" title="Создать копию" :close-disabled="busy"><p>Будут скопированы оформление, послание и вложения. Оплата, ссылка, ответы, PIN и время открытия не переносятся.</p><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton :loading="busy" @click="duplicateInvitation">Создать черновик</BaseButton><BaseButton variant="secondary" :disabled="busy" @click="duplicateDialog = false">Отмена</BaseButton></BaseDialog>
+    <BaseDialog v-model="checkoutDialog" title="Подтвердите заказ" :close-disabled="promoBusy">
+      <template v-if="!checkoutAddon && paymentConfig?.premium_available">
+        <BaseSegmented v-if="publicationOptions.length > 1" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="promoBusy" @update:model-value="selectPublicationTier" />
+        <p v-if="publicationTier === 'premium'">90 дней публикации · 3 платные правки уже включены</p>
+        <p v-else>30 дней публикации · правки приобретаются отдельно</p>
+      </template>
+      <p v-if="paymentConfig && (checkoutAddon || publicationPrice)">{{ (checkoutAddon ?? publicationPrice)?.label }} · <template v-if="promoQuote && !checkoutAddon"><s>{{ paymentAmount(promoQuote.original_amount_minor, paymentConfig.mode) }}</s> <strong>{{ paymentAmount(promoQuote.amount_minor, paymentConfig.mode) }}</strong></template><template v-else>{{ paymentAmount((checkoutAddon ?? publicationPrice)?.amount_minor ?? 0, paymentConfig.mode) }}</template></p>
+      <template v-if="!checkoutAddon">
+        <BaseField v-model="promoInput" label="Промокод" :max-length="32" :disabled="promoBusy || busy" autocomplete="off" />
+        <BaseButton v-if="!promoQuote" variant="secondary" :loading="promoBusy" :disabled="!normalizedPromo || !/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(normalizedPromo)" @click="applyPromo">Применить</BaseButton>
+        <BaseNotice v-if="promoError" kind="error">{{ promoError }}</BaseNotice>
+        <BaseButton v-if="normalizedPromo" variant="ghost" :disabled="promoBusy" @click="resetPromo">Без промокода</BaseButton>
+        <p v-if="promoQuote" class="demo-note">Скидка подтверждена сервером. Цена будет повторно проверена при создании заказа.</p>
+      </template><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ publicationTier === 'premium' ? 90 : (paymentConfig?.validity_days ?? 30) }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :loading="busy" :disabled="paymentLocked || promoBusy || (!checkoutAddon && (!promoValid || !selectedPublicationAvailable))" @click="startPayment">Создать заказ</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :loading="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>

@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, String, UniqueConstraint
+from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,6 +30,7 @@ class Invitation(Base):
     pin_locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     response: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
+    meeting_agreement: Mapped[dict[str, object] | None] = mapped_column(JSONB(none_as_null=True))
     responded_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     notify_attempts: Mapped[int]
@@ -54,3 +55,9 @@ class InvitationAttachment(Base):
 
 
 assert TemplateVersion.__table__ is not None
+
+Index(
+    "ix_invitations_creator_created_id", Invitation.creator_id, Invitation.created_at, Invitation.id
+)
+
+Index("ix_invitations_created_id", Invitation.created_at, Invitation.id)

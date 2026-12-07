@@ -5,6 +5,7 @@ import base64
 import os
 from uuid import uuid4
 
+from cryptography.fernet import Fernet
 from fastapi import Request
 
 from app.auth.router import sessions
@@ -16,6 +17,7 @@ from app.identity.router import CreatorView
 from app.invitations.contracts import InvitationCreate
 from app.invitations.router import create
 from app.media.router import upload
+from app.payments.credentials import MerchantCredential
 
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII="
@@ -42,6 +44,19 @@ async def main():
             Creator(id=owner, telegram_id=int(owner.hex[:13], 16), display_name="Backup fixture")
         )
     creator = CreatorView(id=owner, display_name="Backup fixture", username=None)
+    async with sessions() as db, db.begin():
+        if await db.get(MerchantCredential, "yookassa_test") is None:
+            encrypted = Fernet(Fernet.generate_key()).encrypt(
+                b"yookassa_test:12345:test_backup_fixture"
+            )
+            db.add(
+                MerchantCredential(
+                    mode="yookassa_test",
+                    shop_id="12345",
+                    ciphertext=encrypted.decode("ascii"),
+                    revision=1,
+                )
+            )
 
     async def receive():
         return {"type": "http.request", "body": PNG, "more_body": False}

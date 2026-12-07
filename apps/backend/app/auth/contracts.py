@@ -1,7 +1,7 @@
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, PrivateAttr
 
 
 class LoginRequest(BaseModel):
@@ -13,3 +13,11 @@ class AccountView(BaseModel):
     id: UUID
     login: str
     role: Literal["admin"]
+    _session_hash: str | None = PrivateAttr(default=None)
+
+    @property
+    def session_hash(self) -> str | None:
+        return self._session_hash
+
+    def bind_session(self, digest: str) -> None:
+        self._session_hash = digest

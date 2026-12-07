@@ -8,6 +8,7 @@ from aiogram import Bot
 from aiogram.types import MenuButtonWebApp
 
 from app.config import settings
+from app.core.telegram import make_bot
 from bot.main import validate_bot_setup, verify_bot_username
 from bot.menu import COMMANDS, app_url
 
@@ -49,7 +50,7 @@ async def main() -> int:
         return 2
     try:
         validate_bot_setup(settings, base)
-        async with Bot(settings.telegram_bot_token) as bot:
+        async with make_bot() as bot:
             async with asyncio.timeout(45):
                 result = await inspect(bot, base, settings.telegram_bot_username)
     except Exception:

@@ -32,19 +32,25 @@ async def ids(db: AsyncSession, row: Invitation) -> list[UUID]:
     )
 
 
+async def views_for(db: AsyncSession, invitation_ids: list[UUID]) -> dict[UUID, list[MediaView]]:
+    if not invitation_ids:
+        return {}
+    result = await db.execute(
+        select(InvitationAttachment.invitation_id, MediaAsset)
+        .join(MediaAsset, MediaAsset.id == InvitationAttachment.media_id)
+        .where(InvitationAttachment.invitation_id.in_(invitation_ids))
+        .order_by(InvitationAttachment.invitation_id, InvitationAttachment.position)
+    )
+    grouped: dict[UUID, list[MediaView]] = {}
+    for invitation_id, asset in result:
+        grouped.setdefault(invitation_id, []).append(
+            MediaView.model_validate(asset, from_attributes=True)
+        )
+    return grouped
+
+
 async def views(db: AsyncSession, row: Invitation) -> list[MediaView]:
-    asset_ids = await ids(db, row)
-    if not asset_ids:
-        return []
-    assets = {
-        asset.id: asset
-        for asset in await db.scalars(select(MediaAsset).where(MediaAsset.id.in_(asset_ids)))
-    }
-    return [
-        MediaView.model_validate(assets[asset_id], from_attributes=True)
-        for asset_id in asset_ids
-        if asset_id in assets
-    ]
+    return (await views_for(db, [row.id])).get(row.id, [])
 
 
 async def configure_attachments(

@@ -20,6 +20,7 @@ const titles: Record<StarsTariff['product'], string> = {
 }
 const rows = ref<StarsTariff[]>([])
 const available = ref(false)
+const testEnvironment = ref(false)
 const baseline = ref<Record<string, string>>({})
 const dirty = computed(() => rows.value.some(row => JSON.stringify(row) !== baseline.value[row.product]))
 const canLeave = useUnsavedChanges(() => dirty.value)
@@ -29,7 +30,7 @@ const success = ref('')
 async function load() {
   if (busy.value || !canLeave()) return
   busy.value = true; error.value = ''
-  try { rows.value = await $fetch<StarsTariff[]>('/api/admin/payments/stars/tariffs'); baseline.value = Object.fromEntries(rows.value.map(row => [row.product, JSON.stringify(row)])); available.value = (await $fetch<StarsConfig>('/api/payments/stars/config')).available }
+  try { rows.value = await $fetch<StarsTariff[]>('/api/admin/payments/stars/tariffs'); baseline.value = Object.fromEntries(rows.value.map(row => [row.product, JSON.stringify(row)])); const config = await $fetch<StarsConfig>('/api/payments/stars/config'); available.value = config.available; testEnvironment.value = config.test_environment ?? false }
   catch { error.value = 'Не удалось загрузить тарифы.' }
   finally { busy.value = false }
 }
@@ -51,6 +52,7 @@ onMounted(load)
   <main class="admin-page">
     <AdminPageHeader title="Telegram Stars" description="Тарифы цифровых услуг в XTR."><template #actions><BaseButton icon-only variant="secondary" :loading="busy" aria-label="Обновить тарифы" title="Обновить тарифы" @click="load"><RefreshCw :size="19" aria-hidden="true" /></BaseButton></template></AdminPageHeader>
     <BaseNotice kind="info">{{ available ? "Приём Stars разрешён сервером. Доступны только включённые тарифы." : "Приём оплаты отключён. Настройка тарифов не активирует реальные платежи." }}</BaseNotice>
+    <BaseNotice v-if="testEnvironment" kind="info">Тестовая сеть Telegram — реальные Stars не расходуются.</BaseNotice>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <div class="stars-tariffs">

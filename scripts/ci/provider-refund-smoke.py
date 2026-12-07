@@ -111,7 +111,7 @@ async def main():
     refund_status: Literal["pending", "succeeded", "canceled"] = "pending"
 
     async def fake_payment(
-        method: str, order: PaymentOrder, provider_id: UUID | None
+        method: str, order: PaymentOrder, provider_id: UUID | None, **_: object
     ) -> ProviderPayment:
         assert method == "GET" and provider_id == payment_id
         data = mock_payment(order, "succeeded")
@@ -129,14 +129,14 @@ async def main():
             amount=Amount(value="400.00", currency="RUB"),
         )
 
-    async def fake_create(order: PaymentOrder, key: UUID) -> ProviderRefund:
+    async def fake_create(order: PaymentOrder, key: UUID, **_: object) -> ProviderRefund:
         assert order.id == order_id
         keys.append(key)
         if len(keys) == 1:
             raise ProviderUnavailable("synthetic timeout")
         return refund_data()
 
-    async def fake_fetch(key: UUID) -> ProviderRefund:
+    async def fake_fetch(key: UUID, **_: object) -> ProviderRefund:
         assert key == refund_id
         return refund_data()
 

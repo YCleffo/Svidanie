@@ -28,17 +28,20 @@ from app.invitations.access import (
     status,
     verify_pin,
 )
-from app.invitations.attachments import configure_attachments, ids, views
+from app.invitations.attachments import configure_attachments, ids, views, views_for
 from app.invitations.contracts import (
     GIFT_CATEGORIES,
     AccessStatus,
     AdminInvitation,
     AdminInvitationPage,
+    AttachmentSettings,
     InvitationContent,
     InvitationCreate,
     InvitationPersonalization,
     InvitationUpdate,
     InvitationView,
+    MediaView,
+    MeetingAgreement,
     PublicInvitation,
     RecipientReply,
     ScenarioCustomization,
@@ -48,7 +51,7 @@ from app.invitations.contracts import (
 )
 from app.invitations.models import Invitation
 from app.media.models import MediaAsset
-from app.payments.addons import available_credits, consume_credit, pending
+from app.payments.addons import consume_credit, payment_summaries
 from app.payments.service import guard_mutation
 
 router = APIRouter(prefix="/api", tags=["invitations"])
@@ -86,11 +89,12 @@ async def validate_scenario_media(
         raise HTTPException(422, "Only one background attachment is supported")
 
 
-async def view(db: AsyncSession, row: Invitation) -> InvitationView:
-    attachments = await views(db, row)
+def build_view(
+    row: Invitation, attachments: list[MediaView], summary: tuple[int, bool]
+) -> InvitationView:
     return InvitationView(
-        edit_credits=await available_credits(db, row.id) if row.status == "published" else 0,
-        pending_payment=await pending(db, row.id) is not None,
+        edit_credits=summary[0] if row.status == "published" else 0,
+        pending_payment=summary[1],
         id=row.id,
         template_id=row.template_id,
         template_version=row.template_version,
@@ -107,7 +111,26 @@ async def view(db: AsyncSession, row: Invitation) -> InvitationView:
         opened_at=row.opened_at,
         response=RecipientReply.model_validate(row.response) if row.response else None,
         responded_at=row.responded_at,
+        meeting_agreement=MeetingAgreement.model_validate(row.meeting_agreement)
+        if row.meeting_agreement
+        else None,
     )
+
+
+async def invitation_views(db: AsyncSession, rows: list[Invitation]) -> list[InvitationView]:
+    if not rows:
+        return []
+    invitation_ids = [row.id for row in rows]
+    attachments = await views_for(db, invitation_ids)
+    summaries = await payment_summaries(db, invitation_ids)
+    return [
+        build_view(row, attachments.get(row.id, []), summaries.get(row.id, (0, False)))
+        for row in rows
+    ]
+
+
+async def view(db: AsyncSession, row: Invitation) -> InvitationView:
+    return (await invitation_views(db, [row]))[0]
 
 
 async def owned(db: AsyncSession, invitation_id: UUID, owner: UUID, revision: int) -> Invitation:
@@ -219,6 +242,70 @@ async def create(
         return await view(db, row)
 
 
+@router.post(
+    "/invitations/{invitation_id}/duplicate", status_code=201, dependencies=[Depends(same_origin)]
+)
+async def duplicate(
+    invitation_id: UUID,
+    owner: Owner,
+    request_id: Annotated[UUID, Header(alias="Idempotency-Key")],
+) -> InvitationView:
+    # Same lock order as creation and account deletion. The key is scoped to
+    # both the authenticated author and source, not a transferable capability.
+    copy_id = uuid5(owner.id, f"lovrenta:invitation:duplicate:{invitation_id}:{request_id}")
+    async with sessions() as db, db.begin():
+        creator = await db.scalar(
+            select(Creator.id).where(Creator.id == owner.id).with_for_update()
+        )
+        if creator is None:
+            raise HTTPException(401, "Authentication required")
+        existing = await db.get(Invitation, copy_id)
+        if existing is not None:
+            if existing.creator_id != owner.id:
+                raise HTTPException(409, "Creation key unavailable")
+            return await view(db, existing)
+        source = await db.scalar(
+            select(Invitation)
+            .where(Invitation.id == invitation_id, Invitation.creator_id == owner.id)
+            .with_for_update()
+        )
+        if source is None:
+            raise HTTPException(404, "Invitation not found")
+        if (
+            await db.scalar(
+                select(func.count())
+                .select_from(Invitation)
+                .where(Invitation.creator_id == owner.id)
+            )
+            or 0
+        ) >= 100:
+            raise HTTPException(409, "Invitation limit reached")
+        content = InvitationContent.model_validate(source.content)
+        opening = content.scenario.opening
+        if opening is not None and opening.mode in ("pin", "scheduled"):
+            content.scenario.opening = opening.model_copy(
+                update={"mode": "none", "pin_question": "", "hint": ""}
+            )
+        row = Invitation(
+            id=copy_id,
+            creator_id=owner.id,
+            template_id=source.template_id,
+            template_version=source.template_version,
+            snapshot=Snapshot.model_validate(source.snapshot).model_dump(mode="json"),
+            content=content.model_dump(mode="json"),
+            status="draft",
+            revision=1,
+            created_at=datetime.now(UTC),
+            notify_attempts=0,
+        )
+        db.add(row)
+        await configure_attachments(
+            db, row, owner.id, AttachmentSettings(media_ids=await ids(db, source))
+        )
+        await validate_scenario_media(db, row, content.scenario)
+        return await view(db, row)
+
+
 @router.get("/invitations/creation/{request_id}")
 async def creation_result(request_id: UUID, owner: Owner) -> InvitationView:
     async with sessions() as db, db.begin():
@@ -236,10 +323,10 @@ async def listing(owner: Owner) -> list[InvitationView]:
         rows = await db.scalars(
             select(Invitation)
             .where(Invitation.creator_id == owner.id)
-            .order_by(Invitation.created_at.desc())
+            .order_by(Invitation.created_at.desc(), Invitation.id.desc())
             .limit(100)
         )
-        return [await view(db, row) for row in rows]
+        return await invitation_views(db, list(rows))
 
 
 @router.put("/invitations/{invitation_id}", dependencies=[Depends(same_origin)])
@@ -266,6 +353,12 @@ async def update(invitation_id: UUID, payload: InvitationUpdate, owner: Owner) -
             personalization = personalization.model_copy(
                 update={"scenario": InvitationContent.model_validate(row.content).scenario}
             )
+        if (
+            row.meeting_agreement is not None
+            and personalization.scenario.meeting
+            != InvitationContent.model_validate(row.content).scenario.meeting
+        ):
+            raise HTTPException(409, "Meeting plan cannot change after agreement starts")
         await validate_scenario_media(db, row, personalization.scenario)
         row.content = InvitationContent.from_template(
             personalization, snapshot.template
@@ -334,6 +427,9 @@ async def recipient(token: Token, request: Request) -> PublicInvitation:
             attachments=attachments,
             responded=row.responded_at is not None,
             expires_at=row.expires_at,
+            meeting_agreement=MeetingAgreement.model_validate(row.meeting_agreement)
+            if row.meeting_agreement
+            else None,
         )
 
 
@@ -365,6 +461,11 @@ async def reply(token: Token, payload: RecipientReply, request: Request) -> None
         if row.opened_at is None:
             row.opened_at = now
             await enqueue(db, row.creator_id, f"opened:{row.id}", "opened", invitation_id=row.id)
+        plan = content.scenario.meeting
+        if payload.decision == "accepted" and plan is not None and plan.negotiate:
+            row.meeting_agreement = MeetingAgreement.initial(plan, payload, now).model_dump(
+                mode="json"
+            )
         row.response, row.responded_at, row.notify_after = (
             payload.model_dump(mode="json", exclude_none=True),
             now,

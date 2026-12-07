@@ -4,6 +4,7 @@ import { RefreshCw, Download } from '@lucide/vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseAnalyticsChart from '~/components/ui/BaseAnalyticsChart.vue'
+import ConversionBreakdown from '~/components/admin/ConversionBreakdown.vue'
 import { rubles } from '#shared/types/payments'
 import type { AccountView, AdminOverview, AdminAnalytics } from '#shared/types/admin'
 
@@ -94,7 +95,7 @@ function exportReport() {
         <div class="admin-metrics">
           <article class="admin-metric"><span>Подтверждённые реальные оплаты</span><strong>{{ rubles(data.live_minor) }}</strong><small>{{ data.live_paid }} заказов</small></article>
           <article class="admin-metric"><span>Тестовые оплаты</span><strong>{{ rubles(data.test_minor) }}</strong><small>{{ data.test_paid }} заказов</small></article>
-          <article class="admin-metric"><span>Пользователи всего</span><strong>{{ data.creators }}</strong></article>
+          <article class="admin-metric"><span>Пользователи всего</span><strong>{{ data.creators }}</strong><small>Создали открытки: {{ data.active_creators }}</small></article>
           <article class="admin-metric"><span>Ожидают оплаты / проверки</span><strong>{{ data.pending }} / {{ data.review }}</strong></article>
         </div>
         <p class="demo-note">Валовые подтверждённые суммы. Возвраты учитываются отдельно по дате регистрации; остаток после возвратов не учитывает комиссии и не является бухгалтерской прибылью. Тестовые платежи не входят в реальные.</p>
@@ -130,6 +131,7 @@ function exportReport() {
             <p class="demo-note">Доля от открытых открыток за период.</p>
           </section>
         </div>
+        <ConversionBreakdown :report="data" :disabled="busy" />
         <footer class="overview-footer demo-note"><p>Когорта сохранившихся приглашений, созданных за период. Удалённые записи не учитываются. Состояние на момент запроса.</p><p>Период: UTC, конечная дата не включена.</p></footer>
       </template>
     </section>

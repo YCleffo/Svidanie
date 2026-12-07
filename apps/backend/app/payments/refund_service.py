@@ -13,11 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.admin.audit import record
 from app.admin.router import Actor, verify_actor
 from app.auth.router import same_origin, sessions
-from app.config import settings
+from app.config import Settings
 from app.invitations.models import Invitation
+from app.payments.credentials import runtime_config
 from app.payments.ledger import reconcile_paid, recorded_refunds, refund_total
 from app.payments.models import PaymentOrder, RefundOperation
-from app.payments.provider import ProviderUnavailable, call, matches, mode
+from app.payments.provider import ProviderUnavailable, call, configured_mode, matches
 from app.payments.refund_provider import create_test_refund, fetch_refund, matches_refund
 
 router = APIRouter(prefix="/api/admin/finance", tags=["finance"])
@@ -35,8 +36,9 @@ class OperationView(BaseModel):
     refunded_minor: int
 
 
-def require_test() -> None:
-    if not settings.payment_test_refunds_enabled or mode() != "yookassa_test":
+async def require_test() -> None:
+    config = await runtime_config()
+    if not config.payment_test_refunds_enabled or configured_mode(config) != "yookassa_test":
         raise HTTPException(404, "Test refunds unavailable")
 
 
@@ -58,10 +60,10 @@ async def locked_order(db: AsyncSession, order_id: UUID) -> tuple[PaymentOrder, 
     return order, invitation
 
 
-def check_order(order: PaymentOrder) -> None:
+def check_order(config: Settings, order: PaymentOrder) -> None:
     if (
         order.mode != "yookassa_test"
-        or order.shop_id != settings.yookassa_shop_id
+        or order.shop_id != config.yookassa_shop_id
         or order.provider_id is None
         or order.status != "succeeded"
     ):
@@ -78,7 +80,8 @@ async def prepare(order_id: UUID, actor: Actor) -> None:
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
         order, _ = await locked_order(db, order_id)
-        check_order(order)
+        config = await runtime_config(db)
+        check_order(config, order)
         if await operation(db, order_id) is None:
             if await recorded_refunds(db, order) != 0:
                 raise HTTPException(409, "Payment already refunded")
@@ -89,21 +92,25 @@ async def prepare(order_id: UUID, actor: Actor) -> None:
             record(db, actor, "finance.test_refund_requested", str(order_id), str(row.id))
 
 
-async def advance(order_id: UUID, actor: Actor) -> OperationView:
+async def advance(order_id: UUID, actor: Actor | None) -> OperationView:
     # The intent has already committed; a timeout never changes its idempotency key.
     async with sessions() as db, db.begin():
-        await verify_actor(db, actor)
+        if actor is not None:
+            await verify_actor(db, actor)
         order, invitation = await locked_order(db, order_id)
-        check_order(order)
+        config = await runtime_config(db)
+        check_order(config, order)
         row = await operation(db, order_id)
         if row is None:
             raise HTTPException(409, "Refund intent missing")
+        if actor is None and (row.provider_id is None or row.status != "pending"):
+            raise HTTPException(409, "Only an existing provider refund may be polled automatically")
         total = await recorded_refunds(db, order)
         if row.status in ("succeeded", "canceled", "review"):
             return OperationView(
                 id=row.id, status=row.status, provider_id=row.provider_id, refunded_minor=total
             )
-        payment = await call("GET", order, order.provider_id)
+        payment = await call("GET", order, order.provider_id, config=config)
         if not matches(order, payment) or payment.status != "succeeded" or not payment.paid:
             raise HTTPException(409, "Payment verification mismatch")
         observed = refund_total(order, payment)
@@ -118,9 +125,9 @@ async def advance(order_id: UUID, actor: Actor) -> OperationView:
             row.status = "review"
         else:
             data = (
-                await fetch_refund(row.provider_id)
+                await fetch_refund(row.provider_id, config=config)
                 if row.provider_id
-                else await create_test_refund(order, row.id)
+                else await create_test_refund(order, row.id, config=config)
             )
             if not matches_refund(data, order, order.amount_minor):
                 row.status = "review"
@@ -141,7 +148,7 @@ async def advance(order_id: UUID, actor: Actor) -> OperationView:
 
 @router.post("/orders/{order_id}/test-refund", dependencies=[Depends(same_origin)])
 async def test_refund(order_id: UUID, payload: Confirm, actor: Actor) -> OperationView:
-    require_test()
+    await require_test()
     await prepare(order_id, actor)
     try:
         return await advance(order_id, actor)
@@ -159,13 +166,14 @@ async def reconcile_refund_notification(refund_id: UUID, payment_id: UUID) -> No
         if order_id is None:
             return
         order, invitation = await locked_order(db, order_id)
+        config = await runtime_config(db)
         if (
-            order.mode != mode()
-            or order.shop_id != settings.yookassa_shop_id
+            order.mode != configured_mode(config)
+            or order.shop_id != config.yookassa_shop_id
             or order.status not in ("succeeded", "review")
         ):
             return
-        data = await fetch_refund(refund_id)
+        data = await fetch_refund(refund_id, config=config)
 
         minor = Decimal(0)
         try:
@@ -179,7 +187,7 @@ async def reconcile_refund_notification(refund_id: UUID, payment_id: UUID) -> No
             valid = False
         if not valid or data.status != "succeeded" or not matches_refund(data, order, int(minor)):
             raise HTTPException(409, "Refund verification mismatch")
-        payment = await call("GET", order, payment_id)
+        payment = await call("GET", order, payment_id, config=config)
         if refund_total(order, payment) < int(minor):
             raise HTTPException(503, "Refund total not yet confirmed")
         total = await reconcile_paid(db, order, invitation, payment)

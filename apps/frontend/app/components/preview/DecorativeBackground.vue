@@ -18,7 +18,13 @@ const items = computed(() => {
   return ['sparkles', 'stars'].includes(props.config.effect) ? spaceTwinkles(values, width.value, height.value) : values
 })
 let resize: ResizeObserver | undefined
-function measure() { if (layer.value?.clientHeight && layer.value.clientWidth) { height.value = layer.value.clientHeight; width.value = layer.value.clientWidth } }
+function measure() {
+  const el = layer.value
+  if (!el || props.config.effect === 'none') return
+  const h = el.clientHeight, w = el.clientWidth
+  if (h && w) { height.value = h; width.value = w }
+}
+watch(() => props.config.effect, measure, { flush: 'post' })
 const active = computed(() => !props.paused && !disabled.value && !hidden.value && visible.value && !reduced.value)
 let observer: IntersectionObserver | undefined
 let mobileQuery: MediaQueryList | undefined
@@ -33,8 +39,7 @@ onMounted(() => {
   if (layer.value && 'ResizeObserver' in window) {
     resize = new ResizeObserver(measure)
     resize.observe(layer.value)
-  }
-  window.addEventListener('resize', measure)
+  } else window.addEventListener('resize', measure)
   mobileQuery.addEventListener('change', syncMobile)
   reducedQuery.addEventListener('change', syncReduced)
   document.addEventListener('visibilitychange', syncVisibility)

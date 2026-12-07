@@ -7,10 +7,11 @@ from uuid import UUID
 import httpx
 from pydantic import ValidationError
 
-from app.config import settings
+from app.config import Settings
 from app.payments.contracts import Amount, ProviderModel
+from app.payments.credentials import runtime_config
 from app.payments.models import PaymentOrder
-from app.payments.provider import ProviderUnavailable, amount_text, mode
+from app.payments.provider import ProviderUnavailable, amount_text, configured_mode
 
 API = "https://api.yookassa.ru/v3/refunds"
 
@@ -35,23 +36,28 @@ def matches_refund(data: ProviderRefund, order: PaymentOrder, amount_minor: int)
         return False
 
 
-async def fetch_refund(refund_id: UUID) -> ProviderRefund:
-    if mode() not in ("yookassa_test", "yookassa_live"):
+async def fetch_refund(refund_id: UUID, *, config: Settings | None = None) -> ProviderRefund:
+    config = config if config is not None else await runtime_config()
+    if configured_mode(config) not in ("yookassa_test", "yookassa_live"):
         raise ProviderUnavailable
-    return await request("GET", API + "/" + str(refund_id))
+    return await request(config, "GET", API + "/" + str(refund_id))
 
 
-async def create_test_refund(order: PaymentOrder, operation_id: UUID) -> ProviderRefund:
+async def create_test_refund(
+    order: PaymentOrder, operation_id: UUID, *, config: Settings | None = None
+) -> ProviderRefund:
+    config = config if config is not None else await runtime_config()
     if (
-        not settings.payment_test_refunds_enabled
-        or mode() != "yookassa_test"
+        not config.payment_test_refunds_enabled
+        or configured_mode(config) != "yookassa_test"
         or order.mode != "yookassa_test"
-        or order.shop_id != settings.yookassa_shop_id
+        or order.shop_id != config.yookassa_shop_id
         or order.provider_id is None
         or order.status != "succeeded"
     ):
         raise ProviderUnavailable
     return await request(
+        config,
         "POST",
         API,
         {
@@ -63,11 +69,15 @@ async def create_test_refund(order: PaymentOrder, operation_id: UUID) -> Provide
 
 
 async def request(
-    method: str, url: str, body: dict[str, object] | None = None, key: UUID | None = None
+    config: Settings,
+    method: str,
+    url: str,
+    body: dict[str, object] | None = None,
+    key: UUID | None = None,
 ) -> ProviderRefund:
     try:
         async with httpx.AsyncClient(
-            auth=(settings.yookassa_shop_id, settings.yookassa_secret_key),
+            auth=(config.yookassa_shop_id, config.yookassa_secret_key),
             timeout=15,
             follow_redirects=False,
             trust_env=False,

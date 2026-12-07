@@ -25,6 +25,16 @@ watch(() => model.value.effect, effect => { if (effect === 'none') view.value = 
 watch(() => props.policy.effects.join(','), () => { view.value = 'effects' })
 function update<K extends keyof Background>(key: K, value: Background[K]) { model.value = { ...model.value, [key]: value } }
 function sample(effect: Background['effect']): Background { return { ...model.value, effect, density: 1 } }
+const profiles = computed(() => [
+  { value: 'soft', label: 'Мягкий', density: 1, speed: 1, opacity: 20 },
+  { value: 'balanced', label: 'Спокойный', density: Math.min(2, props.policy.max_density), speed: Math.min(2, props.policy.max_speed), opacity: Math.min(50, props.policy.max_opacity) },
+  { value: 'vivid', label: 'Яркий', density: props.policy.max_density, speed: props.policy.max_speed, opacity: props.policy.max_opacity },
+].filter((profile, index, all) => all.findIndex(item => item.density === profile.density && item.speed === profile.speed && item.opacity === profile.opacity) === index))
+const profile = computed(() => profiles.value.find(item => item.density === model.value.density && item.speed === model.value.speed && item.opacity === model.value.opacity)?.value ?? 'custom')
+function selectProfile(value: string) {
+  const item = profiles.value.find(profile => profile.value === value)
+  if (item) model.value = { ...model.value, density: item.density, speed: item.speed, opacity: item.opacity }
+}
 const levels = computed(() => [
   { key: 'density' as const, label: 'Интенсивность', names: ['Мало', 'Средне', 'Много'], values: [1, Math.min(2, props.policy.max_density), props.policy.max_density] },
   { key: 'speed' as const, label: 'Скорость', names: ['Медленно', 'Средне', 'Быстро'], values: [1, Math.min(2, props.policy.max_speed), props.policy.max_speed] },
@@ -59,6 +69,10 @@ function nearest(values: number[], value: number) {
       <span v-for="slot in emptySlots" :key="'empty-' + slot" class="ambient-grid-empty" aria-hidden="true" />
     </div>
     <template v-if="model.effect !== 'none'">
+      <div class="ambient-level">
+        <p class="ambient-level-label">Характер эффекта</p>
+        <BaseSegmented :model-value="profile" :options="[...profiles.map(({ value, label }) => ({ value, label })), ...(profile === 'custom' ? [{ value: 'custom', label: 'Свой' }] : [])]" label="Характер эффекта" compact @update:model-value="selectProfile" />
+      </div>
       <div v-for="level in levels" :key="level.key" class="ambient-level">
         <p class="ambient-level-label">{{ level.label }}</p>
         <BaseSegmented :model-value="nearest(level.values, model[level.key])" :options="level.options" :label="level.label" class="ambient-level-tabs" compact @update:model-value="update(level.key, $event)" />

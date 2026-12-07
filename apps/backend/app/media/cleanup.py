@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.auth.router import sessions
 from app.config import settings
+from app.core.worker_health import pulse
 from app.invitations.attachments import referenced
 from app.media.models import MediaAsset
 
@@ -58,6 +59,7 @@ async def cleanup_loop() -> None:
     while True:
         try:
             await cleanup()
+            pulse("media")
         except Exception:
             logger.exception("Media cleanup failed")
         await asyncio.sleep(600)

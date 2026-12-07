@@ -1,0 +1,22 @@
+import { expect, test } from '@playwright/test'
+
+test('local video pauses when scrolled offscreen and does not resume without a user action', async ({ page, request }) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  const fixture = await request.get('/demos/meeting.mp4')
+  expect(fixture.ok()).toBe(true)
+  await page.goto('/ui')
+  await page.getByRole('radio', { name: 'Видео', exact: true }).check()
+  await page.getByLabel('Медиафайл').setInputFiles({ name: 'meeting.mp4', mimeType: 'video/mp4', buffer: await fixture.body() })
+  const preview = page.locator('.local-media-preview[data-kind=video]')
+  const video = preview.locator('video')
+  await preview.scrollIntoViewIfNeeded()
+  await preview.getByRole('button', { name: 'Воспроизвести', exact: true }).click()
+  await expect.poll(() => video.evaluate(el => !(el as HTMLVideoElement).paused)).toBe(true)
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).currentTime)).toBeGreaterThan(0)
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+  await preview.scrollIntoViewIfNeeded()
+  await expect(preview.getByRole('button', { name: 'Воспроизвести', exact: true })).toBeVisible()
+  await expect.poll(() => video.evaluate(el => (el as HTMLVideoElement).paused)).toBe(true)
+})

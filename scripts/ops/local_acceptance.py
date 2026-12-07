@@ -27,6 +27,16 @@ SMOKES = (
     "provider-refund",
     "community",
     "paid-addons",
+    "query-performance",
+    "invitation-duplicate",
+    "scheduled-delivery",
+    "meeting-agreement",
+    "meeting-reminder",
+    "visual-presets",
+    "promotions",
+    "gift-certificates",
+    "premium-publication",
+    "payment-recovery",
     "scenario-customization",
 )
 ISOLATED = (
@@ -36,6 +46,7 @@ ISOLATED = (
     ("10", "stars-foundation"),
     ("10", "stars-lifecycle"),
     ("11", "r11"),
+    ("5", "merchant-vault"),
 )
 
 
@@ -176,6 +187,14 @@ def main() -> None:
     parser.add_argument(
         "--preflight", action="store_true", help="Validate isolation without starting containers"
     )
+    parser.add_argument(
+        "--smoke-only", choices=SMOKES, help="Run one database regression on the isolated project"
+    )
+    parser.add_argument(
+        "--payments-only",
+        action="store_true",
+        help="Run isolated payment and financial lifecycle regressions",
+    )
     args = parser.parse_args()
     env = clean_environment()
     env.update(
@@ -219,6 +238,7 @@ def main() -> None:
         run([*COMPOSE, *arguments], env, data=data)
 
     def smoke(name: str, *options: str) -> None:
+        print(f"SMOKE {name}", flush=True)
         compose(
             "exec",
             "-T",
@@ -229,7 +249,67 @@ def main() -> None:
             data=(ROOT / "scripts" / "ci" / f"{name}-smoke.py").read_bytes(),
         )
 
+    def isolated_checks(selected: tuple[tuple[str, str], ...]) -> None:
+        for index, (stage, name) in enumerate(selected):
+            db = f"lovrenta_r{stage}_test_local_{index}"
+            compose("exec", "-T", "postgres", "createdb", "-U", "svidanie", db)
+            try:
+                options = (
+                    "--rm",
+                    "--no-deps",
+                    "-T",
+                    "-e",
+                    f"POSTGRES_DB={db}",
+                    "-e",
+                    "AUTH_ORIGINS=http://test",
+                )
+                compose(
+                    "run",
+                    *options,
+                    "--entrypoint",
+                    "sh",
+                    "backend",
+                    "-c",
+                    "alembic upgrade head && alembic check",
+                )
+                compose(
+                    "run",
+                    *options,
+                    "--entrypoint",
+                    "python",
+                    "backend",
+                    "-",
+                    data=(ROOT / "scripts" / "ci" / f"{name}-smoke.py").read_bytes(),
+                )
+            finally:
+                compose("exec", "-T", "postgres", "dropdb", "-U", "svidanie", db)
+
     try:
+        if args.smoke_only or args.payments_only:
+            compose("up", "-d", "--build", "--wait", "--wait-timeout", "180", "postgres", "backend")
+            compose("exec", "-T", "backend", "alembic", "check")
+            if args.payments_only:
+                for name in (
+                    "provider-refund",
+                    "paid-addons",
+                    "promotions",
+                    "gift-certificates",
+                    "premium-publication",
+                    "payment-recovery",
+                    "privacy-concurrency",
+                ):
+                    smoke(name)
+                isolated_checks(
+                    tuple(
+                        item
+                        for item in ISOLATED
+                        if item[1] in ("stars-foundation", "stars-lifecycle", "merchant-vault")
+                    )
+                )
+                print("PAYMENT_ACCEPTANCE_PASS", flush=True)
+            else:
+                smoke(args.smoke_only)
+            return
         compose(
             "up",
             "-d",
@@ -295,39 +375,7 @@ def main() -> None:
             return
         for name in SMOKES:
             smoke(name)
-        for index, (stage, name) in enumerate(ISOLATED):
-            db = f"lovrenta_r{stage}_test_local_{index}"
-            compose("exec", "-T", "postgres", "createdb", "-U", "svidanie", db)
-            try:
-                options = (
-                    "--rm",
-                    "--no-deps",
-                    "-T",
-                    "-e",
-                    f"POSTGRES_DB={db}",
-                    "-e",
-                    "AUTH_ORIGINS=http://test",
-                )
-                compose(
-                    "run",
-                    *options,
-                    "--entrypoint",
-                    "sh",
-                    "backend",
-                    "-c",
-                    "alembic upgrade head && alembic check",
-                )
-                compose(
-                    "run",
-                    *options,
-                    "--entrypoint",
-                    "python",
-                    "backend",
-                    "-",
-                    data=(ROOT / "scripts" / "ci" / f"{name}-smoke.py").read_bytes(),
-                )
-            finally:
-                compose("exec", "-T", "postgres", "dropdb", "-U", "svidanie", db)
+        isolated_checks(ISOLATED)
         # Public SEO runs against an isolated frontend with a reserved domain.
         env["SITE_ORIGIN"] = "https://lovrenta.example"
         env["SITE_INDEX_PUBLIC"] = "true"

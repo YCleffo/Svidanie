@@ -16,11 +16,19 @@ router = APIRouter(prefix="/api/admin", tags=["administration"])
 
 class Funnel(BaseModel):
     created: int
+    checkout: int = 0
+    paid: int = 0
+    paid_test: int = 0
     published: int
     opened: int
     accepted: int
     declined: int
     finished: int
+
+
+class TemplateConversion(BaseModel):
+    template_id: str
+    funnel: Funnel
 
 
 class Daily(BaseModel):
@@ -53,6 +61,14 @@ class Analytics(BaseModel):
     review: int
     funnel: Funnel
     daily: list[Daily]
+    templates: list[TemplateConversion]
+    active_creators: int
+
+
+def aggregate_funnels(items: list[Funnel]) -> Funnel:
+    return Funnel.model_validate(
+        {key: sum(getattr(item, key) for item in items) for key in Funnel.model_fields}
+    )
 
 
 def period(days: int, today: date) -> tuple[datetime, datetime]:
@@ -69,28 +85,58 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
     }
     async with sessions() as db:
         creators = await db.scalar(select(func.count()).select_from(Creator)) or 0
-        # Cohort of retained invitations created in the period, current lifecycle state.
-        decision = Invitation.response["decision"].astext
-        counts = (
-            await db.execute(
-                select(
-                    func.count(),
-                    func.count().filter(Invitation.status.in_(("published", "revoked"))),
-                    func.count().filter(Invitation.opened_at.is_not(None)),
-                    func.count().filter(decision == "accepted"),
-                    func.count().filter(decision == "declined"),
-                    func.count().filter(decision == "finished"),
-                ).where(Invitation.created_at >= start, Invitation.created_at < end)
-            )
-        ).one()
-        funnel = Funnel(
-            created=counts[0],
-            published=counts[1],
-            opened=counts[2],
-            accepted=counts[3],
-            declined=counts[4],
-            finished=counts[5],
+        cohort = (Invitation.created_at >= start, Invitation.created_at < end)
+        active_creators = (
+            await db.scalar(select(func.count(func.distinct(Invitation.creator_id))).where(*cohort))
+            or 0
         )
+        # Each invitation counts once, irrespective of payment attempts, duplicate webhooks or paid add-ons.
+        # A capture is historical evidence of a payment, even if subsequently refunded.
+        checkout = (
+            select(PaymentOrder.id)
+            .where(
+                PaymentOrder.invitation_id == Invitation.id, PaymentOrder.product == "publication"
+            )
+            .exists()
+        )
+        capture = (
+            select(FinanceEvent.id)
+            .join(PaymentOrder, PaymentOrder.id == FinanceEvent.order_id)
+            .where(
+                PaymentOrder.invitation_id == Invitation.id,
+                PaymentOrder.product == "publication",
+                FinanceEvent.kind == "capture",
+            )
+        )
+        real_paid = capture.where(
+            FinanceEvent.mode.in_(("yookassa_live", "telegram_stars"))
+        ).exists()
+        test_paid = capture.where(FinanceEvent.mode.in_(("mock", "yookassa_test"))).exists()
+        decision = Invitation.response["decision"].astext
+        grouped = await db.execute(
+            select(
+                Invitation.template_id,
+                func.count().label("created"),
+                func.count().filter(checkout).label("checkout"),
+                func.count().filter(real_paid).label("paid"),
+                func.count().filter(test_paid).label("paid_test"),
+                func.count()
+                .filter(Invitation.status.in_(("published", "revoked")))
+                .label("published"),
+                func.count().filter(Invitation.opened_at.is_not(None)).label("opened"),
+                func.count().filter(decision == "accepted").label("accepted"),
+                func.count().filter(decision == "declined").label("declined"),
+                func.count().filter(decision == "finished").label("finished"),
+            )
+            .where(*cohort)
+            .group_by(Invitation.template_id)
+            .order_by(func.count().desc(), Invitation.template_id)
+        )
+        templates = [
+            TemplateConversion(template_id=row["template_id"], funnel=Funnel.model_validate(row))
+            for row in grouped.mappings()
+        ]
+        funnel = aggregate_funnels([item.funnel for item in templates])
         day = func.date(func.timezone("UTC", FinanceEvent.created_at))
         paid = await db.execute(
             select(
@@ -123,22 +169,14 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
                     item.test_minor += amount
                 else:
                     item.test_refunded_minor += amount
-        pending = (
-            await db.scalar(
-                select(func.count())
-                .select_from(PaymentOrder)
-                .where(PaymentOrder.status.in_(("creating", "pending")))
+        pending, review = (
+            await db.execute(
+                select(
+                    func.count().filter(PaymentOrder.status.in_(("creating", "pending"))),
+                    func.count().filter(PaymentOrder.status == "review"),
+                ).where(PaymentOrder.status.in_(("creating", "pending", "review")))
             )
-            or 0
-        )
-        review = (
-            await db.scalar(
-                select(func.count())
-                .select_from(PaymentOrder)
-                .where(PaymentOrder.status == "review")
-            )
-            or 0
-        )
+        ).one()
     daily = list(series.values())
     return Analytics(
         start=start.date(),
@@ -157,4 +195,6 @@ async def analytics(_: Actor, days: Annotated[int, Query(ge=7, le=90)] = 30) -> 
         review=review,
         funnel=funnel,
         daily=daily,
+        templates=templates,
+        active_creators=active_creators,
     )

@@ -9,7 +9,6 @@ from app.admin.audit import record
 from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
-from app.config import settings
 from app.identity.router import CreatorView, me
 from app.payments.addons import PRODUCTS, addon_view
 from app.payments.contracts import (
@@ -23,22 +22,24 @@ from app.payments.contracts import (
     OrderStatus,
     OrderView,
     PaymentConfig,
+    PromoQuote,
     TariffView,
     Webhook,
 )
+from app.payments.credentials import runtime_config
 from app.payments.models import PaymentOrder, Tariff
-from app.payments.provider import ProviderUnavailable, mode
+from app.payments.provider import ProviderUnavailable, configured_mode, runtime_mode
 from app.payments.refund_service import reconcile_refund_notification
 from app.payments.service import checkout as create_order
-from app.payments.service import reconcile, view
+from app.payments.service import preview_checkout, reconcile, view
 
 router = APIRouter(prefix="/api", tags=["payments"])
 Owner = Annotated[CreatorView, Depends(me)]
 Admin = Annotated[AccountView, Depends(current_account)]
 
 
-async def tariff(db: AsyncSession, lock: bool = False) -> Tariff:
-    stmt = select(Tariff).where(Tariff.id == 1)
+async def tariff(db: AsyncSession, lock: bool = False, tariff_id: int = 1) -> Tariff:
+    stmt = select(Tariff).where(Tariff.id == tariff_id)
     row = await db.scalar(stmt.with_for_update() if lock else stmt)
     if row is None:
         raise HTTPException(503, "Tariff unavailable")
@@ -49,20 +50,29 @@ async def tariff(db: AsyncSession, lock: bool = False) -> Tariff:
 async def config() -> PaymentConfig:
     async with sessions() as db:
         row = await tariff(db)
-        selected = mode()
+        runtime = await runtime_config(db)
+        selected = configured_mode(runtime)
         addons: list[AddonTariff] = []
         for product, (tariff_id, _, _) in PRODUCTS.items():
             addon = await db.get(Tariff, tariff_id)
             if addon is not None:
                 addons.append(addon_view(product, addon))
+        premium = await db.get(Tariff, 6)
         return PaymentConfig(
+            premium=TariffView.model_validate(premium, from_attributes=True) if premium else None,
+            premium_available=bool(premium and premium.enabled and selected != "disabled"),
             addons=addons,
             mode=selected,
             tariff=TariffView.model_validate(row, from_attributes=True),
             available=selected != "disabled" and row.enabled,
             test_refunds_available=selected == "yookassa_test"
-            and settings.payment_test_refunds_enabled,
+            and runtime.payment_test_refunds_enabled,
         )
+
+
+@router.post("/payments/quote", dependencies=[Depends(same_origin)])
+async def quote(payload: Checkout, owner: Owner) -> PromoQuote:
+    return await preview_checkout(payload, owner.id, miniapp=owner.miniapp)
 
 
 @router.post("/payments/checkout", dependencies=[Depends(same_origin)])
@@ -92,14 +102,14 @@ async def refresh(order_id: UUID, owner: Owner) -> OrderView:
 
 @router.post("/payments/orders/{order_id}/mock", dependencies=[Depends(same_origin)])
 async def simulate(order_id: UUID, payload: MockResult, owner: Owner) -> OrderView:
-    if mode() != "mock":
+    if await runtime_mode() != "mock":
         raise HTTPException(404, "Unavailable")
     return await reconcile(order_id, owner.id, simulated=payload.outcome)
 
 
 @router.post("/payments/webhook")
 async def webhook(payload: Webhook) -> dict[str, bool]:
-    if mode() not in ("yookassa_test", "yookassa_live"):
+    if await runtime_mode() not in ("yookassa_test", "yookassa_live"):
         raise HTTPException(404, "Unavailable")
     if payload.event == "refund.succeeded":
         if payload.object.payment_id is None:
@@ -109,11 +119,26 @@ async def webhook(payload: Webhook) -> dict[str, bool]:
         except ProviderUnavailable as exc:
             raise HTTPException(503, "Provider unavailable") from exc
         return {"ok": True}
-    # Never use the supplied status/amount. Only reconcile known payment IDs.
+    # Notification metadata is only a lookup hint. The authenticated provider GET
+    # must independently confirm the order ID, amount, shop, mode and payment ID.
     async with sessions() as db:
         order_id = await db.scalar(
             select(PaymentOrder.id).where(PaymentOrder.provider_id == payload.object.id)
         )
+        if order_id is None:
+            try:
+                hinted_id = UUID(payload.object.metadata.get("order_id", ""))
+            except ValueError:
+                hinted_id = None
+            if hinted_id is not None:
+                order_id = await db.scalar(
+                    select(PaymentOrder.id).where(
+                        PaymentOrder.id == hinted_id,
+                        PaymentOrder.provider_id.is_(None),
+                        PaymentOrder.mode.in_(("yookassa_test", "yookassa_live")),
+                        PaymentOrder.status.in_(("creating", "pending", "review")),
+                    )
+                )
     if order_id:
         await reconcile(order_id, webhook_id=payload.object.id)
     return {"ok": True}
@@ -150,9 +175,18 @@ async def admin_orders(
 
 @router.put("/admin/payments/tariff", dependencies=[Depends(same_origin)])
 async def update_tariff(payload: TariffView, actor: Admin) -> TariffView:
+    return await save_tariff(payload, actor, 1)
+
+
+@router.put("/admin/payments/premium", dependencies=[Depends(same_origin)])
+async def update_premium(payload: TariffView, actor: Admin) -> TariffView:
+    return await save_tariff(payload, actor, 6)
+
+
+async def save_tariff(payload: TariffView, actor: Admin, tariff_id: int) -> TariffView:
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
-        row = await tariff(db, True)
+        row = await tariff(db, True, tariff_id)
         if row.revision != payload.revision:
             raise HTTPException(409, "Stale tariff")
         row.label, row.amount_minor, row.enabled = (

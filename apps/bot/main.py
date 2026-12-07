@@ -8,7 +8,10 @@ from urllib.parse import urlsplit
 from aiogram import Bot, Dispatcher
 
 from app.config import Settings, settings
+from app.core.telegram import make_bot
+from app.core.worker_health import BOT, pulse, reset
 from bot.handlers import router
+from bot.health import PollingHeartbeat
 from bot.menu import configure_menu
 from bot.notifications import notification_loop
 from bot.outbox import outbox_loop
@@ -54,15 +57,18 @@ def verify_bot_username(expected: str, actual: str | None) -> None:
 
 async def main() -> None:
     logging.basicConfig(level=logging.INFO)
+    reset({**BOT, "disabled": 90})
     if os.getenv("BOT_ENABLED", "false").lower() != "true":
         logger.info("Telegram bot disabled: foundation mode; no network requests")
-        await asyncio.Event().wait()
-        return
+        while True:
+            pulse("disabled")
+            await asyncio.sleep(15)
     token = settings.telegram_bot_token
     if not token:
         raise RuntimeError("TELEGRAM_BOT_TOKEN is required when BOT_ENABLED=true")
     validate_bot_setup(settings, os.getenv("TELEGRAM_WEBAPP_URL", ""))
-    async with Bot(token=token) as bot:
+    async with make_bot() as bot:
+        bot.session.middleware.register(PollingHeartbeat())
         try:
             identity = await asyncio.wait_for(bot.get_me(), timeout=15)
         except Exception:

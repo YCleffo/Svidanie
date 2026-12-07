@@ -41,6 +41,8 @@ async def creators(
             query = query.where(Creator.id == creator_id)
         total = await db.scalar(select(func.count()).select_from(query.subquery())) or 0
         ids = list(await db.scalars(query.order_by(Creator.id).limit(limit).offset(offset)))
+        if not ids:
+            return CreatorPage(total=total, items=[])
         invites = dict(
             (
                 await db.execute(

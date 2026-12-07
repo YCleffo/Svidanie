@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
@@ -32,7 +33,7 @@ test('holiday themes keep greeting flow', async ({ page }) => {
   await expect(page.locator('.invitation-card')).toHaveAttribute('data-animation', 'bloom')
   await page.getByRole('button', { name: 'Далее' }).click()
   await page.getByRole('button', { name: 'Далее' }).click()
-  await page.getByRole('button', { name: 'Посмотреть глазами получателя' }).click()
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()

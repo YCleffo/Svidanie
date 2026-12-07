@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { clearCreatorRecovery } from '#shared/utils/draft-storage'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -67,6 +68,7 @@ async function deleteAccount() {
   deleting.value = true; error.value = ''
   try {
     await $fetch('/api/identity/account', { method: 'DELETE', body: { confirm: 'DELETE' } })
+    if (creator.value) clearCreatorRecovery(creator.value.id)
     creator.value = null; deleteDialog.value = false; confirmation.value = ''; deleted.value = true
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode
@@ -133,7 +135,7 @@ async function begin() {
   finally { busy.value = false }
 }
 async function logout() {
-  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); creator.value = null; stop(); forgetLogin(); if (telegram.active.value) telegram.status.value = 'error' }
+  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); if (creator.value) clearCreatorRecovery(creator.value.id); creator.value = null; stop(); forgetLogin(); if (telegram.active.value) telegram.status.value = 'error' }
   catch { error.value = 'Не удалось выйти.' }
 }
 onMounted(async () => {

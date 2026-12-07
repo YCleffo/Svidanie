@@ -16,10 +16,12 @@ services:
       POSTGRES_PASSWORD: !reset null
       TELEGRAM_BOT_TOKEN: !reset null
       YOOKASSA_SECRET_KEY: !reset null
+      PAYMENT_CREDENTIALS_KEY: !reset null
     secrets:
       - postgres_password
       - telegram_bot_token
       - yookassa_secret_key
+      - payment_credentials_key
     read_only: true
     tmpfs:
       - /tmp:mode=1777
@@ -67,3 +69,5 @@ secrets:
     file: ${SECRET_DIR:?Set secret directory}/telegram_bot_token
   yookassa_secret_key:
     file: ${SECRET_DIR:?Set secret directory}/yookassa_secret_key
+  payment_credentials_key:
+    file: ${SECRET_DIR:?Set secret directory}/payment_credentials_key

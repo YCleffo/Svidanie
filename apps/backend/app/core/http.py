@@ -18,6 +18,7 @@ async def request_context(request: Request, call_next: RequestResponseEndpoint) 
     if request.url.path.startswith(
         (
             "/api/admin/",
+            "/api/legal/",
             "/api/auth/",
             "/api/identity/",
             "/api/community/",

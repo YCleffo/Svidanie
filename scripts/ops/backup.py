@@ -64,11 +64,18 @@ def digest(path: Path) -> str:
 
 CRITICAL_TABLES: tuple[str, ...] = (
     "accounts",
+    "payment_provider_credentials",
+    "invitation_attachments",
+    "scheduled_deliveries",
+    "meeting_reminders",
+    "visual_presets",
     "platform_branding",
     "creators",
     "invitations",
     "media_assets",
+    "promotions",
     "payment_orders",
+    "gift_certificates",
     "payment_tariffs",
     "finance_events",
     "refund_operations",
@@ -89,6 +96,13 @@ CRITICAL_TABLES: tuple[str, ...] = (
 
 def ordering_key(table: str) -> str:
     return {
+        "payment_provider_credentials": "mode",
+        "invitation_attachments": "invitation_id, position",
+        "scheduled_deliveries": "invitation_id",
+        "meeting_reminders": "invitation_id",
+        "visual_presets": "creator_id, id",
+        "promotions": "code",
+        "gift_certificates": "order_id",
         "partner_referrals": "creator_id",
         "stars_tariffs": "product",
         "stars_payments": "order_id",

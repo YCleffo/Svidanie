@@ -15,21 +15,30 @@ from app.admin.metrica import router as metrica_router
 from app.admin.operations import router as operations_router
 from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
+from app.auth.telegram_link import router as admin_telegram_router
 from app.branding.router import router as branding_router
 from app.catalog.router import router as catalog_router
 from app.core.contracts import HealthResponse, ReadinessResponse
 from app.core.http import request_context
+from app.core.worker_health import BACKEND, reset
 from app.db import engine
 from app.engagement import router as engagement_router
 from app.identity.privacy import router as privacy_router
 from app.identity.retention import retention_loop
 from app.identity.router import router as identity_router
+from app.invitations.delivery import router as delivery_router
+from app.invitations.meeting import router as meeting_router
+from app.invitations.presets import router as preset_router
+from app.invitations.reminders import router as reminder_router
 from app.invitations.router import router as invitation_router
 from app.invitations.telegram_share import router as telegram_share_router
 from app.legal import router as legal_router
 from app.media.cleanup import cleanup_loop
 from app.media.router import router as media_router
+from app.payments.credentials_router import router as payment_credentials_router
 from app.payments.finance_router import router as finance_router
+from app.payments.gifts import router as gifts_router
+from app.payments.promos import router as promotions_router
 from app.payments.refund_service import router as refund_router
 from app.payments.router import router as payments_router
 from app.payments.stars_receipts import receipt_loop
@@ -41,6 +50,7 @@ from app.support import router as support_router
 
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncGenerator[None]:
+    reset(BACKEND)
     tasks = [
         asyncio.create_task(cleanup_loop()),
         asyncio.create_task(payment_loop()),
@@ -67,6 +77,7 @@ app = FastAPI(
 )
 app.middleware("http")(request_context)
 app.include_router(auth_router)
+app.include_router(admin_telegram_router)
 app.include_router(branding_router)
 app.include_router(admin_router)
 app.include_router(analytics_router)
@@ -79,8 +90,15 @@ app.include_router(legal_router)
 app.include_router(media_router)
 app.include_router(catalog_router)
 app.include_router(invitation_router)
+app.include_router(meeting_router)
+app.include_router(reminder_router)
+app.include_router(preset_router)
+app.include_router(delivery_router)
 app.include_router(telegram_share_router)
 app.include_router(payments_router)
+app.include_router(promotions_router)
+app.include_router(gifts_router)
+app.include_router(payment_credentials_router)
 app.include_router(stars_router)
 app.include_router(stars_refund_router)
 app.include_router(finance_router)

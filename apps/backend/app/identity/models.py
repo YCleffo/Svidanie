@@ -1,7 +1,7 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Uuid, false, true
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Uuid, false, true
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -38,3 +38,6 @@ class InitReplay(Base):
     __tablename__ = "telegram_init_replays"
     digest: Mapped[str] = mapped_column(String(64), primary_key=True)
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+Index("ix_creator_sessions_creator_expiry", CreatorSession.creator_id, CreatorSession.expires_at)

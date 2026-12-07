@@ -83,7 +83,13 @@ def validate_meeting_values(values: dict[Choice, str]) -> None:
             raise ValueError("Invalid time")
 
 
+MeetingField = Literal["date", "time", "place"]
+
+
 class MeetingPlan(Contract):
+    negotiate: bool = False
+    date_options: list[str] = Field(default_factory=list, max_length=7)
+    time_options: list[str] = Field(default_factory=list, max_length=7)
     owners: dict[Choice, ChoiceOwner] = Field(
         default_factory=dict[Choice, ChoiceOwner], max_length=6
     )
@@ -95,6 +101,22 @@ class MeetingPlan(Contract):
     @model_validator(mode="after")
     def valid_plan(self) -> "MeetingPlan":
         validate_meeting_values(self.values)
+        for value in self.date_options:
+            validate_meeting_values({"date": value})
+        for value in self.time_options:
+            validate_meeting_values({"time": value})
+        if len(set(self.date_options)) != len(self.date_options) or len(
+            set(self.time_options)
+        ) != len(self.time_options):
+            raise ValueError("Duplicate meeting options")
+        if (self.date_options and self.owners.get("date", "recipient") != "recipient") or (
+            self.time_options and self.owners.get("time", "recipient") != "recipient"
+        ):
+            raise ValueError("Unexpected meeting options")
+        if self.negotiate and all(
+            self.owners.get(field) == "omitted" for field in ("date", "time", "place")
+        ):
+            raise ValueError("Select at least one meeting field")
         for field in self.values:
             if self.owners.get(field) != "author":
                 raise ValueError("Unexpected fixed meeting value")
@@ -121,7 +143,21 @@ class GiftReply(Contract):
     note: str = Field(default="", max_length=240)
 
 
+class ExtraPage(Contract):
+    title: str = Field(default="", max_length=80)
+    message: str = Field(default="", max_length=500)
+
+    @model_validator(mode="after")
+    def nonempty(self) -> "ExtraPage":
+        self.title = self.title.strip()
+        self.message = self.message.strip()
+        if not self.title and not self.message:
+            raise ValueError("Page must contain text")
+        return self
+
+
 class ScenarioCustomization(Contract):
+    pages: list[ExtraPage] = Field(default_factory=list[ExtraPage], max_length=5)
     meeting: MeetingPlan | None = None
     gift: GiftPlan | None = None
     opening: Opening | None = None
@@ -262,6 +298,75 @@ class RecipientReply(Contract):
         return self
 
 
+class MeetingDetails(Contract):
+    date: str = Field(default="", max_length=10)
+    time: str = Field(default="", max_length=5)
+    place: str = Field(default="", max_length=120)
+    location: MeetingLocation | None = None
+
+    @model_validator(mode="after")
+    def valid_details(self) -> "MeetingDetails":
+        if self.date:
+            validate_meeting_values({"date": self.date})
+        if self.time:
+            validate_meeting_values({"time": self.time})
+        self.place = self.place.strip()
+        return self
+
+    def allowed(self, fields: list[MeetingField]) -> bool:
+        return not (
+            ("date" not in fields and self.date)
+            or ("time" not in fields and self.time)
+            or ("place" not in fields and (self.place or self.location))
+        )
+
+    def complete(self, fields: list[MeetingField]) -> bool:
+        return all(
+            bool(getattr(self, field)) or (field == "place" and self.location is not None)
+            for field in fields
+        )
+
+
+class MeetingAgreement(Contract):
+    version: int = Field(ge=1)
+    status: Literal["pending", "confirmed", "cancelled"]
+    proposer: Literal["author", "recipient"]
+    fields: list[MeetingField] = Field(min_length=1, max_length=3)
+    details: MeetingDetails
+    updated_at: datetime
+
+    @classmethod
+    def initial(cls, plan: MeetingPlan, reply: RecipientReply, now: datetime) -> "MeetingAgreement":
+        fields: list[MeetingField] = [
+            field for field in ("date", "time", "place") if plan.owners.get(field) != "omitted"
+        ]
+        return cls(
+            version=1,
+            status="pending",
+            proposer="recipient",
+            fields=fields,
+            details=MeetingDetails(
+                date=reply.answers.get("date", "") if "date" in fields else "",
+                time=reply.answers.get("time", "") if "time" in fields else "",
+                place=reply.answers.get("place", "") if "place" in fields else "",
+                location=reply.location if "place" in fields else None,
+            ),
+            updated_at=now,
+        )
+
+
+class MeetingAction(Contract):
+    version: int = Field(ge=1)
+    action: Literal["propose", "confirm", "cancel"]
+    details: MeetingDetails | None = None
+
+    @model_validator(mode="after")
+    def valid_action(self) -> "MeetingAction":
+        if (self.action == "propose") != (self.details is not None):
+            raise ValueError("Details required only for a proposal")
+        return self
+
+
 class MediaView(Contract):
     id: UUID
     kind: Literal["image", "audio", "video"]
@@ -286,9 +391,11 @@ class InvitationView(Contract):
     opened_at: datetime | None
     response: RecipientReply | None
     responded_at: datetime | None
+    meeting_agreement: MeetingAgreement | None = None
 
 
 class AccessStatus(Contract):
+    server_time: datetime
     opens_at: datetime | None
     state: Literal["ready", "scheduled", "pin_required"]
     pin_question: str = ""
@@ -310,6 +417,7 @@ class PublicInvitation(Contract):
     attachments: list[MediaView]
     responded: bool
     expires_at: datetime
+    meeting_agreement: MeetingAgreement | None = None
 
 
 class AdminInvitation(Contract):

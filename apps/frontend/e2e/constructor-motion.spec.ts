@@ -39,7 +39,7 @@ test('compact constructor controls stay separated and native preview scroll chai
     const editor = document.querySelector('#constructor-editor') as HTMLElement
     editor.style.minHeight = '2400px'
   })
-  await page.setViewportSize({ width: 1280, height: 1100 })
+  await page.setViewportSize({ width: 1280, height: 1200 })
   await page.evaluate(() => {
     const grid = document.querySelector('.constructor-grid')!
     window.scrollTo({ top: grid.getBoundingClientRect().top + scrollY - 18, behavior: 'instant' })

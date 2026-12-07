@@ -12,6 +12,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.router import sessions
+from app.core.worker_health import pulse
 from app.db import Base
 from app.payments.stars_service import refund_update, settle
 
@@ -149,6 +150,7 @@ async def receipt_loop() -> None:
     while True:
         try:
             processed = await process_one()
+            pulse("receipts")
         except Exception:
             logger.warning("Stars receipt queue unavailable")
             processed = False

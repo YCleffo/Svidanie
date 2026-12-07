@@ -24,8 +24,10 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     telegram_bot_username: str = ""
     telegram_test_user_id: int = 0
+    telegram_api_test: bool = False
     telegram_stars_enabled: bool = False
     telegram_stars_refunds_enabled: bool = False
+    payment_credentials_key: SecretStr = SecretStr("")
     payment_mode: str = "disabled"
     payment_test_guard: str = ""
     payment_test_refunds_enabled: bool = False
@@ -33,6 +35,7 @@ class Settings(BaseSettings):
     yookassa_shop_id: str = ""
     yookassa_secret_key: str = ""
     payment_live_approved: bool = False
+    gift_certificates_live_enabled: bool = False
     payment_fiscal_external_confirmed: bool = False
     auth_cookie_secure: bool = True
     auth_origins: str = "http://localhost:8077,http://127.0.0.1:8077"

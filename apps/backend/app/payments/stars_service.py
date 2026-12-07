@@ -5,7 +5,6 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from aiogram import Bot
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.auth.router import sessions
 from app.auth.security import new_token
 from app.config import settings
+from app.core.telegram import make_bot
+from app.core.telegram_test import manual_test_environment
 from app.identity.models import Creator
 from app.identity.telegram_notifications import enqueue, schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
@@ -42,7 +43,10 @@ def enabled() -> bool:
         and settings.telegram_bot_token != "synthetic-test-token"
         and settings.telegram_bot_username
         and settings.auth_cookie_secure
-        and settings.deployment_mode == "production"
+        and (
+            (settings.deployment_mode == "production" and not settings.telegram_api_test)
+            or (settings.telegram_api_test and manual_test_environment(settings))
+        )
     )
 
 
@@ -69,6 +73,8 @@ async def locked_payment(
 
 
 def eligible(order: PaymentOrder, invitation: Invitation | None, now: datetime) -> bool:
+    if order.product == "gift_certificate":
+        return order.invitation_id is None and not order.benefits_revoked
     if (
         invitation is None
         or invitation.creator_id != order.creator_id
@@ -95,17 +101,19 @@ async def refresh_invoice(order_id: UUID, owner_id: UUID | None = None) -> Payme
         now = datetime.now(UTC)
         if payment.precheckout_id is not None:
             if payment.accepted_at and now - payment.accepted_at >= INVOICE_TTL:
-                order.status = "review"
+                order.status, order.confirmation_url = "review", None
+                order.updated_at = now
             return order
         if now - order.created_at >= INVOICE_TTL or not eligible(order, invitation, now):
             order.status, order.confirmation_url = "canceled", None
+            order.updated_at = now
             return order
         if order.confirmation_url:
             return order
         if not enabled():
             raise HTTPException(503, "Stars checkout unavailable")
         try:
-            async with asyncio.timeout(12), Bot(settings.telegram_bot_token) as bot:
+            async with asyncio.timeout(12), make_bot() as bot:
                 url = await create_invoice(bot, order, payment)
             parsed = urlsplit(url)
             if (
@@ -180,13 +188,16 @@ async def settle(*, user_id: int, payload: str, currency: str, amount: int, char
             order.status not in ("pending", "review")
             or payment.precheckout_id is None
             or not eligible(order, invitation, now)
-            or invitation is None
         ):
             order.status = "review"
             return False
+        if order.product == "gift_certificate":
+            order.status = "succeeded"
+            return True
+        assert invitation is not None
         if order.product == "publication":
             invitation.status, invitation.token = "published", new_token()
-            invitation.expires_at = now + timedelta(days=PUBLICATION_DAYS)
+            invitation.expires_at = now + timedelta(days=order.extension_days or PUBLICATION_DAYS)
             invitation.revision += 1
         elif not apply_addon(order, invitation, now):
             order.status = "review"
@@ -222,8 +233,6 @@ async def refund_confirmed(
 
         if await db.get(Creator, order.creator_id) is not None:
             await enqueue(db, order.creator_id, f"stars-refund:{order.id}", "stars_refund")
-        if order.status == "review":
-            order.status = "canceled"
     else:
         total = await recorded_refunds(db, order)
     operation = await db.scalar(

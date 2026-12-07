@@ -32,7 +32,12 @@ export function openingError(opening: Opening, opensAt: string, pin: string, exi
   if (opening.mode === 'scheduled' && opening.timing === 'on_open' && (!Number.isInteger(opening.delay_seconds) || opening.delay_seconds < 60 || opening.delay_seconds > 86400)) return 'Укажите таймер от 1 минуты до 24 часов.'
   return ''
 }
+export interface ExtraPage { title: string, message: string }
+export function visibleExtraPages(pages?: ExtraPage[]): ExtraPage[] {
+  return (pages ?? []).map(page => ({ title: page.title.trim(), message: page.message.trim() })).filter(page => page.title || page.message)
+}
 export interface ScenarioCustomization {
+  pages?: ExtraPage[]
   opening?: Opening | null
   meeting?: MeetingPlan | null
   gift?: GiftPlan | null
@@ -51,7 +56,9 @@ export function emptyCustomization(): ScenarioCustomization {
 }
 export function normalizeCustomization(value: ScenarioCustomization, images: string[]): ScenarioCustomization {
   const result = emptyCustomization()
-  if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null }
+  const pages = visibleExtraPages(value.pages)
+  if (pages.length) result.pages = pages
+  if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null, ...(value.meeting.negotiate ? { negotiate: true } : {}), ...((!value.meeting.owners.date || value.meeting.owners.date === 'recipient') && value.meeting.date_options?.length ? { date_options: [...new Set(value.meeting.date_options.filter(Boolean))] } : {}), ...((!value.meeting.owners.time || value.meeting.owners.time === 'recipient') && value.meeting.time_options?.length ? { time_options: [...new Set(value.meeting.time_options.filter(Boolean))] } : {}) }
   if (value.gift) result.gift = { kind: value.gift.kind, surprise: value.gift.surprise.trim(), handover: value.gift.handover.trim() }
   if (value.opening) result.opening = { ...value.opening, effect: value.opening.effect ?? 'confetti' }
   for (const [key, text] of Object.entries(value.titles)) if (text?.trim()) result.titles[key as RecipientStep] = text.trim()
@@ -104,6 +111,9 @@ export function collectAnswers(fields: readonly ChoiceKey[], answers: RecipientA
 
 export type ChoiceOwner = 'author' | 'recipient' | 'omitted'
 export interface MeetingPlan {
+  negotiate?: boolean
+  date_options?: string[]
+  time_options?: string[]
   owners: Partial<Record<ChoiceKey, ChoiceOwner>>
   values: RecipientAnswer
   location?: import('../types/invitations').MeetingLocation | null
@@ -121,6 +131,11 @@ export function defaultMeetingOptions(): ScenarioCustomization['options'] {
 }
 export function meetingPlanError(plan?: MeetingPlan | null): string {
   if (!plan) return ''
+  if (plan.negotiate && (['date', 'time', 'place'] as const).every(field => plan.owners[field] === 'omitted')) return 'Выбери хотя бы один пункт для согласования встречи.'
+  for (const options of [plan.date_options, plan.time_options]) {
+    const values = options?.filter(Boolean) ?? []
+    if (new Set(values).size !== values.length) return 'Удали повторяющиеся варианты даты или времени.'
+  }
   for (const field of choiceFields) {
     if (plan.owners[field.id] !== 'author') continue
     if (!plan.values[field.id]?.trim() && !(field.id === 'place' && plan.location)) return 'Заполни свой выбор: ' + field.label.toLowerCase() + '.'

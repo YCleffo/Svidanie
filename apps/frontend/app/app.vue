@@ -3,7 +3,7 @@ import CookieNotice from '~/components/layout/CookieNotice.vue'
 import LegalFooter from '~/components/layout/LegalFooter.vue'
 import BuildRecoveryNotice from '~/components/layout/BuildRecoveryNotice.vue'
 import { neutralBranding, type PublicBranding } from '#shared/types/branding'
-import { publicPage, siteOrigin, indexEnabled } from '#shared/utils/site-seo'
+import { publicPage, siteOrigin, indexEnabled, structuredPage } from '#shared/utils/site-seo'
 import { brandForeground, brandInk } from '#shared/utils/brand-color'
 
 const route = useRoute()
@@ -15,8 +15,11 @@ const origin = computed(() => siteOrigin(config.siteOrigin))
 const canonicalPath = computed(() => route.path.replace(/\/+$/, '') || '/')
 const seo = computed(() => publicPage(canonicalPath.value))
 const title = computed(() => seo.value?.title || branding.value.seoTitle || displayName.value)
+const indexable = computed(() => !!seo.value && indexEnabled(config.indexPublic, origin.value))
 const description = computed(() => seo.value?.description || branding.value.description)
+const jsonLd = computed(() => structuredPage(canonicalPath.value, origin.value, indexable.value, displayName.value, title.value, description.value))
 useHead(() => ({
+  script: jsonLd.value ? [{ key: 'public-page-schema', type: 'application/ld+json', innerHTML: jsonLd.value }] : [],
   htmlAttrs: { style: { '--site-brand-accent': branding.value.primaryColor } },
   title: title.value,
   titleTemplate: value => !value || value === displayName.value || value === branding.value.seoTitle ? (value || displayName.value) : value + ' — ' + displayName.value,
@@ -24,7 +27,7 @@ useHead(() => ({
     { name: 'description', content: seo.value ? description.value : displayName.value },
     { name: 'application-name', content: displayName.value },
     { name: 'apple-mobile-web-app-title', content: displayName.value },
-    { name: 'robots', content: seo.value && indexEnabled(config.indexPublic, origin.value) ? 'index, follow' : 'noindex, nofollow, noarchive' },
+    { name: 'robots', content: indexable.value ? 'index, follow' : 'noindex, nofollow, noarchive' },
     ...(seo.value ? [
       { property: 'og:site_name', content: displayName.value },
       { property: 'og:type', content: 'website' },

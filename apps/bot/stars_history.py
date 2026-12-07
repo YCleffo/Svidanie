@@ -6,6 +6,7 @@ import logging
 from aiogram import Bot
 from aiogram.types import StarTransaction, TransactionPartnerUser
 
+from app.core.worker_health import pulse
 from app.payments.stars_provider import CURRENCY, INVOICE_PAYLOAD_PREFIX
 from app.payments.stars_receipts import store_receipt
 
@@ -62,6 +63,7 @@ async def history_loop(bot: Bot) -> None:
     while True:
         try:
             await recover_recent(bot)
+            pulse("stars_history")
         except Exception:
             logger.warning("Stars history reconciliation deferred")
         await asyncio.sleep(300)

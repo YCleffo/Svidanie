@@ -8,7 +8,9 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+
+from backup import FILES, digest
 
 
 class MonitorArgs(argparse.Namespace):
@@ -19,6 +21,66 @@ class MonitorArgs(argparse.Namespace):
     backup_dir: Path | None
     project: str
     max_backup_hours: float
+    verify_backup: bool
+    docker_health: bool
+
+
+class NoRedirect(HTTPRedirectHandler):
+    def redirect_request(
+        self, req: Request, fp: object, code: int, msg: str, headers: object, newurl: str
+    ) -> None:
+        return None
+
+
+def backup_timestamp(folder: Path, project: str, full: bool) -> datetime:
+    data = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+    if data["project"] != project or data["format"] != 1 or set(data["files"]) != set(FILES):
+        raise ValueError("Invalid backup manifest")
+    created = datetime.strptime(data["created_at"], "%Y%m%dT%H%M%S%fZ").replace(tzinfo=UTC)
+    for name in FILES:
+        file = folder / name
+        entry = data["files"][name]
+        if not file.is_file() or file.stat().st_size != entry["bytes"] or entry["bytes"] <= 0:
+            raise ValueError("Backup file missing or truncated")
+        if full and digest(file) != entry["sha256"]:
+            raise ValueError("Backup checksum mismatch")
+    return created
+
+
+def docker_services(project: str) -> dict[str, bool]:
+    import subprocess
+
+    expected = ("postgres", "backend", "bot", "frontend", "nginx")
+    result: dict[str, bool] = {}
+    for service in expected:
+        try:
+            ids = subprocess.check_output(
+                [
+                    "docker",
+                    "ps",
+                    "-aq",
+                    "--filter",
+                    f"label=com.docker.compose.project={project}",
+                    "--filter",
+                    f"label=com.docker.compose.service={service}",
+                ],
+                text=True,
+                timeout=10,
+            ).split()
+            if len(ids) != 1:
+                result["docker_" + service] = False
+                continue
+            state = json.loads(
+                subprocess.check_output(
+                    ["docker", "inspect", "--format", "{{json .State}}", ids[0]], timeout=10
+                )
+            )
+            result["docker_" + service] = bool(
+                state.get("Running") and state.get("Health", {}).get("Status") == "healthy"
+            )
+        except Exception:
+            result["docker_" + service] = False
+    return result
 
 
 def check(args: MonitorArgs) -> bool:
@@ -39,10 +101,11 @@ def check(args: MonitorArgs) -> bool:
     ):
         raise ValueError("Canonical origin required")
     context = ssl.create_default_context(cafile=args.ca_file)
+    opener = build_opener(HTTPSHandler(context=context), NoRedirect())
     result: dict[str, bool | float] = {}
     for path in ("/healthz", "/api/health", "/api/ready"):
         try:
-            with urlopen(args.origin + path, timeout=5, context=context) as response:
+            with opener.open(args.origin + path, timeout=5) as response:
                 data = json.load(response)
                 result[path] = response.status == 200 and data.get("status") == "ok"
                 if path == "/api/ready":
@@ -72,18 +135,14 @@ def check(args: MonitorArgs) -> bool:
             for path in backup_dir.glob(args.project + "-*/manifest.json"):
                 if path.parent.name.endswith(".incomplete"):
                     continue
-                data = json.loads(path.read_text(encoding="utf-8"))
-                if data["project"] == args.project:
-                    manifests.append(
-                        datetime.strptime(data["created_at"], "%Y%m%dT%H%M%S%fZ").replace(
-                            tzinfo=UTC
-                        )
-                    )
+                manifests.append(backup_timestamp(path.parent, args.project, args.verify_backup))
             hours = (datetime.now(UTC) - max(manifests)).total_seconds() / 3600
             result["backup_age_hours"] = round(hours, 2)
             result["backup_ok"] = 0 <= hours <= args.max_backup_hours
         except Exception:
             result["backup_ok"] = False
+    if args.docker_health:
+        result.update(docker_services(args.project))
     print(json.dumps(result, sort_keys=True))
     return all(value for value in result.values() if isinstance(value, bool))
 
@@ -97,5 +156,11 @@ if __name__ == "__main__":
     parser.add_argument("--backup-dir", type=Path)
     parser.add_argument("--project", default="svidanie")
     parser.add_argument("--max-backup-hours", type=float, default=26)
+    parser.add_argument(
+        "--verify-backup", action="store_true", help="Hash backup files (potentially expensive)"
+    )
+    parser.add_argument(
+        "--docker-health", action="store_true", help="Check all five local Compose services"
+    )
     args = parser.parse_args(namespace=MonitorArgs())
     sys.exit(0 if check(args) else 1)

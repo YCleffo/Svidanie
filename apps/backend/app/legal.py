@@ -8,7 +8,7 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Date, DateTime, String, Text, Uuid, func, select
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -81,8 +81,14 @@ def safe_href(value: str) -> bool:
         return True
     try:
         parts = urlsplit(value)
+        _ = parts.port
         return bool(
-            (parts.scheme in {"http", "https"} and parts.hostname and not parts.username)
+            (
+                parts.scheme in {"http", "https"}
+                and parts.hostname
+                and parts.username is None
+                and parts.password is None
+            )
             or (parts.scheme == "mailto" and parts.path and not parts.netloc)
         )
     except ValueError:
@@ -162,6 +168,12 @@ class LegalView(LegalInput):
     published_at: datetime | None
 
     model_config = {"from_attributes": True}
+
+    @field_validator("body")
+    @classmethod
+    def safe_body(cls, value: str) -> str:
+        # Historical revisions may predate the current allowlist.
+        return sanitize_html(value)
 
 
 class LegalPage(BaseModel):

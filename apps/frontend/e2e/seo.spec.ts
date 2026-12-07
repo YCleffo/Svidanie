@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 
 const origin = process.env.E2E_SITE_ORIGIN || ''
 const enabled = process.env.E2E_INDEX_PUBLIC === 'true' && !!origin
-const publicRoutes = ['/', '/date', '/birthday', '/march-8', '/february-23', '/valentine', '/partners']
+const publicRoutes = ['/', '/date', '/birthday', '/march-8', '/february-23', '/valentine', '/new-year', '/partners']
 test('SSR public metadata, canonical URLs and sitemap use only configured origin', async ({ page, request }) => {
   const descriptions = new Set<string>()
   for (const path of publicRoutes) {
@@ -14,6 +14,11 @@ test('SSR public metadata, canonical URLs and sitemap use only configured origin
     expect(html).toContain('property="og:title"')
     expect(html).not.toContain('spoof.invalid')
     expect(html).not.toMatch(/property="og:url"[^>]+synthetic-ref/)
+    await expect(page.locator('script[type="application/ld+json"]')).toHaveCount(enabled ? 1 : 0)
+    if (enabled) {
+      const schema = JSON.parse((await page.locator('script[type="application/ld+json"]').textContent())!)
+      expect(schema['@graph'][1].url).toBe(origin + path)
+    }
     descriptions.add((await page.locator('meta[name=description]').getAttribute('content'))!)
     if (origin) {
       await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', origin + path)
@@ -52,6 +57,7 @@ test('private pages and API never expose social metadata or allow indexing', asy
     const html = await response.text()
     expect(html).not.toMatch(/property="og:(title|image|url|description)"/)
     expect(html).not.toContain('rel="canonical"')
+    expect(html).not.toContain('application/ld+json')
   }
   expect((await request.get('/api/public/invitations/' + token + '/access')).headers()['x-robots-tag']).toContain('noindex')
 })

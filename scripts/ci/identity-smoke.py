@@ -37,6 +37,10 @@ def req(
     expected: int = 200,
     origin: str = base,
 ) -> object:
+    # Exercise the actual proxy's 12 writes/minute limit without exhausting its
+    # shared sensitive-action bucket with a scripted burst of admin link changes.
+    if path.startswith("auth/telegram/") and method == "POST":
+        time.sleep(5.1)
     data = None if body is None else json.dumps(body).encode()
     request = Request(
         base + "/api/" + path,
@@ -229,6 +233,60 @@ if project == "svidanie-ci":
         "POST",
         {"login": os.environ["E2E_ADMIN_LOGIN"], "password": os.environ["E2E_ADMIN_PASSWORD"]},
     )
+    # The existing administrator must explicitly bind and confirm a Telegram identity.
+    admin_password = os.environ["E2E_ADMIN_PASSWORD"]
+    req(a, "auth/telegram", expected=401)
+    req(admin, "auth/telegram/challenge", "POST", {"password": "wrong"}, expected=401)
+    req(
+        admin,
+        "auth/telegram/challenge",
+        "POST",
+        {"password": admin_password},
+        expected=403,
+        origin="https://foreign.invalid",
+    )
+
+    def admin_link(telegram_id: int) -> str:
+        challenge_data = cast(
+            dict[str, object],
+            req(admin, "auth/telegram/challenge", "POST", {"password": admin_password}),
+        )
+        code = parse_qs(urlsplit(string_field(challenge_data, "url")).query)["start"][0][4:]
+        subprocess.run(
+            [
+                "docker",
+                "compose",
+                "-p",
+                project,
+                "exec",
+                "-T",
+                "backend",
+                "python",
+                "-c",
+                "import asyncio,sys; from app.auth.telegram_link import confirm_from_bot; from app.identity.security import TelegramIdentity; runner=asyncio.Runner(); user=TelegramIdentity(id=int(sys.argv[2]),first_name='Synthetic'); assert runner.run(confirm_from_bot(sys.argv[1],user)); assert not runner.run(confirm_from_bot(sys.argv[1],user)); runner.close()",
+                code,
+                str(telegram_id),
+            ],
+            check=True,
+        )
+        assert req_object(admin, "auth/telegram")["candidate_id"] == telegram_id
+        return string_field(challenge_data, "request_id")
+
+    binding_id = admin_link(987654321)
+    req(a, "auth/telegram/confirm", "POST", {"request_id": binding_id}, expected=401)
+    req(admin, "auth/telegram/confirm", "POST", {"request_id": binding_id})
+    assert req_object(admin, "auth/telegram")["telegram_id"] == 987654321
+    req(admin, "auth/telegram/confirm", "POST", {"request_id": binding_id}, expected=409)
+    binding_id = admin_link(123456789)
+    assert req_object(admin, "auth/telegram")["telegram_id"] == 987654321
+    req(admin, "auth/telegram/cancel", "POST", {"request_id": binding_id}, expected=204)
+    assert req_object(admin, "auth/telegram")["telegram_id"] == 987654321
+    binding_id = admin_link(123456789)
+    req(admin, "auth/telegram/confirm", "POST", {"request_id": binding_id})
+    assert req_object(admin, "auth/telegram")["telegram_id"] == 123456789
+    req(admin, "auth/telegram/unlink", "POST", {"password": admin_password})
+    assert req_object(admin, "auth/telegram")["telegram_id"] is None
+    print("ADMIN_TELEGRAM_LINK_SMOKE_PASS")
     admin_assets = req_list(admin, "admin/media")
     assert len(admin_assets) == 4
     images = req_object(admin, "admin/media?include_total=true&kind=image&limit=1&offset=1")

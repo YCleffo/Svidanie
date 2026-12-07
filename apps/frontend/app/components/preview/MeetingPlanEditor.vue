@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ChevronDown, Plus, X } from '@lucide/vue'
+import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
+import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
 import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
 import MeetingChoice from './MeetingChoice.vue'
@@ -19,6 +21,8 @@ function ensurePlan() {
 function owner(field: ChoiceKey, value: ChoiceOwner) {
   const current = ensurePlan()
   current.owners[field] = value
+  if (value !== 'recipient' && field === 'date') current.date_options = []
+  if (value !== 'recipient' && field === 'time') current.time_options = []
   if (value !== 'author') {
     current.values[field] = undefined
     if (field === 'place') current.location = null
@@ -59,12 +63,29 @@ function availablePresets(field: OptionField) {
 function removeOption(field: OptionField, index: number) {
   model.value.options[field]?.splice(index, 1)
 }
+function temporalOptions(field: 'date' | 'time') {
+  return plan.value[field === 'date' ? 'date_options' : 'time_options'] ?? []
+}
+function setTemporal(field: 'date' | 'time', index: number, value: string | undefined) {
+  const current = ensurePlan()
+  const key = field === 'date' ? 'date_options' : 'time_options'
+  const values = [...(current[key] ?? [])]
+  values[index] = value ?? ''
+  current[key] = values
+}
+function removeTemporal(field: 'date' | 'time', index: number) {
+  const current = ensurePlan()
+  const key = field === 'date' ? 'date_options' : 'time_options'
+  current[key] = temporalOptions(field).filter((_, i) => i !== index)
+}
 const issue = computed(() => meetingPlanError(model.value.meeting))
 </script>
 <template>
   <fieldset class="meeting-plan" :disabled="disabled">
     <legend>Детали встречи</legend>
     <p class="meeting-hint">Для каждого пункта выбери, кто его заполнит. Лишние пункты можно пропустить.</p>
+    <BaseSwitch :model-value="!!plan.negotiate" label="Согласовать встречу вместе" :disabled="disabled" @update:model-value="ensurePlan().negotiate = $event" />
+    <p v-if="plan.negotiate" class="meeting-hint">После ответа можно предложить другие дату, время и место. Встреча согласована только после подтверждения второй стороной.</p>
     <div v-for="field in choiceFields" :key="field.id" class="meeting-field">
       <div class="meeting-heading">
         <strong>{{ field.label }}</strong>
@@ -75,6 +96,15 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
         <BaseLocationPicker v-else-if="field.id === 'place'" :model-value="plan.values.place" :location="plan.location" :label="field.label" hide-label :placeholder="field.placeholder" :suggestions="model.options.place" @update:model-value="setValue('place', $event)" @update:location="ensurePlan().location = $event" />
         <MeetingChoice v-else-if="field.id === 'food' || field.id === 'drinks' || field.id === 'activity'" :field="field.id" :label="field.label" hide-label :placeholder="field.placeholder" :model-value="plan.values[field.id]" :options="model.options[field.id]" @update:model-value="setValue(field.id, $event)" />
       </template>
+      <details v-if="(field.id === 'date' || field.id === 'time') && (plan.owners[field.id] ?? 'recipient') === 'recipient'" class="meeting-list">
+        <summary>{{ field.label }} — свои варианты <ChevronDown :size="17" aria-hidden="true" /></summary>
+        <p class="meeting-hint">До 7 вариантов; получатель также может указать свой.</p>
+        <div v-for="(value, index) in temporalOptions(field.id)" :key="index" class="meeting-list-row">
+          <BaseTemporalPicker :model-value="value" :mode="field.id" :label="field.label + ' — вариант ' + (index + 1)" preserve-existing @update:model-value="setTemporal(field.id as 'date' | 'time', index, $event)" />
+          <BaseButton icon-only variant="secondary" :aria-label="'Удалить вариант ' + (index + 1)" @click="removeTemporal(field.id as 'date' | 'time', index)"><X :size="16" aria-hidden="true" /></BaseButton>
+        </div>
+        <BaseButton variant="secondary" :disabled="temporalOptions(field.id).length >= 7 || temporalOptions(field.id).some(value => !value)" block @click="setTemporal(field.id, temporalOptions(field.id).length, '')">Добавить вариант</BaseButton>
+      </details>
       <details v-if="plan.owners[field.id] !== 'omitted' && isOptionField(field.id)" class="meeting-list">
         <summary>{{ field.label }} — свои варианты <ChevronDown :size="17" aria-hidden="true" /></summary>
         <p class="meeting-hint">{{ field.id === 'place' ? 'Можно предложить несколько мест.' : 'Готовые варианты можно изменить или удалить. Получатель также может ввести свой ответ.' }}</p>
@@ -107,4 +137,5 @@ const issue = computed(() => meetingPlanError(model.value.meeting))
 .meeting-list-row { display: flex; gap: .5rem; margin-block: .5rem; }
 .meeting-list-row input { min-width: 0; flex: 1; }
 .meeting-list > button { width: 100%; margin-top: .5rem; justify-content: center; }
+.meeting-list-row > :first-child{flex:1;min-width:0}.meeting-list-row{align-items:center}
 </style>

@@ -3,6 +3,7 @@ import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
 import MeetingTiles from './MeetingTiles.vue'
 import BaseLocationPicker from '~/components/ui/BaseLocationPicker.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
+import MeetingCalendar from './MeetingCalendar.vue'
 import { Gift, Heart, MailOpen, RotateCcw, ArrowRight } from '@lucide/vue'
 import DecorativeBackground from './DecorativeBackground.vue'
 import OccasionMascot from './OccasionMascot.vue'
@@ -17,11 +18,14 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, visibleExtraPages, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
-type ExperienceStep = RecipientStep | 'media'
+type ExperienceStep = RecipientStep | 'media' | 'extra-page'
+const pageIndex = ref(0)
+const pages = computed(() => visibleExtraPages(props.settings.scenario?.pages))
+const currentPage = computed(() => pages.value[pageIndex.value])
 const step = ref<ExperienceStep>('opening')
 const opening = computed(() => props.settings.scenario?.opening)
 const previewAnswer = ref('')
@@ -93,12 +97,15 @@ let focusNext = false
 const progressSteps = computed<ExperienceStep[]>(() => {
   const steps: ExperienceStep[] = gift.value ? ['opening', 'message', 'gift', 'wish', 'finished'] : props.settings.mode === 'greeting' || props.answered ? ['opening', 'message', 'finished'] : ['opening', 'message', 'decision', 'preferences', 'accepted']
   if (mediaLayout.value.separate.length) steps.splice(2, 0, 'media')
+  if (pages.value.length) steps.splice(2, 0, 'extra-page')
   return steps
 })
-const progressTotal = computed(() => progressSteps.value.length + (progressSteps.value.includes('preferences') ? preferenceCount.value - 1 : 0))
+const progressTotal = computed(() => progressSteps.value.length + (progressSteps.value.includes('preferences') ? preferenceCount.value - 1 : 0) + Math.max(0, pages.value.length - 1))
 const progress = computed(() => {
   if (['accepted', 'declined', 'finished'].includes(step.value)) return progressTotal.value
-  return Math.max(1, progressSteps.value.indexOf(step.value) + 1) + (step.value === 'preferences' ? preferenceIndex.value : 0)
+  const index = progressSteps.value.indexOf(step.value)
+  const extra = progressSteps.value.indexOf('extra-page')
+  return Math.max(1, index + 1) + (step.value === 'preferences' ? preferenceIndex.value : 0) + (step.value === 'extra-page' ? pageIndex.value : extra >= 0 && index > extra ? pages.value.length - 1 : 0)
 })
 watch(step, async () => {
   if (props.embedded && !focusNext) return
@@ -123,13 +130,14 @@ function chooseGift(choice: string) {
   giftChoice.value = giftChoice.value === choice ? '' : choice
   customGiftChoice.value = ''
 }
-function title(fallback: string) { return (step.value === 'media' ? undefined : customization.value?.titles[step.value]?.trim()) || fallback }
+function title(fallback: string) { return (step.value === 'media' || step.value === 'extra-page' ? undefined : customization.value?.titles[step.value]?.trim()) || fallback }
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
 const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media ? [props.media] : [])])
-const stagePhoto = computed(() => step.value === 'media' ? undefined : mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value as RecipientStep]))
+const stagePhoto = computed(() => step.value === 'media' || step.value === 'extra-page' ? undefined : mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value as RecipientStep]))
 const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
 const mediaLayout = computed(() => splitMedia(generalMedia.value, customization.value?.media_layout))
 watch(() => mediaLayout.value.separate.length, count => { if (!count && step.value === 'media') step.value = 'message' })
+watch(() => pages.value.length, count => { if (!count && step.value === 'extra-page') step.value = 'message'; pageIndex.value = Math.max(0, Math.min(pageIndex.value, count - 1)) })
 const messageDraft = computed(() => ({ ...props.draft, title: customization.value?.titles.message?.trim() || props.draft.title }))
 const plan = computed(() => customization.value?.meeting)
 const fields = computed(() => props.settings.mode === 'invitation' ? choiceFields.filter(field => plan.value?.owners[field.id] !== 'omitted') : [])
@@ -194,9 +202,15 @@ function animateDecline() {
 }
 async function go(event: FlowEvent) {
   if (busy.value || refreshRequired.value) return
-  const logicalStep = step.value === 'media' ? 'message' : step.value
-  const next: ExperienceStep = step.value === 'message' && event === 'continue' && mediaLayout.value.separate.length ? 'media' : props.live && props.answered && props.settings.mode === 'invitation' && logicalStep === 'message' && event === 'continue' ? 'finished' : transition(logicalStep, event, props.settings)
+  if (event === 'continue' && step.value === 'extra-page' && pageIndex.value + 1 < pages.value.length) {
+    pageIndex.value++
+    focusPreference()
+    return
+  }
+  const logicalStep = step.value === 'media' || step.value === 'extra-page' ? 'message' : step.value
+  const next: ExperienceStep = step.value === 'message' && event === 'continue' && pages.value.length ? 'extra-page' : (step.value === 'message' || step.value === 'extra-page') && event === 'continue' && mediaLayout.value.separate.length ? 'media' : props.live && props.answered && props.settings.mode === 'invitation' && logicalStep === 'message' && event === 'continue' ? 'finished' : transition(logicalStep, event, props.settings)
   if (next === step.value) return
+  if (next === 'extra-page') pageIndex.value = 0
   if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   busy.value = true; error.value = ''; retryEvent.value = null
   const declineAnimation = next === 'declined' ? animateDecline() : undefined
@@ -274,6 +288,7 @@ function reset() {
   previewRun.value++
   step.value = 'opening'
   preferenceIndex.value = 0
+  pageIndex.value = 0
   answers.value = {}
   location.value = null
   giftChoice.value = ''
@@ -330,6 +345,13 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <MessageMedia :draft="messageDraft" :items="generalMedia" :layout="customization?.media_layout" :live="live" :active="active && !demoRunning" />
         <BaseButton :disabled="busy || refreshRequired" @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" /></BaseButton>
       </template>
+      <template v-else-if="step === 'extra-page' && currentPage">
+        <p class="eyebrow">Страница {{ pageIndex + 2 }} из {{ pages.length + 1 }}</p>
+        <h2>{{ currentPage.title || 'Для тебя' }}</h2>
+        <p v-if="currentPage.message" class="extra-page-text">{{ currentPage.message }}</p>
+        <BaseButton :disabled="busy || refreshRequired" block @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" aria-hidden="true" /></BaseButton>
+        <BaseButton variant="secondary" :disabled="busy" block @click="pageIndex > 0 ? (pageIndex--, focusPreference()) : step = 'message'">Назад</BaseButton>
+      </template>
       <template v-else-if="step === 'media'">
         <h2>Для тебя</h2>
         <LocalMediaPreview v-for="item in mediaLayout.separate" :key="item.url" :media="item" :active="active && !demoRunning" data-media-placement="step" />
@@ -376,7 +398,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <p v-if="!currentField && !fields.length">Детали встречи можно обсудить позже.</p>
         <div v-if="currentFields.length" :key="currentFields[0]?.id" class="recipient-preference" :data-preference="currentFields[0]?.id">
           <template v-for="field in currentFields" :key="field.id">
-          <BaseTemporalPicker v-if="field.type === 'date' || field.type === 'time'" v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
+          <template v-if="field.type === 'date' || field.type === 'time'">
+            <div v-if="(field.type === 'date' ? plan?.date_options : plan?.time_options)?.length" class="gift-options" :aria-label="'Варианты: ' + field.label">
+              <BaseButton v-for="option in (field.type === 'date' ? plan?.date_options : plan?.time_options)" :key="option" variant="secondary" :aria-pressed="answers[field.id] === option" @click="answers[field.id] = option">{{ option }}</BaseButton>
+            </div>
+            <BaseTemporalPicker v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
+          </template>
           <template v-else-if="field.id === 'place'">
             <MeetingTiles field="place" :options="customization?.options.place" :model-value="answers.place" :legacy="!plan" @update:model-value="selectPlace" />
             <BaseLocationPicker v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :required="!plan && !location" />
@@ -391,11 +418,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       </form>
       <template v-else-if="step === 'accepted'">
         <div class="recipient-symbol"><Heart :size="48" /></div>
-        <h2>{{ title('До встречи!') }}</h2><p>Вот что получилось выбрать.</p>
+        <h2>{{ plan?.negotiate ? 'Предложение отправлено' : title('До встречи!') }}</h2><p>{{ plan?.negotiate ? 'Дождись подтверждения деталей встречи или предложи изменения.' : 'Вот что получилось выбрать.' }}</p>
         <dl v-if="Object.keys(summary).length" class="recipient-summary">
           <template v-for="field in fields" :key="field.id"><template v-if="summary[field.id]"><dt>{{ field.label }}</dt><dd>{{ displayValue(field.id) }}</dd></template></template>
         </dl>
         <LocationLinks v-if="finalLocation || summary.place" :location="finalLocation" :place="summary.place" />
+        <MeetingCalendar v-if="live && !plan?.negotiate && summary.date && summary.time" :details="{ date: summary.date, time: summary.time, place: summary.place ?? '', location: finalLocation ?? null }" :version="0" />
       </template>
       <template v-else-if="step === 'declined'"><h2>{{ title('Спасибо за ответ') }}</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
@@ -450,4 +478,8 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 .opening-envelope[data-opening=true] .opening-envelope-paper{translate:0 -52px}
 .opening-countdown{font-size:2rem;font-variant-numeric:tabular-nums;font-weight:750}
 @media(prefers-reduced-motion:reduce){.opening-envelope-paper{transition:none}}
+</style>
+
+<style scoped>
+.extra-page-text{white-space:pre-wrap;overflow-wrap:anywhere;max-width:100%;text-align:center}
 </style>

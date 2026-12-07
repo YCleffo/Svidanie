@@ -27,6 +27,8 @@ test('all effect previews animate by default, pause together and magnetically fo
   await expect.poll(() => snow.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0)).toBeGreaterThan(.25)
   const move = await snow.evaluate(el => parseFloat(getComputedStyle(el).translate))
   expect(move).toBeLessThanOrEqual(1.5)
+  // Once the motion settles, the hint must be released while the hover stays active.
+  await expect.poll(() => snow.evaluate(el => el.style.willChange)).not.toContain('translate')
   expect(await options.evaluateAll(elements => {
     const boxes = elements.map(el => el.getBoundingClientRect())
     return boxes.some((a, i) => boxes.slice(i + 1).some(b => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top))

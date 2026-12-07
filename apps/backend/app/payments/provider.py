@@ -5,9 +5,10 @@ from uuid import UUID
 import httpx
 from pydantic import ValidationError
 
-from app.config import settings
-from app.core.telegram_test import manual_test_payments
+from app.config import Settings, settings
+from app.core.telegram_test import TEST_GUARD, manual_test_environment
 from app.payments.contracts import Mode, ProviderPayment
+from app.payments.credentials import runtime_config
 from app.payments.models import PaymentOrder
 
 API = "https://api.yookassa.ru/v3/payments"
@@ -17,24 +18,25 @@ class ProviderUnavailable(Exception):
     pass
 
 
-def mode() -> Mode:
-    value = settings.payment_mode
+def configured_mode(config: Settings) -> Mode:
+    value = config.payment_mode
     if (
         value == "mock"
-        and settings.deployment_mode == "local"
-        and settings.payment_test_guard == "isolated-ci-only"
-        and settings.telegram_bot_token == "synthetic-test-token"
+        and config.deployment_mode == "local"
+        and config.payment_test_guard == "isolated-ci-only"
+        and config.telegram_bot_token == "synthetic-test-token"
     ):
         return "mock"
-    if manual_test_payments(settings):
-        return "mock"
+    if config.payment_test_guard == TEST_GUARD and not manual_test_environment(config):
+        return "disabled"
     try:
-        origin = urlsplit(settings.payment_return_origin)
+        origin = urlsplit(config.payment_return_origin)
+        _ = origin.port
     except ValueError:
         return "disabled"
     configured = bool(
-        settings.yookassa_shop_id
-        and settings.yookassa_secret_key
+        config.yookassa_shop_id
+        and config.yookassa_secret_key
         and origin.scheme == "https"
         and origin.hostname
         and not origin.username
@@ -43,20 +45,34 @@ def mode() -> Mode:
         and not origin.query
         and not origin.fragment
     )
-    if configured and value == "yookassa_test" and settings.yookassa_secret_key.startswith("test_"):
+    if (
+        configured
+        and value == "yookassa_test"
+        and config.deployment_mode == "local"
+        and config.yookassa_secret_key.startswith("test_")
+    ):
         return "yookassa_test"
     if (
         configured
         and value == "yookassa_live"
-        and settings.yookassa_secret_key.startswith("live_")
-        and settings.auth_cookie_secure
-        and settings.payment_return_origin.rstrip("/")
-        in {item.strip().rstrip("/") for item in settings.auth_origins.split(",")}
-        and settings.payment_live_approved
-        and settings.payment_fiscal_external_confirmed
+        and config.deployment_mode == "production"
+        and config.yookassa_secret_key.startswith("live_")
+        and config.auth_cookie_secure
+        and config.payment_return_origin.rstrip("/")
+        in {item.strip().rstrip("/") for item in config.auth_origins.split(",")}
+        and config.payment_live_approved
+        and config.payment_fiscal_external_confirmed
     ):
         return "yookassa_live"
     return "disabled"
+
+
+def mode() -> Mode:
+    return configured_mode(settings)
+
+
+async def runtime_mode() -> Mode:
+    return configured_mode(await runtime_config())
 
 
 def amount_text(minor: int) -> str:
@@ -109,18 +125,25 @@ def payload(order: PaymentOrder) -> dict[str, object]:
     }
 
 
-async def call(method: str, order: PaymentOrder, payment_id: UUID | None = None) -> ProviderPayment:
+async def call(
+    method: str,
+    order: PaymentOrder,
+    payment_id: UUID | None = None,
+    *,
+    config: Settings | None = None,
+) -> ProviderPayment:
+    config = config if config is not None else await runtime_config()
     if (
         method not in ("GET", "POST")
         or (method == "GET") != (payment_id is not None)
-        or mode() != order.mode
+        or configured_mode(config) != order.mode
         or order.mode not in ("yookassa_test", "yookassa_live")
-        or order.shop_id != settings.yookassa_shop_id
+        or order.shop_id != config.yookassa_shop_id
     ):
         raise ProviderUnavailable
     try:
         async with httpx.AsyncClient(
-            auth=(settings.yookassa_shop_id, settings.yookassa_secret_key),
+            auth=(config.yookassa_shop_id, config.yookassa_secret_key),
             timeout=15,
             follow_redirects=False,
             trust_env=False,

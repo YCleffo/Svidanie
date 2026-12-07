@@ -9,6 +9,7 @@ from sqlalchemy import select
 
 from app.auth.router import sessions
 from app.catalog.contracts import Choice
+from app.core.worker_health import pulse
 from app.identity.models import Creator
 from app.invitations.contracts import RecipientReply
 from app.invitations.models import Invitation
@@ -75,6 +76,8 @@ async def notify_one(bot: Bot) -> None:
                 if row.response
                 else "Получен ответ на вашу открытку. Откройте личный кабинет."
             )
+            if row.meeting_agreement is not None:
+                text = "Получатель предложил детали встречи. Подтвердите их или предложите изменения в личном кабинете."
             await asyncio.wait_for(
                 bot.send_message(
                     creator.telegram_id,
@@ -99,6 +102,7 @@ async def notification_loop(bot: Bot) -> None:
     while True:
         try:
             await notify_one(bot)
+            pulse("notifications")
         except Exception:
             logger.warning("Notification worker temporarily unavailable")
         await asyncio.sleep(5)

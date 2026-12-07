@@ -63,6 +63,8 @@
 .draft-recovery-bar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; min-width: 0; min-height: 44px; margin: 0; }
 .draft-recovery-bar .demo-note { margin: 0; text-align: right; }
 @media (max-width: 759px) { .constructor-heading { gap: 4px; margin-bottom: 12px; } .draft-recovery-bar { width: 100%; justify-content: space-between; } .draft-recovery-bar .demo-note { text-align: left; } }
+.draft-tools { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; margin-bottom:12px; }
+.draft-history-actions { display:flex; gap:8px; }
 .draft-recovery-bar .ui-button { flex: 0 0 auto; padding-inline: 8px; font-size: .78rem; min-height: 44px; }
 .step-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; margin: 24px 0; }
 .step-list li { display: flex; flex-direction: column; align-items: center; gap: 7px; color: var(--muted); font-size: .75rem; text-align: center; }

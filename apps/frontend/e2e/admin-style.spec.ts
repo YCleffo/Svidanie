@@ -29,7 +29,7 @@ for (const width of [320, 800, 1280]) {
     }
     await expect(page.locator('.admin-brand .brand-icon')).toHaveCSS('width', '88px')
 
-    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(15)
+    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(16)
     if (width >= 800) {
       await expect(nav).toHaveCSS('scrollbar-width', 'auto')
       await expect(nav).toHaveCSS('scrollbar-color', 'auto')
@@ -175,7 +175,7 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.navBottom + 1)
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.footerTop)
       expect(boxes.footerBottom).toBeLessThanOrEqual(viewport.height + 1)
-      await expect(nav.getByRole('link')).toHaveCount(15)
+      await expect(nav.getByRole('link')).toHaveCount(16)
       if (collapsed) {
         const profile = page.locator('.admin-profile')
         await expect(profile).toHaveCSS('border-top-width', '0px')
@@ -184,7 +184,7 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
           const rect = el.getBoundingClientRect()
           return { width: rect.width, height: rect.height, center: rect.left + rect.width / 2 }
         }))
-        expect(squares).toHaveLength(18)
+        expect(squares).toHaveLength(19)
         for (const square of squares) {
           expect(Math.abs(square.width - square.height)).toBeLessThanOrEqual(.1)
           expect(Math.abs(square.width - squares[0]!.width)).toBeLessThanOrEqual(.1)
@@ -243,7 +243,7 @@ test('admin login and read-only metrics stay static on hover', async ({ page }) 
   await expect(login).toHaveCSS('translate', 'none')
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
   await page.route('**/api/admin/overview', route => route.fulfill({ json: { accounts: 2, active_accounts: 2, active_sessions: 1, audit_events: 0, branding_revision: 1 } }))
-  await page.route('**/api/admin/analytics?*', route => route.fulfill({ json: { start: '2026-01-01', end_exclusive: '2026-02-01', daily: [], funnel: { created: 0, published: 0, opened: 0, accepted: 0, declined: 0, finished: 0 }, live_minor: 0, test_minor: 0, live_refunded_minor: 0, test_refunded_minor: 0, live_paid: 0, test_paid: 0, creators: 0, pending: 0, review: 0, stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0 } }))
+  await page.route('**/api/admin/analytics?*', route => route.fulfill({ json: { start: '2026-01-01', end_exclusive: '2026-02-01', daily: [], funnel: { created: 0, checkout: 0, paid: 0, paid_test: 0, published: 0, opened: 0, accepted: 0, declined: 0, finished: 0 }, templates: [], active_creators: 0, live_minor: 0, test_minor: 0, live_refunded_minor: 0, test_refunded_minor: 0, live_paid: 0, test_paid: 0, creators: 0, pending: 0, review: 0, stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0 } }))
   await page.goto('/admin')
   const metric = page.locator('.admin-metric').first()
   await expect(metric).toBeVisible()

@@ -118,9 +118,10 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     const adminPage = await admin.newPage()
     await adminPage.goto('/admin/payments')
     await expect(adminPage.getByRole('heading', { name: 'Платежи' })).toBeVisible()
-    await expect(adminPage.getByText('mock · ' + order.id, { exact: true })).toBeVisible()
+    await expect(adminPage.getByText('CI — имитация · ' + order.id, { exact: true })).toBeVisible()
     expect((await request.get('/api/admin/payments')).status()).toBe(401)
-    await adminPage.getByLabel('Цена в копейках').fill(String(config.tariff.amount_minor))
+    const publication = adminPage.locator('section').filter({ has: adminPage.getByRole('heading', { name: 'Тариф публикации', exact: true }) })
+    await publication.getByLabel('Цена в копейках', { exact: true }).fill(String(config.tariff.amount_minor))
     await adminPage.getByRole('button', { name: 'Сохранить тариф' }).click()
     await expect(adminPage.getByText('Тариф сохранён.')).toBeVisible()
   } finally {

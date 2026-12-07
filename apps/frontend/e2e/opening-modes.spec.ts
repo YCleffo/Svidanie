@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 
 test('five opening modes work in the constructor preview', async ({ page }) => {
@@ -9,7 +10,7 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await expect(editor.locator('.option-button')).toHaveCount(5)
   async function preview() {
     await page.getByRole('button', { name: 'Далее' }).click()
-    await page.getByRole('button', { name: 'Посмотреть глазами получателя' }).click()
+    await openScenarioPreview(page)
   }
   async function edit() {
     await page.getByRole('button', { name: 'Вернуться к редактированию' }).click()

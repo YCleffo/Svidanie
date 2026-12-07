@@ -36,6 +36,11 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect(after.live_minor).toBe(before.live_minor)
     expect(after.test_minor - before.test_minor).toBe(order.amount_minor)
     expect(after.test_paid - before.test_paid).toBe(1)
+    expect(after.funnel.checkout - before.funnel.checkout).toBe(1)
+    expect(after.funnel.paid_test - before.funnel.paid_test).toBe(1)
+    expect(after.funnel.paid).toBe(before.funnel.paid)
+    expect(after.templates.reduce((sum, row) => sum + row.funnel.created, 0)).toBe(after.funnel.created)
+    expect(after.templates.reduce((sum, row) => sum + row.funnel.paid_test, 0)).toBe(after.funnel.paid_test)
     expect(after.daily).toHaveLength(7)
     expect(after.daily.reduce((sum, day) => sum + day.test_minor, 0)).toBe(after.test_minor)
     for (const key of ['created', 'published', 'opened', 'accepted'] as const) expect(after.funnel[key] - before.funnel[key]).toBe(1)
@@ -53,7 +58,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     await page.goto('/admin')
     await expect(page.getByRole('heading', { name: 'Обзор', exact: true })).toBeVisible()
     await page.getByRole('combobox', { name: /Период/ }).selectOption('7')
-    await expect(page.getByRole('button', { name: 'Скачать CSV' })).toBeEnabled()
+    await expect(page.getByRole('button', { name: 'Скачать CSV', exact: true })).toBeEnabled()
     await page.getByRole('link', { name: 'Пользователи' }).click()
     await page.getByLabel('UUID пользователя').fill(id)
     await page.getByRole('button', { name: 'Найти' }).click()
@@ -87,6 +92,7 @@ test('analytics separates mock revenue, filters records and revokes creator sess
     expect(final.live_minor).toBe(before.live_minor)
     expect(final.live_refunded_minor).toBe(before.live_refunded_minor)
     expect(final.test_minor).toBe(after.test_minor)
+    expect(final.funnel.paid_test).toBe(after.funnel.paid_test)
     expect(final.test_refunded_minor - after.test_refunded_minor).toBe(order.amount_minor)
     expect((await request.get(path)).status()).toBe(404)
   } finally { await creator.close() }
@@ -111,7 +117,7 @@ for (const width of [320, 379, 483, 1280, 1920]) {
         start: daily[0]!.day, end_exclusive: new Date(Date.UTC(2026, 0, days + 1)).toISOString().slice(0, 10),
         creators: 3, live_minor: 12000, test_minor: 6000, live_paid: 2, test_paid: 1,
         live_refunded_minor: 0, test_refunded_minor: 0, stars_xtr: 0, stars_paid: 0, stars_refunded_xtr: 0,
-        pending: 0, review: 0, funnel: { created: 8, published: 6, opened: 4, accepted: 2, declined: 1, finished: 0 }, daily,
+        pending: 0, review: 0, funnel: { created: 8, checkout: 0, paid: 0, paid_test: 0, published: 6, opened: 4, accepted: 2, declined: 1, finished: 0 }, templates: [], active_creators: 0, daily,
       } satisfies AdminAnalytics })
     })
     await page.goto('/admin')

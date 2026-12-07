@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
@@ -13,7 +14,7 @@ test('author and recipient can independently plan a meeting', async ({ page }) =
   await plan.getByLabel('Время', { exact: true }).fill('19:30')
   await plan.getByRole('radiogroup', { name: 'Кто выбирает: Место' }).getByText('Пропустить').click()
   await page.getByRole('button', { name: 'Далее' }).click()
-  await page.getByRole('button', { name: 'Посмотреть глазами получателя' }).click()
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   await preview.getByRole('button', { name: 'Продолжить' }).click()

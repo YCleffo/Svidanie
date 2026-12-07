@@ -2,6 +2,7 @@
 import BasePasswordField from '~/components/ui/BasePasswordField.vue'
 import DecorativeBackground from '~/components/preview/DecorativeBackground.vue'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
+import MeetingAgreementPanel from '~/components/preview/MeetingAgreementPanel.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import { Clock, LockKeyhole } from '@lucide/vue'
@@ -35,6 +36,7 @@ function showLoadError(caught: unknown) {
     : 'Не удалось загрузить открытку. Проверьте подключение к интернету и попробуйте снова.'
 }
 const submitted = ref(false)
+const submittedMeeting = ref(false)
 const access = ref<InvitationAccess | null>(null)
 const pin = ref('')
 const unlocking = ref(false)
@@ -42,6 +44,10 @@ const unlockError = ref('')
 const pinDigits = computed(() => access.value?.pin_digits ?? 6)
 const validPin = computed(() => /^[0-9]+$/.test(pin.value) && pin.value.length === pinDigits.value)
 const now = ref(0)
+let serverClock: { epoch: number, anchor: number } | null = null
+function estimatedNow() {
+  return serverClock ? serverClock.epoch + performance.now() - serverClock.anchor : Date.now()
+}
 const remaining = computed(() => Math.max(0, Math.ceil((Date.parse(access.value?.opens_at ?? '') - now.value) / 1000) || 0))
 const countdown = computed(() => [Math.floor(remaining.value / 3600), Math.floor(remaining.value / 60) % 60, remaining.value % 60].map(value => String(value).padStart(2, '0')).join(':'))
 let clock: ReturnType<typeof setInterval> | undefined
@@ -88,6 +94,9 @@ async function load() {
     }
     const result = await $fetch<InvitationAccess>(api + '/access', requestOptions)
     if (disposed) return
+    const serverTime = Date.parse(result.server_time ?? '')
+    serverClock = Number.isFinite(serverTime) ? { epoch: serverTime, anchor: performance.now() } : null
+    now.value = estimatedNow()
     access.value = result
     if (result.state === 'ready') {
       const invitation = await $fetch<PublicInvitation>(api, requestOptions)
@@ -98,18 +107,21 @@ async function load() {
   } catch (err) { if (!disposed) showLoadError(err) }
   finally { inFlight = false; if (!disposed) loading.value = false }
 }
+function tick() {
+  if (document.hidden || disposed) return
+  now.value = estimatedNow()
+  if (access.value?.state === 'scheduled' && access.value.opens_at && !remaining.value && !loading.value && !error.value && autoCheckedAt !== access.value.opens_at) {
+    autoCheckedAt = access.value.opens_at
+    void load()
+  }
+}
 onMounted(() => {
-  now.value = Date.now()
+  now.value = estimatedNow()
   void load()
-  clock = setInterval(() => {
-    now.value = Date.now()
-    if (access.value?.state === 'scheduled' && access.value.opens_at && !remaining.value && !loading.value && !error.value && autoCheckedAt !== access.value.opens_at) {
-      autoCheckedAt = access.value.opens_at
-      void load()
-    }
-  }, 1000)
+  clock = setInterval(tick, 1000)
+  document.addEventListener('visibilitychange', tick)
 })
-onBeforeUnmount(() => { disposed = true; pin.value = ''; if (clock) clearInterval(clock) })
+onBeforeUnmount(() => { disposed = true; pin.value = ''; if (clock) clearInterval(clock); document.removeEventListener('visibilitychange', tick) })
 async function unlock() {
   if (unlocking.value || !validPin.value) return
   unlocking.value = true; unlockError.value = ''
@@ -140,6 +152,7 @@ async function opened() {
 async function reply(payload: RecipientReply) {
   await $fetch(api + '/reply', { ...requestOptions, method: 'POST', body: payload })
   submitted.value = true
+  submittedMeeting.value = payload.decision === 'accepted' && !!data.value?.content.scenario?.meeting?.negotiate
 }
 </script>
 <template>
@@ -169,6 +182,7 @@ async function reply(payload: RecipientReply) {
       <BaseNotice v-if="data.responded" kind="info">Ответ на эту открытку уже сохранён.</BaseNotice>
       <RecipientExperience :draft="draft" :settings="data.content" :media="null" :attachments="attachments" :live="true" :answered="data.responded" :open-request="opened" :reply-request="reply" />
       <p v-if="submitted" role="status">Ответ сохранён.</p>
+      <MeetingAgreementPanel v-if="data.meeting_agreement || submittedMeeting" :initial="data.meeting_agreement" :endpoint="api + '/meeting'" side="recipient" />
     </template>
   </main>
   </div>

@@ -38,10 +38,27 @@ def account_view(account: Account) -> AdminView:
     )
 
 
+async def verify_session(db: AsyncSession, actor: AccountView) -> None:
+    if actor.session_hash is None:
+        raise HTTPException(401, "Authentication required")
+    valid = await db.scalar(
+        select(Session.token_hash)
+        .where(
+            Session.token_hash == actor.session_hash,
+            Session.account_id == actor.id,
+            Session.expires_at > datetime.now(UTC),
+        )
+        .with_for_update()
+    )
+    if valid is None:
+        raise HTTPException(401, "Authentication required")
+
+
 async def verify_actor(db: AsyncSession, actor: AccountView) -> None:
     account = await db.scalar(select(Account).where(Account.id == actor.id).with_for_update())
     if account is None or not account.active or account.role != "admin":
         raise HTTPException(403, "Access denied")
+    await verify_session(db, actor)
 
 
 @router.get("/overview")
@@ -112,6 +129,7 @@ async def change_status(account_id: UUID, payload: AdminStatus, actor: Actor) ->
         admin = accounts_by_id.get(actor.id)
         if admin is None or not admin.active or admin.role != "admin":
             raise HTTPException(403, "Access denied")
+        await verify_session(db, actor)
         account = accounts_by_id.get(account_id)
         if account is None:
             raise HTTPException(404, "Account not found")
@@ -144,6 +162,7 @@ async def lock_other_account(db: AsyncSession, actor: AccountView, account_id: U
     admin = accounts_by_id.get(actor.id)
     if admin is None or not admin.active or admin.role != "admin":
         raise HTTPException(403, "Access denied")
+    await verify_session(db, actor)
     account = accounts_by_id.get(account_id)
     if account is None:
         raise HTTPException(404, "Account not found")

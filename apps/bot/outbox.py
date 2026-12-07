@@ -7,13 +7,19 @@ from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
 from sqlalchemy import select
 
 from app.auth.router import sessions
+from app.core.worker_health import pulse
 from app.identity.models import Creator
 from app.identity.telegram_notifications import TelegramNotification
+from app.invitations.delivery import deliver_scheduled
 from app.invitations.models import Invitation
+from app.invitations.reminders import deliver_reminder
 
 logger = logging.getLogger(__name__)
 
 MESSAGES = {
+    "meeting_proposal": "Получено новое предложение встречи. Проверьте согласование в личном кабинете.",
+    "meeting_confirmed": "Получатель подтвердил детали встречи.",
+    "meeting_cancelled": "Получатель отменил согласование встречи.",
     "stars_refund": "Возврат Telegram Stars подтверждён. Проверьте историю платежей в Lovrenta.",
     "published": "💌 Оплата подтверждена. Ваша открытка опубликована!",
     "opened": "💌 Вашу открытку открыли.",
@@ -82,6 +88,9 @@ async def outbox_loop(bot: Bot) -> None:
     while True:
         try:
             await deliver_one(bot)
+            await deliver_scheduled(bot)
+            await deliver_reminder(bot)
+            pulse("outbox")
         except Exception:
             logger.warning("Telegram outbox unavailable")
         await asyncio.sleep(3)

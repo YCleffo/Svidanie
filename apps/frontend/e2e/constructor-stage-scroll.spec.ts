@@ -1,9 +1,10 @@
 import { expect, test } from '@playwright/test'
 
-for (const width of [390, 1280]) {
+for (const width of [320, 390, 1280, 1920]) {
   test('wizard navigation returns to the new stage at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.emulateMedia({ reducedMotion: 'no-preference' })
+    await page.route('**/api/identity/me', route => route.fulfill({ status: 401, json: {} }))
     await page.goto('/constructor?category=meeting')
     await page.evaluate(() => document.fonts.ready)
     const editor = page.locator('#constructor-editor')
@@ -40,7 +41,17 @@ for (const width of [390, 1280]) {
     await expect(editor.getByLabel('Имя получателя')).toHaveValue('Саша')
     await next.click()
     await verifyStage(2)
-    await editor.getByRole('button', { name: 'К оформлению' }).click()
-    await verifyStage(0)
+    const proceed = editor.getByRole('button', { name: 'Далее к оформлению' })
+    await proceed.scrollIntoViewIfNeeded()
+    const beforeDialog = await page.evaluate(() => scrollY)
+    await proceed.click()
+    const dialog = page.getByRole('dialog', { name: 'Войти через Telegram' })
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByRole('link', { name: 'Войти через Telegram' })).toHaveAttribute('href', '/account')
+    await dialog.getByRole('button', { name: 'Продолжить редактирование' }).click()
+    await expect(dialog).toBeHidden()
+    await expect(proceed).toBeFocused()
+    await expect(steps.locator('[aria-current=step]')).toHaveText(/Предпросмотр/)
+    await expect.poll(async () => Math.abs(await page.evaluate(() => scrollY) - beforeDialog)).toBeLessThanOrEqual(2)
   })
 }

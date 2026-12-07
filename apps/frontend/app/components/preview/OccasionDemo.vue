@@ -37,6 +37,7 @@ async function syncPlayback() {
   element.muted = true
   try {
     await element.play()
+    if (!shouldPlay.value || video.value !== element) element.pause()
     if (id === attempt) blocked.value = false
   } catch (error) {
     if (id === attempt && shouldPlay.value && !(error instanceof DOMException && error.name === 'AbortError')) blocked.value = true

@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.invitations.models import Invitation
 from app.payments.addons import revoke_addon
 from app.payments.contracts import ProviderPayment
+from app.payments.gift_entitlements import revoke_gift
 from app.payments.models import FinanceEvent, PaymentOrder
 from app.payments.provider import matches
 
@@ -77,13 +78,23 @@ async def record_refund(
             )
         )
     if total == order.amount_minor and total > previous:
-        if order.product == "publication":
+        if order.product == "gift_certificate":
+            await revoke_gift(db, order)
+        elif order.product == "publication":
             order.benefits_revoked = True
-            if invitation is not None and invitation.status == "published":
+            if (
+                order.status == "succeeded"
+                and invitation is not None
+                and invitation.status == "published"
+            ):
                 invitation.status = "revoked"
                 invitation.revision += 1
         else:
             await revoke_addon(db, order, invitation)
+    # A fully refunded payment that never granted benefits must release its
+    # draft/add-on reservation. Successful publications keep their history.
+    if total == order.amount_minor and order.benefits_revoked and order.status != "succeeded":
+        order.status, order.confirmation_url = "canceled", None
     return total
 
 

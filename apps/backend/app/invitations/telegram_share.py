@@ -6,7 +6,6 @@ from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from aiogram import Bot
 from aiogram.types import (
     InlineQueryResultArticle,
     InlineQueryResultPhoto,
@@ -25,6 +24,7 @@ from sqlalchemy import Select, select
 from app.auth.router import same_origin, sessions
 from app.branding.models import Branding
 from app.config import settings
+from app.core.telegram import make_bot
 from app.identity.models import Creator
 from app.identity.router import CreatorView, enabled, me
 from app.invitations.access import waiting
@@ -228,7 +228,7 @@ async def prepare_share(
     else:
         result = share_article(invitation_id, url, kind, brand_name)
     try:
-        async with Bot(settings.telegram_bot_token) as bot:
+        async with make_bot() as bot:
             prepared = await bot.save_prepared_inline_message(
                 user_id=telegram_id,
                 result=result,

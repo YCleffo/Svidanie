@@ -13,10 +13,12 @@ import { occasionContent } from '#shared/utils/occasion-landing'
 import { occasionKind, occasionPalette, preferredTheme, occasionForAudience, categoryVisible } from '#shared/utils/occasion-palette'
 
 const route = useRoute()
-const occasion: Record<string, string> = { '/date': 'meeting', '/meeting': 'meeting', '/birthday': 'birthday', '/dr': 'birthday', '/march-8': 'spring', '/8marta': 'spring', '/february-23': 'february-23', '/valentine': 'valentine' }
+const occasion: Record<string, string> = { '/date': 'meeting', '/meeting': 'meeting', '/birthday': 'birthday', '/dr': 'birthday', '/march-8': 'spring', '/8marta': 'spring', '/february-23': 'february-23', '/valentine': 'valentine', '/new-year': 'new-year' }
 const icons = { heart: Heart, gift: Gift, flower: Flower2 }
 const { categories, templates, draft, selectCategory, selected } = await useCatalog()
-if (occasion[route.path]) selectCategory(occasion[route.path]!)
+function occasionAt(path: string) { return occasion[path.replace(/\/+$/, '') || '/'] }
+const initialOccasion = occasionAt(route.path)
+if (initialOccasion) selectCategory(initialOccasion)
 const audience = ref<'her' | 'him'>(route.path === '/february-23' ? 'him' : 'her')
 function categoriesFor(recipient: 'her' | 'him') {
   return categories.value.filter(item => categoryVisible(item.id, recipient))
@@ -59,7 +61,7 @@ watch(audience, () => {
   }
 })
 function chooseCategory(id: string) { selectCategory(occasionForAudience(id, audience.value)); applyAudience() }
-watch(() => route.path, path => { if (path === '/february-23') audience.value = 'him'; if (['/march-8','/8marta'].includes(path)) audience.value = 'her'; if (occasion[path]) chooseCategory(occasion[path]!) })
+watch(() => route.path, path => { if (path === '/february-23') audience.value = 'him'; if (['/march-8','/8marta'].includes(path)) audience.value = 'her'; const selectedOccasion = occasionAt(path); if (selectedOccasion) chooseCategory(selectedOccasion) })
 const target = computed(() => ({ path: '/constructor', query: { recipient: audience.value, category: draft.category, template: draft.templateId } }))
 const headings = { date: 'на свидание', birthday: 'с днём рождения', spring: 'с 8 Марта', winter: 'на Новый год', defender: 'с 23 Февраля', valentine: 'с Днём святого Валентина' }
 const heading = computed(() => headings[mood.value])

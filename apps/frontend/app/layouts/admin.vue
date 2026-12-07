@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
+import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
@@ -39,6 +39,7 @@ const links = [
   { to: '/admin', label: 'Обзор', icon: LayoutDashboard },
   { to: '/admin/community', label: 'Отзывы и партнёры', icon: MessageSquareHeart },
   { to: '/admin/branding', label: 'Настройки бренда', icon: Palette },
+  { to: '/admin/profile', label: 'Мой профиль', icon: UserRound },
   { to: '/admin/accounts', label: 'Администраторы', icon: ShieldCheck },
   { to: '/admin/creators', label: 'Пользователи', icon: Users },
   { to: '/admin/catalog', label: 'Шаблоны и категории', icon: Layers },

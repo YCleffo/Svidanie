@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 from typing import Literal
 from uuid import UUID, uuid4
 
-from aiogram import Bot
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select
@@ -13,6 +12,7 @@ from app.admin.audit import record
 from app.admin.router import Actor, verify_actor
 from app.auth.router import same_origin, sessions
 from app.config import settings
+from app.core.telegram import make_bot
 from app.payments.ledger import recorded_refunds
 from app.payments.models import RefundOperation
 from app.payments.stars_service import enabled, locked_payment, refund_confirmed
@@ -57,7 +57,7 @@ async def refund(order_id: UUID, payload: Confirm, actor: Actor) -> StarsRefundV
         user_id, charge_id = payment.telegram_user_id, payment.charge_id
         record(db, actor, "stars.refund.requested", str(order.id))
     try:
-        async with Bot(settings.telegram_bot_token) as bot:
+        async with make_bot() as bot:
             confirmed = await bot.refund_star_payment(
                 user_id=user_id, telegram_payment_charge_id=charge_id, request_timeout=12
             )

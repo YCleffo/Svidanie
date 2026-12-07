@@ -13,6 +13,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import (
     DateTime,
     ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -672,3 +673,20 @@ async def user_download(ticket_id: UUID, attachment_id: UUID, owner: Owner) -> R
 @router.get("/admin/support/tickets/{ticket_id}/attachments/{attachment_id}")
 async def admin_download(ticket_id: UUID, attachment_id: UUID, _: Actor) -> Response:
     return await download_file(ticket_id, attachment_id)
+
+
+Index(
+    "ix_support_tickets_creator_updated_id",
+    SupportTicket.creator_id,
+    SupportTicket.updated_at,
+    SupportTicket.id,
+)
+
+Index("ix_support_tickets_updated_id", SupportTicket.updated_at, SupportTicket.id)
+
+Index(
+    "ix_support_messages_ticket_created_id",
+    SupportMessage.ticket_id,
+    SupportMessage.created_at,
+    SupportMessage.id,
+)

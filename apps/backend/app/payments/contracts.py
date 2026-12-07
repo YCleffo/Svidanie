@@ -1,13 +1,18 @@
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, model_validator
 
 from app.catalog.contracts import Contract
 
 Mode = Literal["disabled", "mock", "yookassa_test", "yookassa_live", "telegram_stars"]
 Product = Literal["publication", "edit", "extend30", "extend90", "extend365"]
+PublicationTier = Literal["standard", "premium"]
+TariffProduct = Literal["publication", "edit", "extend30", "extend90", "extend365", "premium"]
+OrderProduct = Literal[
+    "publication", "edit", "extend30", "extend90", "extend365", "gift_certificate"
+]
 AddonProduct = Literal["edit", "extend30", "extend90", "extend365"]
 OrderStatus = Literal["creating", "pending", "succeeded", "canceled", "review"]
 
@@ -25,39 +30,72 @@ class AddonTariff(TariffView):
     edit_credits: int
 
 
+def normalize_promo(value: object) -> object:
+    return value.strip().upper() if isinstance(value, str) else value
+
+
+PromoCode = Annotated[
+    str, BeforeValidator(normalize_promo), Field(pattern=r"^[A-Z0-9][A-Z0-9_-]{2,31}$")
+]
+
+
+class PromoQuote(Contract):
+    code: PromoCode
+    original_amount_minor: int
+    amount_minor: int
+    currency: Literal["RUB", "XTR"]
+
+
 class Checkout(Contract):
     product: Product = "publication"
+    publication_tier: PublicationTier = "standard"
     invitation_id: UUID
     revision: int = Field(ge=1)
     tariff_revision: int = Field(ge=1)
     currency: Literal["RUB", "XTR"] = "RUB"
+    promo_code: PromoCode | None = None
+    expected_amount_minor: int | None = Field(default=None, ge=1)
+
+    @model_validator(mode="after")
+    def valid_promo(self) -> "Checkout":
+        if self.publication_tier == "premium" and self.product != "publication":
+            raise ValueError("Premium applies only to publication")
+        if self.promo_code is not None and self.product != "publication":
+            raise ValueError("Promotion is only for publication")
+        if self.expected_amount_minor is not None and self.promo_code is None:
+            raise ValueError("Expected discounted amount requires a promotion")
+        return self
 
 
 class OrderView(Contract):
-    product: Product = "publication"
+    product: OrderProduct = "publication"
+    publication_tier: PublicationTier = "standard"
     extension_days: int = 0
     edit_credits: int = 0
     credits_used: int = 0
     benefits_revoked: bool = False
     id: UUID
-    invitation_id: UUID
+    invitation_id: UUID | None
     amount_minor: int
     label: str
     mode: Mode
     status: OrderStatus
     confirmation_url: str | None
+    promo_code: PromoCode | None = None
+    original_amount_minor: int | None = None
     created_at: datetime
     updated_at: datetime
 
 
 class AdminOrder(Contract):
-    product: Product = "publication"
+    product: OrderProduct = "publication"
+    publication_tier: PublicationTier = "standard"
     extension_days: int = 0
     edit_credits: int = 0
     credits_used: int = 0
     benefits_revoked: bool = False
     id: UUID
-    invitation_id: UUID
+    invitation_id: UUID | None
     amount_minor: int
     label: str
     mode: Mode
@@ -66,6 +104,8 @@ class AdminOrder(Contract):
     updated_at: datetime
     creator_id: UUID
     provider_id: UUID | None
+    promo_code: PromoCode | None = None
+    original_amount_minor: int | None = None
 
 
 class AdminOrderPage(Contract):
@@ -76,6 +116,8 @@ class AdminOrderPage(Contract):
 class PaymentConfig(Contract):
     mode: Mode
     tariff: TariffView
+    premium: TariffView | None = None
+    premium_available: bool = False
     available: bool
     addons: list[AddonTariff] = Field(default_factory=list[AddonTariff])
     validity_days: Literal[30] = 30
@@ -114,6 +156,7 @@ class ProviderPayment(ProviderModel):
 class WebhookObject(ProviderModel):
     id: UUID
     payment_id: UUID | None = None
+    metadata: dict[str, str] = Field(default_factory=dict[str, str])
 
 
 class Webhook(ProviderModel):

@@ -69,6 +69,7 @@ def status(row: Invitation, request: Request) -> AccessStatus:
     if waiting(row, now):
         opening = opening_of(row)
         return AccessStatus(
+            server_time=now,
             opens_at=row.opens_at,
             state="scheduled",
             hint=opening.hint if opening else "",
@@ -76,12 +77,13 @@ def status(row: Invitation, request: Request) -> AccessStatus:
     if not grant_valid(row, request.cookies.get(COOKIE), now):
         opening = opening_of(row)
         return AccessStatus(
+            server_time=now,
             opens_at=row.opens_at,
             state="pin_required",
             pin_question=opening.pin_question if opening and opening.mode == "pin" else "",
             pin_digits=opening.pin_digits if opening and opening.mode == "pin" else 6,
         )
-    return AccessStatus(opens_at=row.opens_at, state="ready")
+    return AccessStatus(server_time=now, opens_at=row.opens_at, state="ready")
 
 
 def require_access(row: Invitation, request: Request) -> None:

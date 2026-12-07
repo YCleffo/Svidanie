@@ -1,4 +1,4 @@
-"""Read and configure separate XTR tariffs. Checkout remains disabled."""
+"""Read and configure separate XTR tariffs and checkout availability."""
 
 from typing import Annotated
 
@@ -10,7 +10,7 @@ from app.admin.audit import record
 from app.admin.router import Actor, verify_actor
 from app.auth.router import same_origin, sessions
 from app.config import settings
-from app.payments.contracts import Product
+from app.payments.contracts import TariffProduct
 from app.payments.stars_models import StarsTariff
 from app.payments.stars_service import enabled
 
@@ -27,13 +27,14 @@ class StarsPriceInput(BaseModel):
 
 class StarsPrice(StarsPriceInput):
     model_config = ConfigDict(from_attributes=True)
-    product: Product
+    product: TariffProduct
 
 
 class StarsConfig(BaseModel):
     currency: str = "XTR"
     available: bool = False
     refunds_available: bool = False
+    test_environment: bool = False
     tariffs: list[StarsPrice]
 
 
@@ -49,6 +50,7 @@ async def config(response: Response) -> StarsConfig:
     return StarsConfig(
         available=enabled(),
         refunds_available=enabled() and settings.telegram_stars_refunds_enabled,
+        test_environment=settings.telegram_api_test,
         tariffs=await prices(),
     )
 
@@ -60,7 +62,9 @@ async def list_tariffs(_: Actor, response: Response) -> list[StarsPrice]:
 
 
 @router.put("/admin/payments/stars/tariffs/{product}", dependencies=[Depends(same_origin)])
-async def update_tariff(product: Product, payload: StarsPriceInput, actor: Actor) -> StarsPrice:
+async def update_tariff(
+    product: TariffProduct, payload: StarsPriceInput, actor: Actor
+) -> StarsPrice:
     if not payload.label.strip():
         raise HTTPException(422, "Label required")
     async with sessions() as db, db.begin():

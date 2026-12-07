@@ -5,6 +5,7 @@ export const publicPages = {
   '/march-8': { title: 'Онлайн-открытка с 8 Марта', description: 'Создай весеннюю открытку для близкого человека: цветы, личные пожелания и фотографии. Посмотри результат бесплатно.', image: 'spring', priority: '0.9' },
   '/february-23': { title: 'Онлайн-открытка с 23 Февраля', description: 'Поздравь его личной открыткой с фотографиями и пожеланиями.', image: 'defender', priority: '0.9' },
   '/valentine': { title: 'Онлайн-валентинка на 14 февраля', description: 'Создай личную валентинку с признанием в чувствах, фото и музыкой.', image: 'valentine', priority: '0.9' },
+  '/new-year': { title: 'Онлайн-открытка с Новым годом', description: 'Создай новогоднюю открытку с личным пожеланием, зимними эффектами и сюрпризом. Посмотри результат бесплатно и отправь послание по ссылке.', image: 'home', priority: '0.9' },
   '/partners': { title: 'Партнёрская программа', description: 'Подай заявку на участие в партнёрской программе и получи персональную ссылку после одобрения.', image: 'home', priority: '0.5' },
 } as const
 export type PublicPath = keyof typeof publicPages
@@ -29,6 +30,19 @@ export function siteOrigin(raw: unknown): string | null {
 export function indexEnabled(raw: unknown, origin: string | null): boolean {
   return origin !== null && (raw === 'true' || raw === true)
 }
+export function structuredPage(path: string, origin: string | null, enabled: boolean, name: string, title: string, description: string): string | null {
+  const page = publicPage(path)
+  if (!page || !origin || !enabled) return null
+  const canonical = origin + (path.replace(/\/+$/, '') || '/')
+  const website = origin + '/#website'
+  return JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      { '@type': 'WebSite', '@id': website, url: origin + '/', name, inLanguage: 'ru' },
+      { '@type': 'WebPage', '@id': canonical + '#webpage', url: canonical, name: title, description, inLanguage: 'ru', isPartOf: { '@id': website }, primaryImageOfPage: { '@type': 'ImageObject', url: origin + '/og/' + page.image + '.png', width: 1200, height: 630 } },
+    ],
+  }).replace(/[<>&]/g, char => '\\u' + char.charCodeAt(0).toString(16).padStart(4, '0'))
+}
 export function privatePath(path: string) {
   return !publicPage(path)
 }
@@ -38,6 +52,6 @@ export function sitemapXml(origin: string | null, enabled: boolean): string {
 }
 export function robotsText(origin: string | null, enabled: boolean): string {
   // Private pages must be crawlable enough to observe their noindex header.
-  // They are never linked from sitemap; only active invitation links have safe social metadata.
+  // Private invitations are not included in the sitemap or public structured metadata.
   return enabled && origin ? 'User-agent: *\nDisallow: /api/\nDisallow: /internal/\nSitemap: ' + origin + '/sitemap.xml\n' : 'User-agent: *\nDisallow: /\n'
 }
