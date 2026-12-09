@@ -4,6 +4,7 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import LocationLinks from '~/components/ui/LocationLinks.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
+import { sendPreparedTelegramMessage, type TelegramWebApp } from '~/composables/useTelegram'
 import ShareQr from './ShareQr.vue'
 import ScheduledDelivery from './ScheduledDelivery.vue'
 import MeetingAgreementPanel from './MeetingAgreementPanel.vue'
@@ -38,8 +39,10 @@ const shareRow = ref<Invitation | null>(null)
 const shareNotice = ref('')
 const shareMessage = ref('')
 const shareBotUrl = ref('')
-const shareError = ref(false)
-const webapp = () => (window as Window & { Telegram?: { WebApp?: import('~/composables/useTelegram').TelegramWebApp } }).Telegram?.WebApp
+type ShareNoticeKind = 'info' | 'error' | 'success'
+const shareNoticeKind = ref<ShareNoticeKind>('info')
+let shareRequest: AbortController | undefined
+const webapp = () => (window as Window & { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
 const nativeTelegramShare = computed(() => telegram.active.value && !!webapp()?.isVersionAtLeast?.('8.0') && !!webapp()?.shareMessage)
 function invitationUrl(row: Invitation) { return origin.value + '/invite/' + row.token }
 function kindOf(row: Invitation) {
@@ -50,7 +53,7 @@ function kindOf(row: Invitation) {
 const shareDesign = computed(() => shareRow.value ? invitationShare[kindOf(shareRow.value)] : null)
 function showShare(row: Invitation) {
   if (!row.token || row.status !== 'published' || expired(row)) return
-  shareRow.value = row; shareNotice.value = ''; shareBotUrl.value = ''; shareError.value = false
+  shareRow.value = row; shareNotice.value = ''; shareBotUrl.value = ''; shareNoticeKind.value = 'info'
   shareMessage.value = invitationShare[kindOf(row)].lead
   shareOpen.value = true
 }
@@ -59,7 +62,7 @@ async function copyMessage(row: Invitation) {
   if (!shareable(row)) return
   const url = invitationUrl(row)
   const kind = kindOf(row)
-  shareError.value = false
+  shareNoticeKind.value = 'info'
   try {
     if (navigator.clipboard?.write && typeof ClipboardItem !== 'undefined') {
       try {
@@ -87,23 +90,40 @@ async function shareNative(row: Invitation) {
 async function shareTelegram(row: Invitation, format: 'link' | 'qr' = 'link') {
   if (!shareable(row) || sharing.value) return
   const sdk = webapp()
+  const controller = new AbortController()
+  shareRequest = controller
   sharing.value = true
-  shareNotice.value = ''; shareError.value = false; shareBotUrl.value = ''
+  if (format === 'link') { shareNotice.value = ''; shareBotUrl.value = '' }
   const path = '/api/invitations/' + row.id + '/telegram-share'
+  const options = { method: 'POST', retry: 0, timeout: 15_000, signal: controller.signal } as const
+  const alternative = format === 'qr' ? 'Скачайте PNG и отправьте его как фото.' : 'Повторите попытку или скопируйте текст.'
+  function feedback(text: string, kind: ShareNoticeKind) {
+    if (format === 'link') { shareNotice.value = text; shareNoticeKind.value = kind }
+    return { text, kind }
+  }
   try {
     if (nativeTelegramShare.value && sdk?.shareMessage) {
-      const prepared = await $fetch<{ id: string }>(path, { method: 'POST', query: { format }, body: format === 'link' ? { text: shareMessage.value } : undefined })
-      sdk.shareMessage(prepared.id)
-      return
+      const prepared = await $fetch<{ id: string }>(path, { ...options, query: { format }, body: format === 'link' ? { text: shareMessage.value } : undefined })
+      const status = await sendPreparedTelegramMessage(sdk, prepared.id, controller.signal)
+      if (controller.signal.aborted || status === 'cancelled') return
+      if (status === 'sent') return feedback(format === 'qr' ? 'QR-код отправлен в Telegram.' : 'Приглашение отправлено в Telegram.', 'success')
+      if (status === 'unconfirmed') return feedback('Telegram не подтвердил отправку. Проверьте выбранный чат перед повторной попыткой.', 'info')
+      if (status === 'expired') return feedback('Срок действия подготовленного сообщения истёк. ' + alternative, 'error')
+      return feedback('Telegram не смог отправить сообщение. ' + alternative, 'error')
     }
-    if (format === 'qr') { error.value = 'Скачайте PNG и отправьте его как фото.'; return }
-    const result = await $fetch<{ bot_url: string }>(path + '/chat', { method: 'POST', body: { text: shareMessage.value }, retry: 0 })
+    if (format === 'qr') return feedback(alternative, 'info')
+    const result = await $fetch<{ bot_url: string }>(path + '/chat', { ...options, body: { text: shareMessage.value } })
+    if (controller.signal.aborted) return
     shareBotUrl.value = result.bot_url
-    shareNotice.value = 'Сообщение отправлено в ваш чат с ботом. Откройте его и перешлите получателю.'
+    return feedback('Сообщение отправлено в ваш чат с ботом. Откройте его и перешлите получателю.', 'info')
   } catch {
-    if (format === 'qr') error.value = 'Не удалось подготовить QR в Telegram. Скачайте PNG и отправьте его как фото.'
-    else { shareError.value = true; shareNotice.value = 'Не удалось отправить сообщение. Проверьте доступность бота или скопируйте текст.' }
-  } finally { sharing.value = false }
+    if (controller.signal.aborted) return
+    if (format === 'qr') return feedback('Не удалось подготовить QR в Telegram. ' + alternative, 'error')
+    return feedback('Не удалось отправить сообщение. Проверьте доступность бота или скопируйте текст.', 'error')
+  } finally {
+    shareRequest = undefined
+    sharing.value = false
+  }
 }
 const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
@@ -263,6 +283,7 @@ const now = ref(Date.now())
 let clock: ReturnType<typeof setInterval> | undefined
 function expired(row: Invitation) { return !!row.expires_at && new Date(row.expires_at).getTime() <= now.value }
 onBeforeUnmount(() => {
+  shareRequest?.abort()
   paymentDisposed = true
   invoiceGeneration++
   clearInvoiceTimer()
@@ -442,9 +463,9 @@ async function copy(row: Invitation) {
               <a v-if="shareBotUrl" :href="shareBotUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary ui-button--block">Открыть бота</a>
               <BaseButton variant="secondary" @click="copyMessage(shareRow)">Копировать текст</BaseButton>
               <BaseButton variant="secondary" @click="shareNative(shareRow)">Поделиться</BaseButton>
-              <BaseButton variant="ghost" block @click="copy(shareRow); shareNotice = success || error; shareError = !!error">Копировать ссылку</BaseButton>
+              <BaseButton variant="ghost" block @click="copy(shareRow); shareNotice = success || error; shareNoticeKind = error ? 'error' : 'info'">Копировать ссылку</BaseButton>
             </div>
-            <BaseNotice v-if="shareNotice" :kind="shareError ? 'error' : 'info'">{{ shareNotice }}</BaseNotice>
+            <BaseNotice v-if="shareNotice" :kind="shareNoticeKind">{{ shareNotice }}</BaseNotice>
             <p class="share-note">При копировании или отправке в другие приложения формат зависит от мессенджера.</p>
           </div>
           <div class="share-preview">
@@ -524,7 +545,7 @@ async function copy(row: Invitation) {
           </template>
         </template>
       </template>
-      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :telegram-share="nativeTelegramShare" :sharing="sharing" @telegram="shareTelegram(row, 'qr')" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
+      <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :send-telegram="nativeTelegramShare ? () => shareTelegram(row, 'qr') : undefined" :sharing="sharing" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
       <MeetingCalendar v-if="!row.meeting_agreement && row.response?.decision === 'accepted' && row.response.answers.date && row.response.answers.time && row.status === 'published' && !expired(row)" :details="{ date: row.response.answers.date, time: row.response.answers.time, place: row.response.answers.place ?? '', location: row.response.location ?? null }" :version="0" :reminder-endpoint="'/api/invitations/' + row.id + '/reminder'" />
       <MeetingAgreementPanel v-if="row.meeting_agreement && row.status === 'published' && !expired(row)" :initial="row.meeting_agreement" :endpoint="'/api/invitations/' + row.id + '/meeting'" side="author" />

@@ -6,8 +6,8 @@ import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 
 const { displayName } = useBranding()
-const props = defineProps<{ url: string, telegramShare?: boolean, sharing?: boolean }>()
-const emit = defineEmits<{ telegram: [] }>()
+type TelegramNotice = { text: string, kind: 'info' | 'error' | 'success' }
+const props = defineProps<{ url: string, sendTelegram?: () => Promise<TelegramNotice | undefined>, sharing?: boolean }>()
 const open = ref(false)
 const image = ref('')
 const svg = ref('')
@@ -15,6 +15,7 @@ const card = ref('')
 const file = shallowRef<File | null>(null)
 const failed = ref(false)
 const notice = ref('')
+const telegramNotice = ref<TelegramNotice>()
 const canShareFile = ref(false)
 let generation = 0
 
@@ -45,6 +46,7 @@ async function makeCard(raw: string): Promise<Blob> {
 function clear() {
   if (card.value) URL.revokeObjectURL(card.value)
   image.value = ''; svg.value = ''; card.value = ''; file.value = null; notice.value = ''; canShareFile.value = false
+  telegramNotice.value = undefined
 }
 async function show() {
   const version = ++generation
@@ -74,6 +76,13 @@ async function shareFile() {
   try { await navigator.share({ files: [file.value], title: 'Для тебя сюрприз!' }) }
   catch (err) { if ((err as Error).name !== 'AbortError') notice.value = 'Не удалось отправить картинку. Скачайте PNG и отправьте его как фото.' }
 }
+async function shareTelegram() {
+  if (!props.sendTelegram || props.sharing) return
+  const version = generation
+  telegramNotice.value = undefined
+  const result = await props.sendTelegram()
+  if (version === generation && open.value) telegramNotice.value = result
+}
 watch(() => props.url, () => { generation++; open.value = false; clear() })
 onBeforeUnmount(() => { generation++; clear() })
 </script>
@@ -89,8 +98,9 @@ onBeforeUnmount(() => { generation++; clear() })
     <p v-else-if="failed" role="alert">Не удалось создать QR-код. Скопируйте ссылку.</p>
     <p v-else role="status">Создаём QR-код…</p>
     <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
+    <BaseNotice v-if="telegramNotice" :kind="telegramNotice.kind">{{ telegramNotice.text }}</BaseNotice>
     <div v-if="image" class="qr-actions">
-      <BaseButton v-if="telegramShare" :disabled="sharing" @click="emit('telegram')"><Send :size="17" /> Отправить QR в Telegram</BaseButton>
+      <BaseButton v-if="sendTelegram" :loading="sharing" @click="shareTelegram"><Send :size="17" /> Отправить QR в Telegram</BaseButton>
       <BaseButton v-if="canShareFile" variant="secondary" @click="shareFile"><Share2 :size="17" /> Поделиться картинкой</BaseButton>
       <a v-if="card" :href="card" download="lovrenta-invitation.png" class="ui-button ui-button--primary"><Download :size="17" /> Скачать открытку с QR</a>
       <a :href="image" download="lovrenta-qr.png" class="ui-button ui-button--secondary">Скачать PNG</a>
