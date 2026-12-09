@@ -10,6 +10,9 @@ const kind = ref<MediaKind>('image')
 const input = useTemplateRef<HTMLInputElement>('input')
 const dragging = ref(false)
 const dropError = ref('')
+const interactive = ref(false)
+const blocked = computed(() => props.disabled || !interactive.value)
+onMounted(() => { interactive.value = true })
 const choices = [
   { value: 'image' as const, label: 'Фото' },
   { value: 'audio' as const, label: 'Аудио' },
@@ -22,9 +25,9 @@ const accept = computed(() => ({
 })[kind.value])
 const transferring = computed(() => props.progress !== undefined && (props.progress !== null || props.processing))
 watch(kind, () => { dropError.value = '' })
-watch(() => props.disabled, () => { dragging.value = false })
+watch(blocked, () => { dragging.value = false })
 function choose(files?: FileList | null) {
-  if (props.disabled || !files?.length) return
+  if (blocked.value || !files?.length) return
   dropError.value = ''
   if (files.length !== 1) { dropError.value = 'Выберите один файл.'; return }
   emit('select', files[0]!, kind.value)
@@ -38,8 +41,8 @@ function changed(event: Event) {
 function dragOver(event: DragEvent) {
   if (!event.dataTransfer?.types.includes('Files')) return
   event.preventDefault()
-  event.dataTransfer.dropEffect = props.disabled ? 'none' : 'copy'
-  dragging.value = !props.disabled
+  event.dataTransfer.dropEffect = blocked.value ? 'none' : 'copy'
+  dragging.value = !blocked.value
 }
 function dragLeave(event: DragEvent) {
   if (event.relatedTarget instanceof Node && (event.currentTarget as HTMLElement).contains(event.relatedTarget)) return
@@ -54,9 +57,9 @@ function drop(event: DragEvent) {
 
 <template>
   <div class="media-picker">
-    <BaseSegmented v-model="kind" :options="choices" label="Тип медиа" class="media-tabs" compact :disabled="disabled" />
-    <input ref="input" type="file" :accept="accept" class="sr-only" aria-label="Медиафайл" tabindex="-1" :disabled="disabled" @change="changed">
-    <button type="button" class="media-drop" :data-dragging="dragging" :disabled="disabled" aria-label="Выбрать файл" @click="input?.click()" @dragover="dragOver" @dragleave="dragLeave" @drop="drop">
+    <BaseSegmented v-model="kind" :options="choices" label="Тип медиа" class="media-tabs" compact :disabled="blocked" />
+    <input ref="input" type="file" :accept="accept" class="sr-only" aria-label="Медиафайл" tabindex="-1" :disabled="blocked" @change="changed">
+    <button type="button" class="media-drop" :data-dragging="dragging" :disabled="blocked" aria-label="Выбрать файл" @click="input?.click()" @dragover="dragOver" @dragleave="dragLeave" @drop="drop">
       <Upload :size="22" aria-hidden="true" /><strong>Выбрать или перетащить файл</strong><small>До {{ mediaLimits[kind] / 1024 / 1024 }} МБ<template v-if="!serverUpload"> · только на устройстве</template></small>
     </button>
     <div v-if="transferring" class="media-upload-progress">
@@ -65,7 +68,7 @@ function drop(event: DragEvent) {
       <progress v-else aria-label="Обработка файла" />
     </div>
     <p v-if="dropError || error" class="media-error" role="alert">{{ dropError || error }}</p>
-    <div v-if="media" class="media-selected"><span>{{ media.name }}</span><button type="button" class="icon-button" aria-label="Удалить медиа" :disabled="disabled" @click="emit('clear')"><Trash2 :size="18" aria-hidden="true" /></button></div>
+    <div v-if="media" class="media-selected"><span>{{ media.name }}</span><button type="button" class="icon-button" aria-label="Удалить медиа" :disabled="blocked" @click="emit('clear')"><Trash2 :size="18" aria-hidden="true" /></button></div>
   </div>
 </template>
 <style scoped>
