@@ -34,7 +34,7 @@ export function meetingInstant(details: MeetingDetails, zone: CalendarZone) {
 export function calendarDate(date: Date) {
   return date.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
 }
-export function calendarEscape(value: string) {
+function calendarEscape(value: string) {
   return Array.from(value).filter(char => { const code = char.charCodeAt(0); return code === 9 || code === 10 || code === 13 || (code >= 32 && code !== 127) }).join('').replace(/\\/g, '\\\\').replace(/\r\n|\r|\n/g, '\\n').replace(/;/g, '\\;').replace(/,/g, '\\,')
 }
 export function foldCalendarLine(line: string) {

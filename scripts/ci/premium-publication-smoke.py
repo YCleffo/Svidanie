@@ -16,7 +16,7 @@ from app.identity.router import CreatorView
 from app.invitations.contracts import InvitationCreate
 from app.invitations.models import Invitation
 from app.invitations.router import create
-from app.payments.addons import available_credits, consume_credit
+from app.payments.addons import consume_credit, payment_summaries
 from app.payments.contracts import Checkout
 from app.payments.ledger import record_refund
 from app.payments.models import Tariff
@@ -100,10 +100,10 @@ async def main() -> None:
         assert invitation is not None and invitation.expires_at == paid.updated_at + timedelta(
             days=90
         )
-        assert await available_credits(db, row.id) == 3
+        assert (await payment_summaries(db, [row.id]))[row.id][0] == 3
         await consume_credit(db, invitation)
         await db.flush()
-        assert await available_credits(db, row.id) == 2
+        assert (await payment_summaries(db, [row.id]))[row.id][0] == 2
         revision = invitation.revision
     addon = await checkout(
         Checkout(
@@ -124,14 +124,14 @@ async def main() -> None:
         assert invitation is not None and invitation.expires_at == paid.updated_at + timedelta(
             days=90
         )
-        assert await available_credits(db, row.id) == 2
+        assert (await payment_summaries(db, [row.id]))[row.id][0] == 2
     async with sessions() as db, db.begin():
         grant, invitation = await locked_order(db, order.id)
         await record_refund(db, grant, invitation, grant.amount_minor, "mock")
     async with sessions() as db:
         invitation = await db.get(Invitation, row.id)
         assert invitation is not None and invitation.status == "revoked"
-        assert await available_credits(db, row.id) == 0
+        assert (await payment_summaries(db, [row.id]))[row.id][0] == 0
     await engine.dispose()
     print(
         "R5_PREMIUM_PASS: disabled tariff, price snapshot, retry, tier conflict, 90 days, 3 credits, renewal refund, publication refund"

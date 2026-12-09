@@ -214,13 +214,7 @@
 @keyframes ambient-fountain { from { transform: translate3d(0,0,0) scale(.5); opacity: 0; } 20% { opacity: 1; } 75% { transform: translate3d(var(--fountain-x),var(--fountain-y),0) rotate(135deg); opacity: .8; } to { transform: translate3d(var(--fountain-x),calc(var(--fountain-y) + 35px),0) rotate(210deg); opacity: 0; } }
 /* Admin analytics */
 .analytics-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.analytics-toolbar h2 { flex: 1 1 180px; }
 .analytics-toolbar label { display: flex; align-items: center; gap: 8px; }
-.analytics-chart { display: flex; align-items: stretch; gap: 2px; height: 150px; border-bottom: 1px solid var(--line); padding-block: 4px; }
-.analytics-column { display: flex; flex-direction: column; justify-content: flex-end; flex: 1 1 0; min-width: 0; }
-.analytics-live { background: #23876c; }
-.analytics-test { background: #9eaccb; }
-.analytics-key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
 .analytics-funnel { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 5px 12px; }
 .analytics-funnel > div { grid-column: 1/-1; height: 7px; background: var(--line); border-radius: 5px; overflow: hidden; }
 .analytics-funnel i { display: block; height: 100%; background: #23876c; border-radius: 5px; }
@@ -276,34 +270,34 @@ select.ui-input { appearance:none; padding-inline-end:40px; background-image:url
 
 /* Keep the same shadow shape in every state so selection and hover interpolate
    without a sudden inset/outset switch or a change to the button geometry. */
-:is(.category-card, .option-button, .theme-button, .template-style, .ambient-option) {
+:is(.option-button, .theme-button, .template-style, .ambient-option) {
   --choice-ring: transparent;
   --choice-shadow: transparent;
   box-shadow: inset 0 0 0 1px var(--choice-ring), 0 4px 14px var(--choice-shadow);
 }
-:is(.category-card, .option-button, .theme-button, .template-style, .ambient-option)[aria-pressed="true"] {
+:is(.option-button, .theme-button, .template-style, .ambient-option)[aria-pressed="true"] {
   --choice-ring: var(--brand-primary);
   border-color: var(--brand-primary);
   box-shadow: inset 0 0 0 1px var(--choice-ring), 0 4px 14px var(--choice-shadow);
 }
 @media (hover: hover) and (pointer: fine) {
-  :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled) {
+  :is(.option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled) {
     --choice-shadow: #00000012;
   }
-  :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled):not([aria-pressed="true"]) {
+  :is(.option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled):not([aria-pressed="true"]) {
     border-color: var(--brand-primary);
   }
   @supports (color: color-mix(in srgb, red 50%, blue)) {
-    :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled) {
+    :is(.option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled) {
       --choice-shadow: color-mix(in srgb, var(--ink) 7%, transparent);
     }
-    :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled):not([aria-pressed="true"]) {
+    :is(.option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled):not([aria-pressed="true"]) {
       border-color: color-mix(in srgb, var(--brand-primary) 50%, var(--line));
     }
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.category-card, .option-button, .theme-button, .template-style, .ambient-option) {
+  :is(.option-button, .theme-button, .template-style, .ambient-option) {
     transition: border-color .26s ease, box-shadow .26s ease, background-color .26s ease, color .26s ease;
   }
 }

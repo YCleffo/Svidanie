@@ -18,7 +18,7 @@ from app.identity.models import Creator, CreatorSession
 from app.identity.router import COOKIE
 from app.invitations.models import Invitation
 from app.main import app
-from app.payments.addons import available_credits
+from app.payments.addons import payment_summaries
 from app.payments.models import FinanceEvent, PaymentOrder, Promotion
 from app.payments.stars_models import StarsPayment, StarsTariff
 from app.payments.stars_provider import invoice_payload
@@ -349,7 +349,9 @@ async def main() -> None:
                         and order_row is not None
                         and row.expires_at == order_row.updated_at + timedelta(days=90)
                     )
-                    assert await available_credits(db, premium_draft.id) == 3
+                    assert (await payment_summaries(db, [premium_draft.id]))[premium_draft.id][
+                        0
+                    ] == 3
                 assert (
                     await refund_update(
                         payload=premium_invoice,
@@ -364,7 +366,8 @@ async def main() -> None:
                     assert (
                         row is not None
                         and row.status == "revoked"
-                        and await available_credits(db, premium_draft.id) == 0
+                        and (await payment_summaries(db, [premium_draft.id]))[premium_draft.id][0]
+                        == 0
                     )
             gift_id = uuid4()
             gift_request = {

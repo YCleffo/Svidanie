@@ -6,10 +6,11 @@ import math
 import statistics
 from datetime import UTC, datetime, timedelta
 from time import perf_counter
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import Request
-from sqlalchemy import event, select, text
+from sqlalchemy import event, func, select, text
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth.router import sessions
 from app.catalog.models import Template
@@ -22,7 +23,7 @@ from app.invitations.contracts import InvitationCreate
 from app.invitations.models import Invitation, InvitationAttachment
 from app.invitations.router import build_view, create, listing
 from app.media.router import upload
-from app.payments.addons import available_credits, pending
+from app.payments.addons import eligible_credit, pending
 from app.payments.models import PaymentOrder
 
 PNG = base64.b64decode(
@@ -36,6 +37,18 @@ def image_request() -> Request:
 
     return Request(
         {"type": "http", "headers": [(b"content-type", b"application/octet-stream")]}, receive
+    )
+
+
+async def baseline_credits(db: AsyncSession, invitation_id: UUID) -> int:
+    # Keep the former per-invitation query as a reference for the batched listing.
+    return int(
+        await db.scalar(
+            select(
+                func.coalesce(func.sum(PaymentOrder.edit_credits - PaymentOrder.credits_used), 0)
+            ).where(*eligible_credit(invitation_id))
+        )
+        or 0
     )
 
 
@@ -165,7 +178,7 @@ async def main() -> None:
                     row,
                     await views(db, row),
                     (
-                        await available_credits(db, row.id) if row.status == "published" else 0,
+                        await baseline_credits(db, row.id) if row.status == "published" else 0,
                         await pending(db, row.id) is not None,
                     ),
                 )

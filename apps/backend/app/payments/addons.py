@@ -80,17 +80,6 @@ async def payment_summaries(
     }
 
 
-async def available_credits(db: AsyncSession, invitation_id: UUID) -> int:
-    return int(
-        await db.scalar(
-            select(
-                func.coalesce(func.sum(PaymentOrder.edit_credits - PaymentOrder.credits_used), 0)
-            ).where(*eligible_credit(invitation_id))
-        )
-        or 0
-    )
-
-
 async def consume_credit(db: AsyncSession, invitation: Invitation) -> None:
     if (
         invitation.status != "published"

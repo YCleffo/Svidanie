@@ -10,7 +10,7 @@ interface Magnetic {
   originalTranslate: string
   originalWillChange: string
 }
-const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .category-card, .option-button, .theme-button, .ambient-option, .cookie-actions button'
+const selector = '[data-magnetic], .ui-button, .landing-category, .template-style, .option-button, .theme-button, .ambient-option, .cookie-actions button'
 const dialogSelector = 'dialog, [role="dialog"], [role="alertdialog"]'
 const clamp = (value: number, limit: number) => Math.max(-limit, Math.min(limit, value))
 const settleDelay = 120

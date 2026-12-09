@@ -4,7 +4,7 @@ export interface AdminOverview { accounts: number, active_accounts: number, acti
 export interface AuditEvent { id: string, actor_login: string, action: string, target: string, detail: string, created_at: string }
 export interface AdminPage<T> { items: T[], total: number }
 
-export interface AnalyticsDay { day: string, live_minor: number, test_minor: number, live_paid: number, test_paid: number, live_refunded_minor: number, test_refunded_minor: number, stars_xtr: number, stars_paid: number, stars_refunded_xtr: number }
+interface AnalyticsDay { day: string, live_minor: number, test_minor: number, live_paid: number, test_paid: number, live_refunded_minor: number, test_refunded_minor: number, stars_xtr: number, stars_paid: number, stars_refunded_xtr: number }
 export interface ConversionFunnel { created: number, checkout: number, paid: number, paid_test: number, published: number, opened: number, accepted: number, declined: number, finished: number }
 export interface TemplateConversion { template_id: string, funnel: ConversionFunnel }
 export interface AdminAnalytics { start: string, end_exclusive: string, creators: number, live_minor: number, test_minor: number, live_paid: number, test_paid: number, live_refunded_minor: number, test_refunded_minor: number, stars_xtr: number, stars_paid: number, stars_refunded_xtr: number, pending: number, review: number, funnel: ConversionFunnel, daily: AnalyticsDay[], templates: TemplateConversion[], active_creators: number }

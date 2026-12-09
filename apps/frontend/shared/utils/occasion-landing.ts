@@ -1,4 +1,4 @@
-export type OccasionKind = 'heart' | 'gift' | 'flower'
+type OccasionKind = 'heart' | 'gift' | 'flower'
 export const occasionContent = {
   defender: {
     eyebrow: 'Внимание, которое хочется запомнить',

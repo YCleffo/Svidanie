@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { collectAnswers, defaultScenario, defaultOpening, emptyCustomization, normalizeCustomization, openingEffectLabels, transition } from '../shared/utils/recipient-flow'
+import { collectAnswers, defaultOpening, emptyCustomization, normalizeCustomization, openingEffectLabels, transition, type ScenarioSettings } from '../shared/utils/recipient-flow'
+
+const invitation: ScenarioSettings = { mode: 'invitation' }
 
 describe('recipient flow', () => {
   it('persists every opening effect and defaults legacy drafts to confetti', () => {
@@ -11,21 +13,19 @@ describe('recipient flow', () => {
     }
   })
   it('runs an invitation including preferences', () => {
-    const settings = defaultScenario('meeting')
-    expect(transition('opening', 'open', settings)).toBe('message')
-    expect(transition('message', 'continue', settings)).toBe('decision')
-    expect(transition('decision', 'accept', settings)).toBe('preferences')
-    expect(transition('preferences', 'finish', settings)).toBe('accepted')
+    expect(transition('opening', 'open', invitation)).toBe('message')
+    expect(transition('message', 'continue', invitation)).toBe('decision')
+    expect(transition('decision', 'accept', invitation)).toBe('preferences')
+    expect(transition('preferences', 'finish', invitation)).toBe('accepted')
   })
   it('honors a decline and blocks invalid events', () => {
-    const settings = defaultScenario('meeting')
-    expect(transition('decision', 'decline', settings)).toBe('declined')
-    expect(transition('declined', 'accept', settings)).toBe('declined')
-    expect(transition('opening', 'accept', settings)).toBe('opening')
+    expect(transition('decision', 'decline', invitation)).toBe('declined')
+    expect(transition('declined', 'accept', invitation)).toBe('declined')
+    expect(transition('opening', 'accept', invitation)).toBe('opening')
   })
   it('supports greetings and always lets invitation recipients plan', () => {
-    expect(transition('message', 'continue', defaultScenario('birthday'))).toBe('finished')
-    expect(transition('decision', 'accept', { mode: 'invitation' })).toBe('preferences')
+    expect(transition('message', 'continue', { mode: 'greeting' })).toBe('finished')
+    expect(transition('decision', 'accept', invitation)).toBe('preferences')
   })
   it('retains only configured, nonempty answers', () => {
     expect(collectAnswers(['place', 'food'], { date: '2026-12-01', place: ' Парк ', food: ' ' })).toEqual({ place: 'Парк' })

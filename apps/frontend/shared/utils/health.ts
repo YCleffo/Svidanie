@@ -1,4 +1,4 @@
-export interface FrontendHealth {
+interface FrontendHealth {
   readonly status: 'ok'
   readonly service: 'frontend'
 }

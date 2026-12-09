@@ -46,16 +46,10 @@
 .invitation-card h2 { font-family: var(--display-font); font-size: clamp(1.55rem, 4vw, 2.25rem); line-height: 1.18; overflow-wrap: anywhere; }
 .preview-message { font-size: .92rem; line-height: 1.5; overflow-wrap: anywhere; white-space: pre-wrap; width: 100%; }
 .preview-pill { margin-top: auto; border-radius: 999px; background: var(--paper); padding: 7px 16px; font-size: .73rem; }
-.section-block { padding-block: 30px 45px; }
 .section-heading { display: grid; gap: 9px; margin-bottom: 20px; }
 .section-heading h2 { font-size: clamp(1.65rem, 4vw, 2.35rem); font-weight: 700; letter-spacing: -.04em; }
 .section-heading > p:not(.eyebrow), .editor-content > p { color: var(--muted); line-height: 1.6; }
-.category-card { text-align: left; display: grid; grid-template-columns: 48px 1fr 20px; align-items: center; column-gap: 13px; padding: 18px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--surface); }
-.category-card[aria-pressed="true"], .option-button[aria-pressed="true"], .theme-button[aria-pressed="true"] { border-color: var(--brand-primary); box-shadow: inset 0 0 0 1px var(--brand-primary); }
-.category-icon { grid-row: span 2; display: grid; place-items: center; height: 48px; border-radius: 14px; background: #f4e4e6; color: var(--brand-primary); }
-.category-card strong { font-size: 1.08rem; }
-.category-card > span:not(.category-icon) { grid-column: 2; color: var(--muted); font-size: .85rem; }
-.site-footer { border-top: 1px solid var(--line); padding-block: 22px; font-size: .8rem; color: var(--muted); }
+.option-button[aria-pressed="true"], .theme-button[aria-pressed="true"] { border-color: var(--brand-primary); box-shadow: inset 0 0 0 1px var(--brand-primary); }
 .constructor-shell { padding-block: 8px 48px; }
 .constructor-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; margin-bottom: 16px; }
 .constructor-heading h1 { line-height: 1.07; letter-spacing: -.055em; font-weight: 740; margin: 0; }
@@ -115,9 +109,6 @@ textarea.ui-input { resize: vertical; }
   .site-shell { width: min(1120px, 100% - 80px); }
   .hero { grid-template-columns: 1.1fr .9fr; gap: 54px; padding-block: 78px 64px; }
   .invitation-card { min-height: 400px; padding-top: 54px; }
-  .category-card { grid-template-columns: 1fr 20px; gap: 10px; }
-  .category-icon { grid-row: auto; width: 48px; }
-  .category-card strong, .category-card > span:not(.category-icon) { grid-column: 1; }
   .constructor-grid { grid-template-columns: 1fr .86fr; align-items: start; }
   .editor-panel, .preview-panel { padding: 30px; }
   .theme-list { grid-template-columns: repeat(3, minmax(0, 1fr)); }

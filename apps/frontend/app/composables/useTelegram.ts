@@ -1,4 +1,4 @@
-export interface TelegramInsets { top: number; right: number; bottom: number; left: number }
+interface TelegramInsets { top: number; right: number; bottom: number; left: number }
 type TelegramEventHandler<Event extends string> = Event extends 'shareMessageFailed'
   ? (event: { error: string }) => void
   : () => void

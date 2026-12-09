@@ -1,4 +1,4 @@
-export const publicPages = {
+const publicPages = {
   '/': { title: '', description: '', image: 'home', priority: '1.0' },
   '/date': { title: 'Онлайн-открытка на свидание', description: 'Создай личное приглашение на свидание с фотографиями, музыкой и выбором деталей встречи. Бесплатный предпросмотр, публикация по ссылке.', image: 'date', priority: '0.9' },
   '/birthday': { title: 'Онлайн-открытка с днём рождения', description: 'Поздравь именинника личной онлайн-открыткой: добавь пожелание, фото и музыку. Подготовь сюрприз заранее и отправь ссылку.', image: 'birthday', priority: '0.9' },
@@ -8,7 +8,7 @@ export const publicPages = {
   '/new-year': { title: 'Онлайн-открытка с Новым годом', description: 'Создай новогоднюю открытку с личным пожеланием, зимними эффектами и сюрпризом. Посмотри результат бесплатно и отправь послание по ссылке.', image: 'home', priority: '0.9' },
   '/partners': { title: 'Партнёрская программа', description: 'Подай заявку на участие в партнёрской программе и получи персональную ссылку после одобрения.', image: 'home', priority: '0.5' },
 } as const
-export type PublicPath = keyof typeof publicPages
+type PublicPath = keyof typeof publicPages
 export const legacyRoutes: Record<string, string> = {
   '/meeting': '/date', '/dr': '/birthday', '/8marta': '/march-8',
   '/meeting/oferta': '/offer', '/meeting/privacy': '/privacy',

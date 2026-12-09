@@ -2,7 +2,7 @@ export type PaymentMode = 'disabled' | 'mock' | 'yookassa_test' | 'yookassa_live
 export const paymentModeLabels: Record<PaymentMode, string> = { disabled: 'Отключена', mock: 'Имитация оплаты', yookassa_test: 'ЮKassa — архив', yookassa_live: 'ЮKassa — рабочий магазин', telegram_stars: 'Telegram Stars' }
 export interface MerchantCredentialStatus { mode: "yookassa_live", shop_id: string | null, configured: boolean, source: string, revision: number }
 export interface MerchantCredentialConfig { editable: boolean, active_mode: PaymentMode, deployment_target: MerchantCredentialStatus["mode"] | null, telegram_configured: boolean, shops: MerchantCredentialStatus[] }
-export type PaymentStatus = 'creating' | 'pending' | 'succeeded' | 'canceled' | 'review'
+type PaymentStatus = 'creating' | 'pending' | 'succeeded' | 'canceled' | 'review'
 export interface Tariff { label: string, amount_minor: number, enabled: boolean, revision: number }
 export type AddonProduct = "edit" | "extend30" | "extend90" | "extend365"
 export interface AddonTariff extends Tariff { product: AddonProduct, extension_days: number, edit_credits: number }

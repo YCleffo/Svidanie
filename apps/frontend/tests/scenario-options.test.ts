@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest'
-import { choiceFields, collectAnswers, defaultScenario, meetingAnswers, defaultMeetingPlan, meetingPlanError, normalizeCustomization, emptyCustomization, defaultMeetingOptions, meetingOptions } from '../shared/utils/recipient-flow'
+import { choiceFields, collectAnswers, meetingAnswers, defaultMeetingPlan, meetingPlanError, normalizeCustomization, emptyCustomization, defaultMeetingOptions, meetingOptions, transition } from '../shared/utils/recipient-flow'
 
 describe('recipient-owned planning', () => {
   it('uses one fixed order and allows free choices', () => {
     expect(choiceFields.map(field => field.id)).toEqual(['date', 'time', 'place', 'food', 'drinks', 'activity'])
     expect(collectAnswers(choiceFields.map(field => field.id), { place: 'Anywhere', food: 'Any food' })).toEqual({ place: 'Anywhere', food: 'Any food' })
   })
-  it('keeps holiday greetings distinct from invitations', () => {
-    expect(defaultScenario('meeting')).toEqual({ mode: 'invitation' })
-    expect(defaultScenario('birthday')).toEqual({ mode: 'greeting' })
-    expect(defaultScenario('spring')).toEqual({ mode: 'greeting' })
+  it('opens a holiday gift instead of asking for an invitation decision', () => {
+    const scenario = { ...emptyCustomization(), gift: { kind: 'birthday' as const, surprise: 'Сюрприз', handover: '' } }
+    expect(transition('message', 'continue', { mode: 'greeting', scenario })).toBe('gift')
+    expect(transition('gift', 'reveal', { mode: 'greeting', scenario })).toBe('wish')
+    expect(transition('message', 'continue', { mode: 'invitation' })).toBe('decision')
   })
 })
 

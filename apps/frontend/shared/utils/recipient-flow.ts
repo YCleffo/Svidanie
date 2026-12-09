@@ -85,10 +85,6 @@ export const choiceFields: readonly { id: ChoiceKey, label: string, type: 'date'
   { id: 'activity', label: 'Занятие', type: 'text', placeholder: 'Чем займёмся?' },
 ]
 
-export function defaultScenario(category: string): ScenarioSettings {
-  return { mode: category === 'meeting' ? 'invitation' : 'greeting' }
-}
-
 export function transition(step: RecipientStep, event: FlowEvent, settings: ScenarioSettings): RecipientStep {
   if (step === 'opening' && event === 'open') return 'message'
   if (step === 'message' && event === 'continue') return settings.mode === 'invitation' ? 'decision' : settings.scenario?.gift ? 'gift' : 'finished'
