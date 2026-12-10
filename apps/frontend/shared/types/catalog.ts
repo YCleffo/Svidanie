@@ -12,6 +12,6 @@ export interface PublicCatalog { categories: Category[], templates: PublishedTem
 export interface AdminCatalog { categories: Category[], templates: AdminTemplate[] }
 export interface TemplateVersion { version: number, content: TemplateContent }
 export const themeLabels: Record<Theme, string> = { rose: 'Розовый', sage: 'Шалфей', cream: 'Кремовый', midnight: 'Ночное небо', lavender: 'Лаванда', peach: 'Персиковый', navy: 'Стальной синий', olive: 'Оливковый', berry: 'Ягодный' }
-export const animationLabels: Record<Animation, string> = { none: 'Без анимации', fade: 'Плавное появление', unfold: 'Письмо из конверта', celebrate: 'Праздничное конфетти', bloom: 'Цветочное раскрытие' }
+export const animationLabels: Record<Animation, string> = { none: 'Без дополнительной анимации', fade: 'Плавное появление', unfold: 'Письмо из конверта', celebrate: 'Праздничное конфетти', bloom: 'Цветочное раскрытие' }
 export const allThemes = Object.keys(themeLabels) as Theme[]
 export const allAnimations = Object.keys(animationLabels) as Animation[]

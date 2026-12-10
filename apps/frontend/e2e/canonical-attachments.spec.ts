@@ -29,26 +29,39 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     await login(other.request, 712345697)
     const first = await upload(page.request), second = await upload(page.request)
     const foreign = await upload(other.request)
+    const audio = Buffer.alloc(44 + 16000)
+    audio.write('RIFF'); audio.writeUInt32LE(audio.length - 8, 4); audio.write('WAVEfmt ', 8)
+    audio.writeUInt32LE(16, 16); audio.writeUInt16LE(1, 20); audio.writeUInt16LE(1, 22)
+    audio.writeUInt32LE(8000, 24); audio.writeUInt32LE(16000, 28); audio.writeUInt16LE(2, 32); audio.writeUInt16LE(16, 34)
+    audio.write('data', 36); audio.writeUInt32LE(16000, 40)
+    const uploaded = await page.request.post('/api/media/audio', { headers: { ...headers, 'Content-Type': 'application/octet-stream' }, data: audio })
+    expect(uploaded.status()).toBe(201)
+    const track = (await uploaded.json() as { id: string }).id
     const content = { recipient: 'Test', message: 'Canonical', theme: 'rose', background: { effect: 'hearts', density: 3, speed: 1, opacity: 60, palette: 'warm' } }
     const base = { ...await publishedMeeting(page.request), content }
     for (const media of [{ media_id: first }, { media_ids: [first, first] }, { media_ids: null }, { media_ids: Array.from({ length: 6 }, () => crypto.randomUUID()) }]) {
       expect((await page.request.post('/api/invitations', { headers, data: { ...base, ...media } })).status()).toBe(422)
     }
     expect((await page.request.post('/api/invitations', { headers, data: { ...base, media_ids: [foreign] } })).status()).toBe(404)
-    for (const layout of [{ [foreign]: 'above' }, { [first]: 'background', [second]: 'background' }, { [first]: 'unknown' }]) {
-      expect((await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { media_layout: layout } }, media_ids: [first, second] } })).status()).toBe(422)
+    for (const layout of [{ [foreign]: 'above' }, { [first]: 'background', [second]: 'background' }, { [first]: 'unknown' }, { [track]: 'background' }]) {
+      expect((await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { media_layout: layout } }, media_ids: [first, second, track] } })).status()).toBe(422)
     }
-    const created = await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { media_layout: { [first]: 'background', [second]: 'step' } } }, media_ids: [first, second] } })
+    for (const photo_id of [foreign, track]) {
+      expect((await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario: { pages: [{ photo_id }] } }, media_ids: [first, second, track] } })).status()).toBe(422)
+    }
+    const scenario = { media_layout: { [first]: 'background', [track]: 'step' }, pages: [{ title: 'Отдельное фото', photo_id: second }] }
+    const created = await page.request.post('/api/invitations', { headers, data: { ...base, content: { ...content, scenario }, media_ids: [first, second, track] } })
     expect(created.status()).toBe(201)
     const draft = await created.json() as Invitation
-    expect(draft.attachments.map(item => item.id)).toEqual([first, second])
-    expect(draft.content.scenario?.media_layout).toEqual({ [first]: 'background', [second]: 'step' })
+    expect(draft.attachments.map(item => item.id)).toEqual([first, second, track])
+    expect(draft.content.scenario?.media_layout).toEqual(scenario.media_layout)
+    expect(draft.content.scenario?.pages?.[0]?.photo_id).toBe(second)
     expect(draft).not.toHaveProperty('media')
-    const updated = await page.request.put('/api/invitations/' + draft.id, { headers, data: { revision: draft.revision, content, media_ids: [second, first] } })
+    const updated = await page.request.put('/api/invitations/' + draft.id, { headers, data: { revision: draft.revision, content, media_ids: [second, first, track] } })
     expect(updated.status()).toBe(200)
     const edited = await updated.json() as Invitation
-    expect(edited.attachments.map(item => item.id)).toEqual([second, first])
-    for (const id of [first, second]) expect((await page.request.delete('/api/media/' + id, { headers })).status()).toBe(409)
+    expect(edited.attachments.map(item => item.id)).toEqual([second, first, track])
+    for (const id of [first, second, track]) expect((await page.request.delete('/api/media/' + id, { headers })).status()).toBe(409)
     const config = await (await page.request.get('/api/payments/config')).json() as PaymentConfig
     const checkout = await page.request.post('/api/payments/checkout', { headers, data: { invitation_id: draft.id, revision: edited.revision, tariff_revision: config.tariff.revision } })
     expect(checkout.status()).toBe(200)
@@ -64,9 +77,10 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     const path = '/api/public/invitations/' + published.token
     const data = await (await guest.request.get(path)).json()
     expect(data.content.background).toEqual(content.background)
-    expect(data.content.scenario.media_layout).toEqual({ [first]: 'background', [second]: 'step' })
-    expect(data.attachments.map((item: { id: string }) => item.id)).toEqual([second, first])
-    for (const id of [first, second]) expect((await guest.request.get(path + '/media/' + id)).status()).toBe(200)
+    expect(data.content.scenario.media_layout).toEqual(scenario.media_layout)
+    expect(data.content.scenario.pages[0].photo_id).toBe(second)
+    expect(data.attachments.map((item: { id: string }) => item.id)).toEqual([second, first, track])
+    for (const id of [first, second, track]) expect((await guest.request.get(path + '/media/' + id)).status()).toBe(200)
     expect((await guest.request.get(path + '/media')).status()).toBe(404)
     expect((await guest.request.get(path + '/media/' + foreign)).status()).toBe(404)
     const receiver = await guest.newPage()
@@ -75,13 +89,16 @@ test('canonical ordered attachments, ownership and paid snapshot', async ({ page
     await expect(receiver.locator('.card-media-background img')).toHaveCount(1)
     await expect(receiver.locator('.local-media-preview img')).toHaveCount(0)
     await receiver.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await expect(receiver.locator('.recipient-stage')).toHaveAttribute('data-step', 'extra-page')
+    await expect(receiver.locator('[data-page-photo] img')).toHaveAttribute('src', path + '/media/' + second)
+    await receiver.getByRole('button', { name: 'Продолжить', exact: true }).click()
     await expect(receiver.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
-    await expect(receiver.locator('.local-media-preview img')).toHaveCount(1)
+    await expect(receiver.locator('[data-media-placement=step] audio')).toHaveCount(1)
     await receiver.getByRole('button', { name: 'Продолжить', exact: true }).click()
     await expect(receiver.locator('.recipient-stage')).toHaveAttribute('data-step', 'decision')
     expect((await page.request.post('/api/invitations/' + draft.id + '/revoke', { headers, data: { revision: published.revision } })).status()).toBe(200)
     expect((await guest.request.get(path + '/media/' + second)).status()).toBe(404)
     expect((await page.request.delete('/api/invitations/' + draft.id, { headers, data: { revision: (await read()).revision } })).status()).toBe(204)
-    for (const id of [first, second]) expect((await page.request.delete('/api/media/' + id, { headers })).status()).toBe(204)
+    for (const id of [first, second, track]) expect((await page.request.delete('/api/media/' + id, { headers })).status()).toBe(204)
   } finally { await other.close(); await guest.close() }
 })

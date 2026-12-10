@@ -1,4 +1,4 @@
-import { openScenarioPreview } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
@@ -25,7 +25,7 @@ test('custom meeting choices are edited beside each field and the final construc
   await expect(editor.locator('details, fieldset, input, textarea')).toHaveCount(0)
   await openScenarioPreview(page)
   const experience = page.getByRole('region', { name: 'Сценарий получателя' })
-  await experience.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await openRecipientOpening(experience)
   await experience.getByRole('button', { name: 'Продолжить' }).click()
   await experience.getByRole('button', { name: 'Да, с удовольствием' }).click()
   await goToPreference(experience, 'food')

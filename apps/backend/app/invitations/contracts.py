@@ -146,13 +146,14 @@ class GiftReply(Contract):
 class ExtraPage(Contract):
     title: str = Field(default="", max_length=80)
     message: str = Field(default="", max_length=500)
+    photo_id: UUID | None = None
 
     @model_validator(mode="after")
     def nonempty(self) -> "ExtraPage":
         self.title = self.title.strip()
         self.message = self.message.strip()
-        if not self.title and not self.message:
-            raise ValueError("Page must contain text")
+        if not self.title and not self.message and self.photo_id is None:
+            raise ValueError("Page must contain text or a photo")
         return self
 
 

@@ -41,14 +41,12 @@ test('Lovrenta name, bundled logo and metadata are served', async ({ page, reque
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
   }
   await page.goto('/constructor')
-  const heading = page.locator('.constructor-heading')
-  await expect(heading.getByRole('heading', { name: 'Создайте послание' })).toBeVisible()
-  await expect(page.getByText('Настройте оформление и текст, затем сохраните открытку в личном кабинете.')).toHaveCount(0)
-  const titleBox = (await heading.locator('h1').boundingBox())!
-  const recoveryBox = (await heading.locator('.draft-recovery-bar').boundingBox())!
-  expect(Math.abs(titleBox.y + titleBox.height / 2 - recoveryBox.y - recoveryBox.height / 2)).toBeLessThan(2)
+  await expect(page.getByRole('main', { name: 'Конструктор открыток' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(0)
+  await expect(page.getByText('Создайте послание', { exact: true })).toHaveCount(0)
+  await expect(page.getByText('Автосохранение в этой вкладке', { exact: true })).toHaveCount(0)
+  await expect(page.getByRole('switch', { name: 'Сохранять на устройстве' })).toHaveCount(0)
   await page.setViewportSize({ width: 320, height: 844 })
-  await expect(heading.getByRole('button', { name: 'Начать заново' })).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
 
   await expect(page.locator('.constructor-shell > .back-link')).toHaveCount(0)

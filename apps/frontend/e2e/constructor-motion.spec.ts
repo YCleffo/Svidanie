@@ -1,5 +1,28 @@
 import { expect, test } from '@playwright/test'
 
+test('desktop wizard navigation sticks within the editor and recipient tabs fill it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 650 })
+  await page.goto('/constructor')
+  const editor = page.locator('#constructor-editor')
+  const toolbar = editor.getByRole('group', { name: 'Навигация конструктора' })
+  const tabs = editor.getByRole('group', { name: 'Для кого открытка?' })
+  await expect(tabs).toBeVisible()
+  expect(await tabs.evaluate(el => Math.abs(el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width))).toBeLessThan(1)
+  await expect(page.getByRole('button', { name: 'Отключить эффекты' })).toHaveCount(0)
+  await expect(toolbar).toHaveCSS('position', 'sticky')
+  await expect(toolbar).toHaveCSS('border-top-width', '0px')
+  for (const top of [0, 250]) {
+    await page.evaluate(y => window.scrollTo({ top: y, behavior: 'instant' }), top)
+    await expect.poll(() => toolbar.evaluate(el => Math.abs(el.getBoundingClientRect().bottom - innerHeight))).toBeLessThanOrEqual(1)
+  }
+  await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
+  const toolbarBox = (await toolbar.boundingBox())!
+  const editorBox = (await editor.boundingBox())!
+  expect(toolbarBox.y + toolbarBox.height).toBeLessThanOrEqual(editorBox.y + editorBox.height)
+  await toolbar.getByRole('button', { name: 'Далее', exact: true }).click()
+  await expect(editor.getByLabel('Имя получателя')).toBeVisible()
+})
+
 test('compact constructor controls stay separated and native preview scroll chains to the page', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 700 })
   await page.goto('/constructor')
@@ -29,7 +52,7 @@ test('compact constructor controls stay separated and native preview scroll chai
   await page.evaluate(() => scrollTo(0, 0))
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
   await page.evaluate(() => scrollTo(0, 0))
-  const panel = page.locator('.preview-panel')
+  const panel = page.locator('#recipient-preview')
   const body = panel.locator('.live-preview-body')
   await expect(body).toHaveCSS('overflow-y', 'auto')
   await expect(panel.locator('.invitation-card')).toHaveCSS('pointer-events', 'none')

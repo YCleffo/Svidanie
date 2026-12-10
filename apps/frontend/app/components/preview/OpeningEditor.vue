@@ -10,10 +10,10 @@ const opening = defineModel<Opening>({ required: true })
 const pin = defineModel<string>('pin', { required: true })
 const opensAt = defineModel<string>('opensAt', { required: true })
 const choices: { value: OpeningMode, label: string }[] = [
+  { value: 'scratch', label: 'Стереть фон' },
   { value: 'none', label: 'Сразу к приглашению' },
   { value: 'envelope', label: 'Конверт' },
   { value: 'scheduled', label: 'Открытие по времени' },
-  { value: 'scratch', label: 'Стереть фон' },
   { value: 'pin', label: 'Код из цифр' },
 ]
 const effects = Object.entries(openingEffectLabels) as [OpeningEffect, string][]
@@ -60,7 +60,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
           {{ label }}
         </button>
       </div>
-      <p class="demo-note">{{ previewOnSelect ? 'Повторное нажатие запускает эффект заново.' : 'Эффект проигрывается один раз при открытии.' }}</p>
+      <p v-if="!previewOnSelect" class="demo-note">Эффект проигрывается один раз при открытии.</p>
     </fieldset>
   </fieldset>
 </template>

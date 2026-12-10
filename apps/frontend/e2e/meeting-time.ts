@@ -24,7 +24,8 @@ export async function finishPreferences(preview: Locator) {
   const form = preview.locator('.recipient-form')
   for (let i = 0; i < 6; i++) {
     if (!await form.count()) break
-    const before = await form.locator('[data-preference]').getAttribute('data-preference').catch(() => null)
+    const preference = form.locator('[data-preference]')
+    const before = await preference.count() ? await preference.getAttribute('data-preference') : null
     await form.locator('button[type=submit]').click()
     if (before) await expect(form.locator('[data-preference="' + before + '"]')).toHaveCount(0)
     else break

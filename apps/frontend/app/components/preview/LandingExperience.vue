@@ -113,7 +113,7 @@ watch(mood, () => { openQuestion.value = null })
             <span class="preview-sparkle sparkle-one" aria-hidden="true">✦</span><span class="preview-sparkle sparkle-two" aria-hidden="true">♡</span>
           </div>
           </div>
-          <div class="landing-preview-caption flex w-full items-center justify-between gap-3"><span>Живой предпросмотр</span><MotionToggle /></div>
+          <div class="landing-preview-controls flex w-full justify-end"><MotionToggle /></div>
         </div>
       </section>
       <section class="landing-section landing-how" aria-labelledby="how-title">
@@ -181,13 +181,13 @@ watch(mood, () => { openQuestion.value = null })
 .landing-caption { color:#81717c;font-size:.78rem; }
 .landing-preview { grid-column:2;grid-row:1;width:min(100%,355px);min-width:0;margin:auto; }
 .landing-card-host { min-width:0; }
-.landing-card-wrap { --preview-inset:8px;--preview-radius:36px;position:relative;padding:var(--preview-inset);border-radius:var(--preview-radius);background:#fff;box-shadow:0 18px 45px #64485a1b; }
-.landing-card-wrap :deep(.invitation-card) { min-height:470px;border-radius:calc(var(--preview-radius) - var(--preview-inset));justify-content:center;padding:34px 20px;box-shadow:none; }
+.landing-card-wrap { --preview-inset:8px;--preview-radius:36px;position:relative;padding:var(--preview-inset);border-radius:var(--preview-radius);background:#fff; }
+.landing-card-wrap :deep(.invitation-card) { min-height:470px;border-radius:calc(var(--preview-radius) - var(--preview-inset));justify-content:center;padding:34px 20px; }
 .landing-card-wrap :deep(.invitation-card h2) {font-family:var(--display-font);font-weight:750}
 .landing-card-wrap :deep(.envelope) { animation:envelope-float 4s ease-in-out infinite; }
 .preview-sparkle {position:absolute;color:#df7c9b;font-size:1.65rem;pointer-events:none;animation:twinkle 3.2s ease-in-out infinite}
 .sparkle-one {top:8%;left:-12px}.sparkle-two{right:-9px;bottom:22%;animation-delay:-1.3s}
-.landing-preview-caption { margin-top:12px;font-size:.74rem;color:#796b75; }.landing-preview-caption :deep(.ambient-toggle){font-size:.74rem}
+.landing-preview-controls { margin-top:12px; }.landing-preview-controls :deep(.ambient-toggle){font-size:.74rem}
 .landing-section { padding:52px 0;max-width:960px;margin:auto; }.landing-section-heading {text-align:center;margin-bottom:34px}
 .landing-section-heading :is(h2,.landing-section-title) {font-weight:800;font-size:clamp(1.9rem,4vw,2.7rem);line-height:1.12;letter-spacing:-.045em}.landing-section-heading p{margin-top:11px;color:#776673}
 .landing-step { text-align:center; }.step-art{position:relative;display:grid;place-items:center;min-height:155px;border-radius:34px;background:#fae8ee;color:var(--occasion-accent);overflow:hidden}
@@ -213,13 +213,12 @@ watch(mood, () => { openQuestion.value = null })
 /* Palette is inherited by every landing section, not by saved recipient cards. */
 .landing-page{background-color:var(--occasion-surface);transition:background-color .45s ease,color .3s ease}
 .landing-page :deep(.brand-name){color:var(--occasion-accent);transition:color .3s ease}
-.landing-lead,.landing-caption,.landing-preview-caption,.landing-section-heading p,.landing-step p,.landing-publication,.faq-answer p{color:var(--occasion-ink)}
+.landing-lead,.landing-caption,.landing-section-heading p,.landing-step p,.landing-publication,.faq-answer p{color:var(--occasion-ink)}
 .landing-page .landing-category{background:color-mix(in srgb,var(--occasion-soft) 45%,white);color:var(--occasion-ink)}
 .landing-page .landing-category[aria-pressed=true]{background:var(--occasion-soft);color:var(--occasion-accent)}
 .landing-page .step-art,.landing-page .landing-step:nth-child(n) .step-art{background:var(--occasion-soft);color:var(--occasion-accent)}
 .landing-page .landing-step:nth-child(2n) .step-art{background:color-mix(in srgb,var(--occasion-soft) 55%,white)}
 .landing-page .preview-sparkle{color:var(--occasion-accent)}
-.landing-page .landing-card-wrap{background:white;box-shadow:0 18px 45px color-mix(in srgb,var(--occasion-accent) 12%,transparent)}
 .landing-title em,.landing-title-measure em,.landing-section-heading em,.preview-sparkle,.step-art{transition:color .35s ease,background-color .35s ease}
 @media(prefers-reduced-motion:reduce){.landing-page,.landing-title em,.landing-title-measure em,.landing-section-heading em,.preview-sparkle,.step-art,.landing-page :deep(.brand-name){transition:none}}
 /* All copy variants share intrinsic grid tracks. Hidden measuring siblings reserve

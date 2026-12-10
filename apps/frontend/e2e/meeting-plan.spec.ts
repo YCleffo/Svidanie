@@ -1,4 +1,4 @@
-import { openScenarioPreview } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
@@ -16,11 +16,14 @@ test('author and recipient can independently plan a meeting', async ({ page }) =
   await page.getByRole('button', { name: 'Далее' }).click()
   await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
   await expect(preview.locator('.meeting-fixed').getByText('Пицца')).toBeVisible()
   await expect(preview.locator('.meeting-fixed').getByText('19:30')).toBeVisible()
+  await expect(preview.locator('.recipient-temporal')).toHaveCount(1)
+  await expect(preview.locator('.recipient-temporal')).toHaveCSS('border-block-start-width', '0px')
+  await expect(preview.getByRole('group', { name: 'Варианты: Дата' })).toHaveCount(0)
   await expect(preview.getByLabel('Место', { exact: true })).toHaveCount(0)
   await goToPreference(preview, 'drinks')
   const drinks = preview.getByRole('group', { name: 'Выбор: Напитки', exact: true })
@@ -33,4 +36,58 @@ test('author and recipient can independently plan a meeting', async ({ page }) =
   await expect(preview.getByText('Авторский лимонад', { exact: true })).toBeVisible()
   await expect(preview.getByText('Пицца', { exact: true })).toBeVisible()
   await expect(preview.getByText('Боулинг', { exact: true })).toBeVisible()
+  await page.getByRole('radio', { name: 'Открытка', exact: true }).check()
+  const card = page.getByRole('region', { name: 'Готовая открытка' })
+  await expect(card).toBeVisible()
+  await expect(card.getByText('19:30', { exact: true })).toHaveCount(0)
+  await expect(card.getByText('Пицца', { exact: true })).toHaveCount(0)
 })
+
+for (const width of [320, 1920]) {
+  test('recipient fields come before the suggested dates and times at ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 })
+    await page.clock.setFixedTime(new Date('2026-12-10T12:00:00Z'))
+    await page.goto('/constructor?category=meeting')
+    await page.getByRole('button', { name: 'Далее', exact: true }).click()
+    const plan = page.locator('.meeting-plan')
+    const options = { Дата: ['2026-12-15', '2026-12-17'], Время: ['17:00', '19:00'] }
+    for (const [label, values] of Object.entries(options)) {
+      const list = plan.locator('.meeting-list').filter({ hasText: label + ' — свои варианты' })
+      await list.locator('summary').click()
+      for (const [index, value] of values.entries()) {
+        await list.getByRole('button', { name: 'Добавить вариант' }).click()
+        await list.getByLabel(label + ' — вариант ' + (index + 1), { exact: true }).fill(value)
+      }
+    }
+
+    await openScenarioPreview(page)
+    const preview = page.getByRole('region', { name: 'Сценарий получателя' })
+    await openRecipientOpening(preview)
+    await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
+    const date = preview.getByRole('textbox', { name: 'Дата', exact: true })
+    const time = preview.getByRole('textbox', { name: 'Время', exact: true })
+    const dates = preview.getByRole('group', { name: 'Варианты: Дата' })
+    const times = preview.getByRole('group', { name: 'Варианты: Время' })
+    const positions = await Promise.all([date, dates, time, times].map(item => item.boundingBox()))
+    const edges = positions.map(box => ({ top: box!.y, bottom: box!.y + box!.height }))
+    for (const [index, edge] of edges.slice(1).entries()) expect(edges[index]!.bottom).toBeLessThan(edge.top)
+    await expect(preview.locator('.recipient-temporal').nth(1)).toHaveCSS('border-block-start-width', '1px')
+
+    const dateChoice = dates.getByRole('button', { name: '2026-12-17' })
+    const timeChoice = times.getByRole('button', { name: '19:00' })
+    await dateChoice.press('Enter')
+    await timeChoice.click()
+    await expect(date).toHaveValue('17.12.2026')
+    await expect(time).toHaveValue('19:00')
+    await expect(dateChoice).toHaveAttribute('aria-pressed', 'true')
+    await expect(timeChoice).toHaveAttribute('aria-pressed', 'true')
+    await date.fill('2026-12-18')
+    await time.fill('19:45')
+    await expect(dateChoice).toHaveAttribute('aria-pressed', 'false')
+    await expect(timeChoice).toHaveAttribute('aria-pressed', 'false')
+    await finishPreferences(preview)
+    await expect(preview.getByText('18.12.2026', { exact: true })).toBeVisible()
+    await expect(preview.getByText('19:45', { exact: true })).toBeVisible()
+  })
+}

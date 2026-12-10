@@ -3,8 +3,8 @@ import { ChevronDown } from '@lucide/vue'
 import { stageLabels, buttonLabels, type ScenarioCustomization, type ResponseMode, type RecipientStep, type FlowEvent } from '#shared/utils/recipient-flow'
 const props = defineProps<{ mode: ResponseMode, images: { id: string, label: string }[], disabled?: boolean }>()
 const model = defineModel<ScenarioCustomization>({ required: true })
-const stages = computed<RecipientStep[]>(() => props.mode === 'invitation' ? ['opening','message','decision','preferences','accepted','declined'] : model.value.gift ? ['opening','message','gift','wish','finished'] : ['opening','message','finished'])
-const buttons = computed<FlowEvent[]>(() => props.mode === 'invitation' ? ['open','continue','accept','decline','finish'] : model.value.gift ? ['open','continue','reveal','finish'] : ['open','continue'])
+const stages = computed<RecipientStep[]>(() => props.mode === 'invitation' ? ['opening','message','decision','preferences','accepted'] : model.value.gift ? ['opening','message','gift','wish','finished'] : ['opening','message','finished'])
+const buttons = computed<FlowEvent[]>(() => props.mode === 'invitation' ? ['open','continue','accept','finish'] : model.value.gift ? ['open','continue','reveal','finish'] : ['open','continue'])
 function setPhoto(stage: RecipientStep, value: string) {
   if (value) model.value.photos[stage] = value
   else model.value.photos = Object.fromEntries(Object.entries(model.value.photos).filter(([key]) => key !== stage))

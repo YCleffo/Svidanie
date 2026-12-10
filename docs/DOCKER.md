@@ -11,6 +11,10 @@ docker compose config --quiet
 docker compose build backend frontend nginx
 docker compose build --no-cache backend frontend nginx
 docker compose up -d --wait
+
+docker compose --env-file .env up -d --no-deps --force-recreate --wait backend bot frontend nginx
+docker compose exec -T backend printenv AUTH_ORIGINS
+
 docker compose ps
 curl --fail http://127.0.0.1:8077/healthz
 curl --fail http://127.0.0.1:8077/api/ready

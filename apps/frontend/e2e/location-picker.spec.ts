@@ -1,3 +1,4 @@
+import { openRecipientOpening } from './constructor-preview'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
@@ -10,7 +11,7 @@ async function preferences(page: Page) {
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await openRecipientOpening(preview)
   await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
@@ -60,7 +61,7 @@ test('creator suggestions do not restrict free-text location', async ({ page }) 
   await choices.getByLabel('Место — вариант 1').fill('Кафе')
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
   const place = preview.getByLabel('Место', { exact: true })

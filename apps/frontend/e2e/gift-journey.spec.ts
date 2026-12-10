@@ -1,3 +1,4 @@
+import { openRecipientOpening, finishConstructorReview } from './constructor-preview'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
@@ -23,7 +24,7 @@ function silentWave(): Buffer {
   return wave
 }
 
-test('a published birthday gift plays both attachments and lets its recipient send a wish', async ({ page, browser, baseURL }) => {
+test('a published birthday gift keeps media on the chosen pages and receives a wish', async ({ page, browser, baseURL }) => {
   const token = process.env.TELEGRAM_BOT_TOKEN
   test.skip(process.env.PAYMENT_MODE !== 'mock' || process.env.IDENTITY_TEST_PROJECT !== 'svidanie-ci' || token !== 'synthetic-test-token', 'Requires an isolated payment and Telegram fixture')
   if (!token || !baseURL) throw new Error('Missing isolated settings')
@@ -45,9 +46,15 @@ test('a published birthday gift plays both attachments and lets its recipient se
   expect(demo.ok()).toBeTruthy()
   await picker.getByRole('radio', { name: 'Видео' }).check()
   await upload.setInputFiles({ name: 'greeting.mp4', mimeType: 'video/mp4', buffer: await demo.body() })
-  await expect(page.getByText('Файлы для открытки: 2/5')).toBeVisible()
+  await picker.getByRole('radio', { name: 'Фото' }).check()
+  const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
+  await upload.setInputFiles({ name: 'page.png', mimeType: 'image/png', buffer: png })
+  await page.getByRole('button', { name: 'Добавить страницу' }).click()
+  await page.getByLabel('Фото страницы 2').selectOption({ label: 'page.png' })
+  await expect(page.getByText('Файлы для открытки: 3/5')).toBeVisible()
 
   await page.getByRole('button', { name: 'Далее' }).click()
+  await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await page.getByRole('link', { name: 'Перейти к открыткам' }).click()
   await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
@@ -65,10 +72,12 @@ test('a published birthday gift plays both attachments and lets its recipient se
     const receiver = await guest.newPage()
     await receiver.goto(url)
     const card = receiver.getByRole('region', { name: 'Сценарий получателя' })
-    await expect(card.getByText('Этап 1 из 5')).toBeVisible()
-    await card.getByRole('button', { name: 'Открыть', exact: true }).click()
+    await expect(card.getByText('Этап 1 из 3')).toBeVisible()
+    await expect(card.locator('.scratch-surface')).toBeVisible()
+    await openRecipientOpening(card)
     await expect(card.getByText('С днём рождения, Саша!')).toBeVisible()
-    await expect(card.getByText('Этап 2 из 5')).toBeVisible()
+    await expect(card.getByText('Этап 2 из 3')).toBeVisible()
+    await expect(card.locator('.recipient-stage img')).toHaveCount(0)
 
     for (const kind of ['audio', 'video']) {
       const player = card.locator('.lovrenta-player[data-kind="' + kind + '"]')
@@ -98,15 +107,17 @@ test('a published birthday gift plays both attachments and lets its recipient se
     }
 
     await card.getByRole('button', { name: 'Продолжить' }).click()
-    await expect(card.getByText('Этап 3 из 5')).toBeVisible()
+    await expect(card.getByText('Этап 2 из 3')).toBeVisible()
+    await expect(card.locator('[data-page-photo] img')).toBeVisible()
+    await card.getByRole('button', { name: 'Продолжить' }).click()
     await expect(card.getByText('Когда ждать подарок: Сегодня в 19:00')).toBeVisible()
     await card.getByRole('button', { name: 'Открыть сюрприз' }).click()
-    await expect(card.getByText('Этап 4 из 5')).toBeVisible()
+    await expect(card.getByText('Этап 2 из 3')).toBeVisible()
     await expect(card.getByText('Билеты на концерт')).toBeVisible()
     await card.getByRole('button', { name: 'Впечатление', exact: true }).click()
     await card.getByLabel('Ответ автору').fill('Спасибо за сюрприз!')
     await card.getByRole('button', { name: 'Отправить ответ' }).click()
-    await expect(card.getByText('Этап 5 из 5')).toBeVisible()
+    await expect(card.getByText('Этап 3 из 3')).toBeVisible()
     await expect(receiver.getByText('Ответ сохранён.')).toBeVisible()
   } finally {
     await guest.close()
@@ -116,21 +127,24 @@ test('a published birthday gift plays both attachments and lets its recipient se
   await expect(page.getByText('Ответ: Получено пожелание')).toBeVisible()
   await expect(page.getByText('Спасибо за сюрприз!', { exact: true })).toBeVisible()
   const cards = await (await page.request.get('/api/invitations')).json() as Invitation[]
+  expect(cards[0]?.content.scenario?.opening?.mode).toBe('scratch')
   expect(cards[0]?.response?.gift).toEqual({ choice: 'Впечатление', note: 'Спасибо за сюрприз!' })
+  expect(cards[0]?.content.scenario?.pages?.[0]?.photo_id).toBe(cards[0]?.attachments.find(item => item.kind === 'image')?.id)
 })
 
-test('a New Year preview shows five steps and a seasonal choice', async ({ page }) => {
+test('a New Year preview keeps the seasonal choice within the common viewing phase', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/constructor?category=new-year')
   await openMobilePreview(page)
   const card = page.getByRole('region', { name: 'Сценарий получателя' })
-  await expect(card.getByText('Этап 1 из 5')).toBeVisible()
-  await card.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await expect(card.getByText('Этап 1 из 3')).toBeVisible()
+  await openRecipientOpening(card)
   await card.getByRole('button', { name: 'Продолжить' }).click()
   await expect(card.getByRole('heading', { name: 'Сюрприз под ёлкой' })).toBeVisible()
+  await expect(card.getByText('Этап 2 из 3')).toBeVisible()
   await card.getByRole('button', { name: 'Открыть сюрприз' }).click()
   await card.getByRole('button', { name: 'Вечер с какао' }).click()
   await card.getByRole('button', { name: 'Отправить ответ' }).click()
-  await expect(card.getByText('Этап 5 из 5')).toBeVisible()
+  await expect(card.getByText('Этап 3 из 3')).toBeVisible()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })

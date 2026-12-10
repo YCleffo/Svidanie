@@ -18,11 +18,18 @@ import LocalMediaPreview from '~/components/preview/LocalMediaPreview.vue'
 import { occasionKind } from '#shared/utils/occasion-palette'
 import type { PreviewDraft } from '#shared/utils/invitation-preview'
 import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
-import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, visibleExtraPages, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
+import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, visibleExtraPages, extraPagePhoto, messageAttachments, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
+const emit = defineEmits<{ reviewStarted: [], reviewFinished: [], reviewReset: [] }>()
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
 type ExperienceStep = RecipientStep | 'media' | 'extra-page'
+const viewingPhases = ['Открытие', 'Просмотр', 'Финал'] as const
+const phaseByStep = {
+  opening: 0,
+  message: 1, 'extra-page': 1, media: 1, decision: 1, preferences: 1, gift: 1, wish: 1,
+  accepted: 2, declined: 2, finished: 2,
+} satisfies Record<ExperienceStep, 0 | 1 | 2>
 const pageIndex = ref(0)
 const pages = computed(() => visibleExtraPages(props.settings.scenario?.pages))
 const currentPage = computed(() => pages.value[pageIndex.value])
@@ -94,19 +101,6 @@ watch(step, (value, previous) => {
 const stageElement = useTemplateRef<HTMLElement>('stageElement')
 const root = useTemplateRef<HTMLElement>('root')
 let focusNext = false
-const progressSteps = computed<ExperienceStep[]>(() => {
-  const steps: ExperienceStep[] = gift.value ? ['opening', 'message', 'gift', 'wish', 'finished'] : props.settings.mode === 'greeting' || props.answered ? ['opening', 'message', 'finished'] : ['opening', 'message', 'decision', 'preferences', 'accepted']
-  if (mediaLayout.value.separate.length) steps.splice(2, 0, 'media')
-  if (pages.value.length) steps.splice(2, 0, 'extra-page')
-  return steps
-})
-const progressTotal = computed(() => progressSteps.value.length + (progressSteps.value.includes('preferences') ? preferenceCount.value - 1 : 0) + Math.max(0, pages.value.length - 1))
-const progress = computed(() => {
-  if (['accepted', 'declined', 'finished'].includes(step.value)) return progressTotal.value
-  const index = progressSteps.value.indexOf(step.value)
-  const extra = progressSteps.value.indexOf('extra-page')
-  return Math.max(1, index + 1) + (step.value === 'preferences' ? preferenceIndex.value : 0) + (step.value === 'extra-page' ? pageIndex.value : extra >= 0 && index > extra ? pages.value.length - 1 : 0)
-})
 watch(step, async () => {
   if (props.embedded && !focusNext) return
   focusNext = false
@@ -134,7 +128,8 @@ function title(fallback: string) { return (step.value === 'media' || step.value 
 function button(event: FlowEvent) { return customization.value?.buttons[event]?.trim() || buttonLabels[event] }
 const mediaItems = computed(() => [...(props.attachments ?? []), ...(props.media ? [props.media] : [])])
 const stagePhoto = computed(() => step.value === 'media' || step.value === 'extra-page' ? undefined : mediaItems.value.find(item => item.kind === 'image' && item.id && item.id === customization.value?.photos[step.value as RecipientStep]))
-const generalMedia = computed(() => mediaItems.value.filter(item => !item.id || !Object.values(customization.value?.photos ?? {}).includes(item.id)))
+const pagePhoto = computed(() => extraPagePhoto(currentPage.value, mediaItems.value))
+const generalMedia = computed(() => messageAttachments(mediaItems.value, customization.value))
 const mediaLayout = computed(() => splitMedia(generalMedia.value, customization.value?.media_layout))
 watch(() => mediaLayout.value.separate.length, count => { if (!count && step.value === 'media') step.value = 'message' })
 watch(() => pages.value.length, count => { if (!count && step.value === 'extra-page') step.value = 'message'; pageIndex.value = Math.max(0, Math.min(pageIndex.value, count - 1)) })
@@ -189,16 +184,14 @@ const error = ref('')
 const refreshRequired = ref(false)
 const retryEvent = ref<FlowEvent | null>(null)
 function reloadInvitation() { window.location.reload() }
-function animateDecline() {
-  if (motionPaused.value || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
-  const button = stageElement.value?.querySelector<HTMLButtonElement>('.recipient-decline-button')
-  if (!button?.animate) return
-  const animation = button.animate(
-    [{ scale: '1', opacity: 1 }, { scale: '0', opacity: 0 }],
-    { duration: 320, easing: 'cubic-bezier(.4, 0, .7, 1)', fill: 'forwards' },
-  )
-  animation.id = 'recipient-decline'
-  return animation
+const declineTaps = ref(0)
+async function shrinkDecline() {
+  if (busy.value || refreshRequired.value || declineTaps.value >= 3) return
+  declineTaps.value++
+  if (declineTaps.value === 3) {
+    await nextTick()
+    stageElement.value?.querySelector<HTMLElement>('.recipient-accept-button')?.focus({ preventScroll: true })
+  }
 }
 async function go(event: FlowEvent) {
   if (busy.value || refreshRequired.value) return
@@ -213,14 +206,13 @@ async function go(event: FlowEvent) {
   if (next === 'extra-page') pageIndex.value = 0
   if (next === 'accepted' && !plan.value && (!summary.value.date || !summary.value.time || (!summary.value.place && !location.value))) return
   busy.value = true; error.value = ''; retryEvent.value = null
-  const declineAnimation = next === 'declined' ? animateDecline() : undefined
-  const declineDone = declineAnimation?.finished.catch(() => {})
   try {
     if (!props.live) {
       focusNext = !!root.value?.contains(document.activeElement)
       stopOpeningTimers()
-      if (declineDone) await declineDone
+      if (step.value === 'opening') emit('reviewStarted')
       step.value = next
+      if (next === 'accepted' || next === 'declined' || next === 'finished') emit('reviewFinished')
       return
     }
     if (event === 'open') await props.openRequest?.()
@@ -234,7 +226,6 @@ async function go(event: FlowEvent) {
       }
       await props.replyRequest?.(reply)
     }
-    if (declineDone) await declineDone
     step.value = next
   } catch (caught) {
     const err = caught as { statusCode?: number, status?: number, response?: { status?: number } } | null
@@ -248,10 +239,7 @@ async function go(event: FlowEvent) {
     else error.value = 'Не удалось сохранить действие. Проверьте подключение и повторите попытку.'
     if (!refreshRequired.value) retryEvent.value = event
   }
-  finally {
-    declineAnimation?.cancel()
-    busy.value = false
-  }
+  finally { busy.value = false }
 }
 const flowContent = useTemplateRef<HTMLElement>('flowContent')
 const demoStage = useTemplateRef<HTMLElement>('demoStage')
@@ -275,8 +263,9 @@ const {
   canStart: () => !props.live && !busy.value && !envelopeMoving.value,
   clearBurst: () => { burst.value = 0 },
 })
-const displayedProgress = computed(() => demoVisible.value ? 1 : progress.value)
+const viewingPhase = computed(() => phaseByStep[demoVisible.value ? 'opening' : step.value])
 function reset() {
+  if (!props.live) emit('reviewReset')
   cancelOpeningDemo()
   burst.value = 0
   envelopeBurst.value = false
@@ -287,6 +276,7 @@ function reset() {
   focusNext = false
   previewRun.value++
   step.value = 'opening'
+  declineTaps.value = 0
   preferenceIndex.value = 0
   pageIndex.value = 0
   answers.value = {}
@@ -305,14 +295,24 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </script>
 
 <template>
-  <section ref="root" class="recipient-experience" :data-theme="draft.theme" :data-occasion="draft.icon" :data-mood="mood" aria-label="Сценарий получателя">
+  <section ref="root" class="recipient-experience" :data-embedded="embedded" :data-theme="draft.theme" aria-label="Сценарий получателя">
     <DecorativeBackground :config="draft.background" />
     <CelebrationBurst :trigger="burst" :envelope="envelopeBurst" :opening="openingBurst" :effect="burstEffect" :origin="burstOrigin" :fountain="step === 'accepted' || step === 'finished'" />
     <MotionToggle v-if="!embedded" />
-    <div class="recipient-top"><span>{{ live ? 'Личное послание' : 'Предпросмотр получателя' }}</span><button v-if="!live" type="button" class="icon-button" :disabled="busy" aria-label="Начать заново" @click="reset"><RotateCcw :size="18" /></button></div>
+    <div v-if="live" class="recipient-top">Личное послание</div>
     <div ref="flowContent" class="recipient-flow-content" :data-fading="demoFading" :data-opening-demo="demoRunning" :style="demoHeight === undefined ? undefined : { minHeight: demoHeight + 'px' }">
-    <div class="recipient-progress" aria-label="Ход просмотра"><div class="recipient-progress-label" aria-live="polite"><span>Этап {{ displayedProgress }} из {{ progressTotal }}</span></div><div class="recipient-progress-track" aria-hidden="true"><span v-for="index in progressTotal" :key="index" :data-complete="index <= displayedProgress" /></div></div>
-    <div v-show="!demoVisible" ref="stageElement" :inert="demoRunning" class="recipient-stage" :data-step="step"><DecorativeBackground v-if="(step === 'opening' || step === 'finished') && (draft.icon === 'gift' || draft.icon === 'flower' || mood === 'winter')" :config="draft.background" /><BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice><BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton><BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton><LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
+    <div class="recipient-progress" aria-label="Ход просмотра">
+      <div class="recipient-progress-label">
+        <span aria-live="polite" aria-atomic="true">Этап {{ viewingPhase + 1 }} из {{ viewingPhases.length }}<span class="sr-only">. {{ viewingPhases[viewingPhase] }}</span></span>
+        <button v-if="!live" type="button" class="icon-button recipient-reset" :disabled="busy" aria-label="Начать заново" title="Начать просмотр заново" @click="reset"><RotateCcw :size="18" aria-hidden="true" /></button>
+      </div>
+      <div class="recipient-progress-track" aria-hidden="true"><span v-for="(phase, index) in viewingPhases" :key="phase" :data-complete="index <= viewingPhase" /></div>
+    </div>
+    <div v-show="!demoVisible" ref="stageElement" :inert="demoRunning" class="recipient-stage" :data-step="step">
+      <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+      <BaseButton v-if="refreshRequired" variant="secondary" block @click="reloadInvitation">Обновить открытку</BaseButton>
+      <BaseButton v-else-if="retryEvent === 'open' && opening?.mode === 'scratch'" :loading="busy" variant="secondary" block @click="go('open')">Повторить открытие</BaseButton>
+      <LocalMediaPreview v-if="stagePhoto" :media="stagePhoto" data-stage-photo />
       <template v-if="step === 'opening'">
         <template v-if="opening?.mode === 'scratch'">
           <h2>{{ title('Сотри фон') }}</h2>
@@ -349,6 +349,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <p class="eyebrow">Страница {{ pageIndex + 2 }} из {{ pages.length + 1 }}</p>
         <h2>{{ currentPage.title || 'Для тебя' }}</h2>
         <p v-if="currentPage.message" class="extra-page-text">{{ currentPage.message }}</p>
+        <LocalMediaPreview v-if="pagePhoto" :media="pagePhoto" :active="active && !demoRunning" data-page-photo />
         <BaseButton :disabled="busy || refreshRequired" block @click="go('continue')">{{ button('continue') }} <ArrowRight :size="17" aria-hidden="true" /></BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="pageIndex > 0 ? (pageIndex--, focusPreference()) : step = 'message'">Назад</BaseButton>
       </template>
@@ -382,9 +383,10 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       </form>
       <template v-else-if="step === 'decision' && !answered">
         <div class="recipient-symbol"><Heart :size="48" :stroke-width="1.5" /></div>
-        <h2>{{ title('Пойдём на свидание?') }}</h2><p>Выбирай то, что действительно хочется.</p>
-        <BaseButton :disabled="busy || refreshRequired" @click="go('accept')">{{ button('accept') }}</BaseButton>
-        <BaseButton class="recipient-decline-button" :disabled="busy || refreshRequired" variant="secondary" @click="go('decline')">{{ button('decline') }}</BaseButton>
+        <h2>{{ title('Пойдём на свидание?') }}</h2>
+        <BaseButton class="recipient-accept-button" :disabled="busy || refreshRequired" @click="go('accept')">{{ declineTaps === 3 ? 'Да' : button('accept') }}</BaseButton>
+        <BaseButton v-if="declineTaps < 3" class="recipient-decline-button" :data-decline-taps="declineTaps" :data-motion-paused="motionPaused" :disabled="busy || refreshRequired" variant="secondary" @click="shrinkDecline">{{ buttonLabels.decline }}</BaseButton>
+        <span v-else class="recipient-decline-reaction" aria-hidden="true">💋</span>
       </template>
       <form v-else-if="step === 'preferences' && !answered" class="recipient-form" @submit.prevent="submitPreference">
         <h2>{{ preferenceIndex === 0 ? title('Как тебе будет удобно?') : currentField?.label }}</h2>
@@ -398,12 +400,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
         <p v-if="!currentField && !fields.length">Детали встречи можно обсудить позже.</p>
         <div v-if="currentFields.length" :key="currentFields[0]?.id" class="recipient-preference" :data-preference="currentFields[0]?.id">
           <template v-for="field in currentFields" :key="field.id">
-          <template v-if="field.type === 'date' || field.type === 'time'">
-            <div v-if="(field.type === 'date' ? plan?.date_options : plan?.time_options)?.length" class="gift-options" :aria-label="'Варианты: ' + field.label">
+          <div v-if="field.type === 'date' || field.type === 'time'" class="recipient-temporal">
+            <BaseTemporalPicker v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
+            <div v-if="(field.type === 'date' ? plan?.date_options : plan?.time_options)?.length" class="gift-options" role="group" :aria-label="'Варианты: ' + field.label">
               <BaseButton v-for="option in (field.type === 'date' ? plan?.date_options : plan?.time_options)" :key="option" variant="secondary" :aria-pressed="answers[field.id] === option" @click="answers[field.id] = option">{{ option }}</BaseButton>
             </div>
-            <BaseTemporalPicker v-model="answers[field.id]" :mode="field.type" :label="field.label" :required="!plan" :related-date="field.type === 'time' ? summary.date : undefined" />
-          </template>
+          </div>
           <template v-else-if="field.id === 'place'">
             <MeetingTiles field="place" :options="customization?.options.place" :model-value="answers.place" :legacy="!plan" @update:model-value="selectPlace" />
             <BaseLocationPicker v-model="answers.place" v-model:location="location" :label="field.label" :placeholder="field.placeholder" :required="!plan && !location" />
@@ -427,7 +429,6 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
       </template>
       <template v-else-if="step === 'declined'"><h2>{{ title('Спасибо за ответ') }}</h2><p>Любой ответ важен. Это абсолютно нормально.</p></template>
       <template v-else><OccasionMascot v-if="draft.icon !== 'heart'" :kind="mood" audience="her" class="recipient-occasion-art" /><div v-else class="recipient-symbol"><Heart :size="48" /></div><h2>{{ title('Пусть день будет прекрасным!') }}</h2></template>
-      <p v-if="!live && ['accepted', 'declined', 'finished'].includes(step)" class="demo-note">Демонстрация: ответ никуда не отправлен.</p>
     </div>
     <div v-if="step !== 'opening' && mediaLayout.audio.length" v-show="!demoVisible" :key="previewRun" class="recipient-music" aria-label="Музыка">
       <LocalMediaPreview v-for="item in mediaLayout.audio" :key="item.url" :media="item" :active="active && !demoRunning" />
@@ -444,6 +445,12 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.recipient-decline-button{justify-self:center;inline-size:100%;transition:inline-size .24s ease}
+.recipient-decline-button[data-decline-taps="1"]{inline-size:78%}
+.recipient-decline-button[data-decline-taps="2"]{inline-size:56%}
+.recipient-decline-button[data-motion-paused=true]{transition:none}
+.recipient-decline-reaction{justify-self:center;align-self:center;margin-block:8px;font-family:"Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif;font-size:1.75rem;line-height:1}
+@media(prefers-reduced-motion:reduce){.recipient-decline-button{transition:none}}
 .recipient-flow-content{min-width:0;transition:opacity .18s ease}
 .recipient-flow-content[data-fading=true]{opacity:0;pointer-events:none}
 .opening-effect-demo{position:relative;isolation:isolate;overflow:hidden}
@@ -453,6 +460,8 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 @media(prefers-reduced-motion:reduce){.recipient-flow-content,.opening-effect-demo .opening-envelope-paper,.opening-effect-demo .opening-envelope-front{transition:none}}
 
 .recipient-preference { display: grid; gap: 12px; min-width: 0; }
+.recipient-temporal { display: grid; gap: 8px; min-width: 0; }
+.recipient-temporal + .recipient-temporal { padding-block-start: 12px; border-block-start: 1px solid var(--line); }
 .recipient-preference-actions { display: flex; gap: 8px; }
 .recipient-preference-actions > button { flex: 1; min-width: 0; }
 .recipient-music{display:grid;gap:8px;margin-top:12px;min-width:0}
@@ -462,13 +471,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 .gift-options button { flex: 1 1 auto; min-width: 0; font-size: .85rem; }
 .gift-options button[aria-pressed=true] { background: var(--brand-primary); color: var(--brand-foreground); }
 .meeting-fixed{display:grid;gap:4px;text-align:left;padding:9px 0;border-bottom:1px solid color-mix(in srgb,var(--brand-primary,#a8295e) 12%,transparent)}.meeting-fixed strong{font-size:.94rem;overflow-wrap:anywhere}
-.recipient-stage:has(> .ambient-layer){position:relative;isolation:isolate}
-.recipient-experience:is([data-occasion=gift],[data-occasion=flower],[data-mood=winter]) .recipient-stage:is([data-step=opening],[data-step=finished]){margin-block-start:12px}
 .recipient-occasion-art{width:112px;height:118px;margin:4px auto 10px;pointer-events:none}
-.recipient-experience[data-occasion=gift] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=gift] .recipient-stage[data-step=finished]{background:#fff7ed;border-radius:30px;padding:28px 16px;color:#49364c}
-.recipient-experience[data-occasion=flower] .recipient-stage[data-step=opening],.recipient-experience[data-occasion=flower] .recipient-stage[data-step=finished]{background:#eef5e9;border-radius:44px 44px 24px 24px;padding:28px 16px;color:#345842}
-
-.recipient-experience[data-mood=winter] .recipient-stage[data-step=opening],.recipient-experience[data-mood=winter] .recipient-stage[data-step=finished]{background:#eaf3fc;color:#34597d}
 .opening-envelope{position:relative;isolation:isolate;width:140px;height:112px;margin:12px auto 0}
 .opening-envelope::before{content:"";position:absolute;inset:0 0 26px;z-index:0;border-radius:14px 14px 0 0;background:var(--card-bg,#f3dfe8)}
 .opening-envelope-paper{position:absolute;z-index:1;left:19px;right:19px;top:9px;height:82px;display:grid;place-items:center;border-radius:9px;background:white;color:var(--card-ink,#a7466d);transition:translate .36s ease}

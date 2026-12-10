@@ -6,14 +6,20 @@ test('opening envelope has a bounded rear layer, outlined front and working open
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   const theme = page.locator('.theme-button[data-theme="midnight"]')
   await theme.click()
+  const navigation = page.getByRole('group', { name: 'Навигация конструктора' })
+  await navigation.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByRole('button', { name: 'Конверт', exact: true }).click()
+  await navigation.getByRole('button', { name: 'Назад', exact: true }).click()
   for (const name of ['midnight', 'lavender', 'cream']) {
     await page.locator('.theme-button[data-theme="' + name + '"]').click()
     await expect(preview).toHaveAttribute('data-theme', name)
     const envelope = preview.locator('.opening-envelope')
     await expect(envelope).toBeVisible()
     const progress = (await preview.locator('.recipient-progress-track').boundingBox())!
-    const stage = (await preview.locator('.recipient-stage').boundingBox())!
-    expect(stage.y - progress.y - progress.height).toBeCloseTo(12, 0)
+    const stage = preview.locator('.recipient-stage')
+    const stageBox = (await stage.boundingBox())!
+    expect(stageBox.y).toBeCloseTo(progress.y + progress.height, 0)
+    await expect(stage).toHaveCSS('padding-top', '18px')
     await expect(envelope.locator('.opening-envelope-paper')).toHaveCSS('z-index', '1')
     await expect(envelope.locator('.opening-envelope-front')).toHaveCSS('z-index', '2')
     await expect(envelope.locator('.opening-envelope-seam')).toHaveCSS('stroke-width', '1.2px')

@@ -9,8 +9,8 @@ import { themeLabels, type Theme } from '#shared/types/catalog'
 import type { OpeningEffect } from '#shared/utils/recipient-flow'
 import type { PresetSettings, VisualPreset } from '#shared/types/visual-presets'
 
-const props = defineProps<{ templateId: string, theme: Theme, background: Background, openingEffect: OpeningEffect, policy: BackgroundPolicy, themes: Theme[], authenticated: boolean, disabled?: boolean }>()
-const emit = defineEmits<{ apply: [value: VisualPreset], login: [] }>()
+const props = defineProps<{ templateId: string, theme: Theme, background: Background, openingEffect: OpeningEffect, policy: BackgroundPolicy, themes: Theme[], disabled?: boolean }>()
+const emit = defineEmits<{ apply: [value: VisualPreset] }>()
 const open = ref(false)
 const rows = ref<VisualPreset[]>([])
 const name = ref('')
@@ -24,14 +24,13 @@ const notice = ref('')
 const request = { retry: 0, timeout: 10000 } as const
 const compatible = (value: VisualPreset) => value.template_id === props.templateId && props.themes.includes(value.theme) && props.policy.effects.includes(value.background.effect) && value.background.density <= props.policy.max_density && value.background.speed <= props.policy.max_speed && value.background.opacity <= props.policy.max_opacity
 async function load() {
-  if (!props.authenticated || busy.value) return
+  if (busy.value) return
   busy.value = true; error.value = ''; loaded.value = false
   try { rows.value = await $fetch<VisualPreset[]>('/api/identity/presets', request); loaded.value = true }
   catch { error.value = 'Не удалось загрузить шаблоны.' }
   finally { busy.value = false }
 }
 function show() {
-  if (!props.authenticated) { emit('login'); return }
   name.value = ''; editing.value = null; requestId.value = ''; removing.value = null; notice.value = ''
   open.value = true; void load()
 }
@@ -76,15 +75,11 @@ function apply(row: VisualPreset) {
   if (!compatible(row) || busy.value) return
   emit('apply', row); open.value = false
 }
-watch(() => props.authenticated, value => {
-  if (!value) { open.value = false; rows.value = []; loaded.value = false; resetEditor() }
-})
 </script>
 <template>
   <BaseButton variant="secondary" :disabled="disabled || !templateId" block @click="show"><Bookmark :size="17" aria-hidden="true" />Мои шаблоны</BaseButton>
   <BaseDialog v-model="open" title="Мои шаблоны" :close-disabled="busy">
     <div class="editor-content">
-      <p class="demo-note">Только оформление: тема, фон и эффект.</p>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
       <p v-if="busy && !loaded" role="status">Загрузка…</p>

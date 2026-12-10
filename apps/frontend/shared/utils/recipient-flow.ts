@@ -1,4 +1,4 @@
-
+import type { LocalMedia, MediaLayout } from './media-preview'
 
 export type ResponseMode = 'greeting' | 'invitation'
 export type ChoiceKey = 'date' | 'time' | 'place' | 'food' | 'drinks' | 'activity'
@@ -23,7 +23,7 @@ export interface Opening {
   pin_question: string
   pin_digits: number
 }
-export function defaultOpening(mode: OpeningMode = 'envelope'): Opening {
+export function defaultOpening(mode: OpeningMode = 'scratch'): Opening {
   return { mode, effect: 'confetti', timing: 'absolute', delay_seconds: 60, hint: '', scratch_color: '#D9A7B8', pin_question: '', pin_digits: 6 }
 }
 export function openingError(opening: Opening, opensAt: string, pin: string, existingPin = false): string {
@@ -32,9 +32,9 @@ export function openingError(opening: Opening, opensAt: string, pin: string, exi
   if (opening.mode === 'scheduled' && opening.timing === 'on_open' && (!Number.isInteger(opening.delay_seconds) || opening.delay_seconds < 60 || opening.delay_seconds > 86400)) return 'Укажите таймер от 1 минуты до 24 часов.'
   return ''
 }
-export interface ExtraPage { title: string, message: string }
+export interface ExtraPage { title: string, message: string, photo_id?: string | null }
 export function visibleExtraPages(pages?: ExtraPage[]): ExtraPage[] {
-  return (pages ?? []).map(page => ({ title: page.title.trim(), message: page.message.trim() })).filter(page => page.title || page.message)
+  return (pages ?? []).map(page => ({ title: page.title.trim(), message: page.message.trim(), ...(page.photo_id ? { photo_id: page.photo_id } : {}) })).filter(page => page.title || page.message || page.photo_id)
 }
 export interface ScenarioCustomization {
   pages?: ExtraPage[]
@@ -45,7 +45,7 @@ export interface ScenarioCustomization {
   buttons: Partial<Record<FlowEvent, string>>
   options: Partial<Record<OptionField, string[]>>
   photos: Partial<Record<RecipientStep, string>>
-  media_layout?: import('./media-preview').MediaLayout
+  media_layout?: MediaLayout
 }
 export interface ScenarioSettings {
   mode: ResponseMode
@@ -54,9 +54,19 @@ export interface ScenarioSettings {
 export function emptyCustomization(): ScenarioCustomization {
   return { titles: {}, buttons: {}, options: {}, photos: {} }
 }
+export function messageAttachments<T extends { id?: string }>(items: readonly T[], scenario?: ScenarioCustomization): T[] {
+  const elsewhere = new Set([...Object.values(scenario?.photos ?? {}), ...(scenario?.pages ?? []).map(page => page.photo_id)])
+  return items.filter(item => !item.id || !elsewhere.has(item.id))
+}
+export function extraPagePhoto(page: ExtraPage | undefined, items: readonly LocalMedia[]): LocalMedia | undefined {
+  return page?.photo_id ? items.find(item => item.kind === 'image' && item.id === page.photo_id) : undefined
+}
+export function keepPagePhotos(pages: ExtraPage[] | undefined, ids: readonly string[]): ExtraPage[] | undefined {
+  return pages?.map(page => page.photo_id && !ids.includes(page.photo_id) ? { title: page.title, message: page.message } : page)
+}
 export function normalizeCustomization(value: ScenarioCustomization, images: string[]): ScenarioCustomization {
   const result = emptyCustomization()
-  const pages = visibleExtraPages(value.pages)
+  const pages = visibleExtraPages(keepPagePhotos(value.pages, images))
   if (pages.length) result.pages = pages
   if (value.meeting) result.meeting = { owners: { ...value.meeting.owners }, values: collectAnswers(choiceFields.map(field => field.id).filter(key => value.meeting?.owners[key] === 'author'), value.meeting.values), location: value.meeting.owners.place === 'author' ? value.meeting.location ?? null : null, ...(value.meeting.negotiate ? { negotiate: true } : {}), ...((!value.meeting.owners.date || value.meeting.owners.date === 'recipient') && value.meeting.date_options?.length ? { date_options: [...new Set(value.meeting.date_options.filter(Boolean))] } : {}), ...((!value.meeting.owners.time || value.meeting.owners.time === 'recipient') && value.meeting.time_options?.length ? { time_options: [...new Set(value.meeting.time_options.filter(Boolean))] } : {}) }
   if (value.gift) result.gift = { kind: value.gift.kind, surprise: value.gift.surprise.trim(), handover: value.gift.handover.trim() }
@@ -73,7 +83,7 @@ export function normalizeCustomization(value: ScenarioCustomization, images: str
   return result
 }
 export const stageLabels: Record<RecipientStep, string> = { opening: 'Открытие', message: 'Послание', decision: 'Приглашение', preferences: 'Выбор деталей', accepted: 'Согласие', declined: 'Отказ', finished: 'Завершение', gift: 'Сюрприз', wish: 'Пожелание' }
-export const buttonLabels: Record<FlowEvent, string> = { open: 'Открыть', continue: 'Продолжить', accept: 'Да, с удовольствием', decline: 'Нет, спасибо', finish: 'Готово', reveal: 'Открыть сюрприз' }
+export const buttonLabels: Record<FlowEvent, string> = { open: 'Открыть', continue: 'Продолжить', accept: 'Да, с удовольствием', decline: 'Нет', finish: 'Готово', reveal: 'Открыть сюрприз' }
 
 
 export const choiceFields: readonly { id: ChoiceKey, label: string, type: 'date' | 'time' | 'text', placeholder: string }[] = [

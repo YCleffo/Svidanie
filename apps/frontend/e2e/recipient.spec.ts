@@ -1,8 +1,8 @@
-import { openScenarioPreview } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
-test('recipient can accept, choose preferences, restart and decline', async ({ page }) => {
+test('recipient can accept, restart and turn the playful No into a kiss emoji', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/constructor')
   await page.getByRole('button', { name: 'Далее' }).click()
@@ -10,7 +10,7 @@ test('recipient can accept, choose preferences, restart and decline', async ({ p
   await page.getByRole('button', { name: 'Далее' }).click()
   await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть' }).click()
+  await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
   const futureDate = await page.evaluate(() => {
@@ -45,21 +45,28 @@ test('recipient can accept, choose preferences, restart and decline', async ({ p
   await expect(preview.getByText('Парк')).toBeVisible()
   await expect(preview.getByText('Пицца; Тако', { exact: true })).toBeVisible()
   await preview.getByRole('button', { name: 'Начать заново' }).click()
-  await preview.getByRole('button', { name: 'Открыть' }).click()
+  await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
-  const decline = preview.locator('.recipient-decline-button')
-  await decline.evaluate(button => {
-    button.addEventListener('click', () => {
-      button.closest('.recipient-experience')?.setAttribute('data-decline-animation-observed',
-        String(button.getAnimations().some(animation => animation.id === 'recipient-decline')))
-    }, { once: true })
-  })
+  const stage = preview.locator('.recipient-stage')
+  const decline = stage.getByRole('button', { name: 'Нет', exact: true })
+  const originalWidth = (await decline.boundingBox())!.width
   await decline.click()
-  await expect(preview).toHaveAttribute('data-decline-animation-observed', 'true')
-  await expect(preview.getByRole('heading', { name: 'Спасибо за ответ' })).toBeVisible()
-  await expect(preview.locator('[data-step="declined"]')).toBeVisible()
-  await expect(decline).toHaveCount(0)
-  await expect(preview.locator('[data-step="preferences"], [data-step="accepted"]')).toHaveCount(0)
+  await expect.poll(async () => (await decline.boundingBox())!.width).toBeLessThan(originalWidth * .85)
+  await expect(stage).toHaveAttribute('data-step', 'decision')
+  await expect(stage.getByRole('button', { name: 'Отказаться', exact: true })).toHaveCount(0)
+  await decline.click()
+  await expect.poll(async () => (await decline.boundingBox())!.width).toBeLessThan(originalWidth * .65)
+  await expect(stage).toHaveAttribute('data-step', 'decision')
+  await decline.press('Enter')
+  const reaction = preview.locator('.recipient-decline-reaction')
+  await expect(reaction).toBeVisible()
+  await expect(reaction).toHaveText('💋')
+  await expect(stage).toHaveAttribute('data-step', 'decision')
+  await expect(stage.getByRole('button')).toHaveCount(1)
+  const accept = stage.getByRole('button', { name: 'Да', exact: true })
+  await expect(accept).toBeFocused()
+  await accept.press('Enter')
+  await expect(stage).toHaveAttribute('data-step', 'preferences')
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
 })
 
@@ -70,7 +77,7 @@ test('birthday greeting has no forced invitation response', async ({ page }) => 
   await page.getByRole('button', { name: 'Далее' }).click()
   await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть' }).click()
+  await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()
   await expect(preview.getByRole('heading', { name: 'Подарок на день рождения' })).toBeVisible()
   await preview.getByRole('button', { name: 'Открыть сюрприз' }).click()

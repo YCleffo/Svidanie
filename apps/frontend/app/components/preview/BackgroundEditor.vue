@@ -9,8 +9,6 @@ const model = defineModel<Background>({ required: true })
 const view = defineModel<'effects' | 'palette'>('view', { default: 'effects' })
 const paletteView = computed(() => view.value === 'palette' && model.value.effect !== 'none')
 const paletteOptions = Object.keys(paletteLabels) as Palette[]
-const gridSlots = computed(() => Math.max(props.policy.effects.length, props.policy.effects.some(effect => effect !== 'none') ? paletteOptions.length + 1 : 0))
-const emptySlots = computed(() => Math.max(0, gridSlots.value - (paletteView.value ? paletteOptions.length + 1 : props.policy.effects.length)))
 const grid = useTemplateRef<HTMLElement>('grid')
 function selectEffect(effect: Background['effect']) {
   update('effect', effect)
@@ -66,7 +64,6 @@ function nearest(values: number[], value: number) {
           {{ effectLabels[effect] }}
         </button>
       </template>
-      <span v-for="slot in emptySlots" :key="'empty-' + slot" class="ambient-grid-empty" aria-hidden="true" />
     </div>
     <template v-if="model.effect !== 'none'">
       <div class="ambient-level">
@@ -82,9 +79,8 @@ function nearest(values: number[], value: number) {
 </template>
 
 <style scoped>
-.ambient-option-grid { grid-auto-rows: 108px; }
+.ambient-option-grid { grid-auto-rows: minmax(108px, auto); }
 .ambient-option { grid-template-rows: 54px 1fr; line-height: 1.2; align-items: start; }
-.ambient-grid-empty { visibility: hidden; pointer-events: none; }
 .ambient-back-label { display: grid; gap: 2px; }
 .ambient-back-label small { font-size: .73rem; color: var(--muted); line-height: 1.1; }
 .ambient-palette-sample { display: flex; align-items: center; justify-content: center; gap: 3px; padding: 5px; background: color-mix(in srgb, var(--occasion-soft, #f7eef2) 45%, transparent); }

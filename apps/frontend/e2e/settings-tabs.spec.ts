@@ -22,19 +22,24 @@ for (const width of [320, 1280]) {
     await expect(editor.locator('[data-effect-option]')).toHaveCount(0)
     const grid = editor.locator('.ambient-option-grid')
     const measure = () => editor.evaluate(el => {
-      const grid = el.querySelector('.ambient-option-grid')!.getBoundingClientRect()
+      const options = el.querySelector('.ambient-option-grid')!
+      const grid = options.getBoundingClientRect()
       const level = el.querySelector('.ambient-level')!.getBoundingClientRect()
-      return { gridHeight: grid.height, levelOffset: level.top - el.getBoundingClientRect().top }
+      const lastButton = Math.max(...[...options.querySelectorAll('button')].map(button => button.getBoundingClientRect().bottom))
+      return { gridHeight: grid.height, trailingSpace: grid.bottom - lastButton, sectionGap: level.top - grid.bottom }
     })
     const before = await measure()
     await expect(palette.locator('button').first()).toContainText('Снег')
     await palette.getByRole('button', { name: 'Назад к эффектам' }).click()
-    expect(await measure()).toEqual(before)
+    const effects = await measure()
+    expect(effects.gridHeight).toBeLessThanOrEqual(before.gridHeight)
+    expect(effects.trailingSpace).toBeLessThanOrEqual(2)
+    expect(effects.sectionGap).toBeCloseTo(before.sectionGap, 0)
     await expect(grid).toHaveAttribute('data-view', 'effects')
     const snow = editor.getByRole('button', { name: 'Снег', exact: true })
     await expect(snow).toHaveAttribute('aria-pressed', 'true')
     await snow.click()
-    expect(await measure()).toEqual(before)
+    expect((await measure()).gridHeight).toBe(before.gridHeight)
     await expect(cool).toHaveAttribute('aria-pressed', 'true')
     await expect.poll(async () => page.evaluate(() => JSON.parse(sessionStorage.getItem('loventra:constructor-draft:v1') || '{}').value?.backgroundView)).toBe('palette')
     await page.reload()

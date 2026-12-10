@@ -22,7 +22,7 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
 </script>
 
 <template>
-  <div :key="draft.templateId + ':' + draft.theme + ':' + draft.animation" class="invitation-card" :data-theme="draft.theme" :data-animation="draft.animation" :data-motif="draft.icon">
+  <div :key="draft.templateId + ':' + draft.theme + ':' + draft.animation" class="invitation-card" :data-theme="draft.theme" :data-animation="draft.animation" :data-motif="draft.icon" :data-motion-paused="paused">
     <div v-if="backgroundMedia" class="card-media-background" aria-hidden="true">
       <img v-if="backgroundMedia.kind === 'image'" :src="backgroundMedia.url" alt="">
       <video v-else-if="backgroundMedia.kind === 'video'" :key="backgroundMedia.url" ref="backgroundVideo" :src="backgroundMedia.url" muted loop playsinline preload="metadata" />
@@ -53,6 +53,13 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
   </div>
 </template>
 <style scoped>
+@keyframes invitation-card-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .invitation-card[data-motion-paused="false"] { animation: invitation-card-enter .35s ease-out; }
+}
 .card-media-background{position:absolute;inset:0;z-index:-2;overflow:hidden;pointer-events:none;border-radius:inherit}
 .card-media-background img,.card-media-background video{display:block;width:100%;height:100%;object-fit:cover;opacity:.42}
 .card-media-background::after{content:"";position:absolute;inset:0;background:color-mix(in srgb,var(--card-bg) 18%,transparent)}

@@ -1,3 +1,4 @@
+import { openRecipientOpening, finishConstructorReview } from './constructor-preview'
 import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
@@ -23,6 +24,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   await page.getByLabel('Имя получателя').fill('Саша')
   await page.getByLabel('Послание', { exact: true }).fill('Проверочное послание')
   await page.getByRole('button', { name: 'Далее' }).click()
+  await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText('Открытка сохранена.')).toBeVisible()
   await page.getByRole('link', { name: 'Перейти к открыткам' }).click()
@@ -73,15 +75,28 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
     const receiver = await stranger.newPage()
     await receiver.goto(baseURL + '/invite/' + published.token)
     await expect(receiver.locator('.ambient-layer--page')).toHaveAttribute('data-effect', 'snow')
-    await receiver.getByRole('button', { name: 'Открыть' }).click()
+    await openRecipientOpening(receiver)
     await expect(receiver.getByText('Обновлённое послание')).toBeVisible()
+    const card = receiver.locator('.invitation-card')
+    await expect(card).toHaveCSS('animation-name', /^invitation-card-enter(?:-|$)/)
+    await expect(card).toHaveCSS('box-shadow', 'none')
     await receiver.getByRole('button', { name: 'Продолжить' }).click()
-    await receiver.getByRole('button', { name: 'Да, с удовольствием' }).click()
+    const decision = receiver.locator('.recipient-stage')
+    const replies: unknown[] = []
+    receiver.on('request', request => {
+      if (request.method() === 'POST' && request.url() === baseURL + publicPath + '/reply') replies.push(request.postDataJSON())
+    })
+    for (let i = 0; i < 3; i++) await decision.getByRole('button', { name: 'Нет', exact: true }).click()
+    await expect(decision.locator('.recipient-decline-reaction')).toHaveText('💋')
+    await expect(decision.getByRole('button')).toHaveCount(1)
+    expect(replies).toEqual([])
+    await decision.getByRole('button', { name: 'Да', exact: true }).click()
     await fillMeetingTime(receiver.locator('.recipient-experience'))
     await goToPreference(receiver.locator('.recipient-experience'), 'place')
     await receiver.getByRole('textbox', { name: 'Место', exact: true }).fill('Парк')
     await finishPreferences(receiver.locator('.recipient-experience'))
     await expect(receiver.getByText('Ответ сохранён.')).toBeVisible()
+    expect(replies).toEqual([expect.objectContaining({ decision: 'accepted' })])
     expect((await stranger.request.post(baseURL + publicPath + '/reply', { headers: { Origin: baseURL }, data: { decision: 'declined', answers: {} } })).status()).toBe(409)
   } finally { await stranger.close() }
   await page.reload()

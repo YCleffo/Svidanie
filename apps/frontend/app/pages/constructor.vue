@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, Check, Eye, Redo2, Undo2, X } from '@lucide/vue'
+import { ArrowDown, ArrowLeft, ArrowRight, Check, Eye, Trash2, X } from '@lucide/vue'
 import RecipientSwitch from '~/components/preview/RecipientSwitch.vue'
-import { occasionKind, occasionPalette, preferredTheme, occasionForAudience, categoryVisible } from '#shared/utils/occasion-palette'
+import { occasionKind, preferredTheme, occasionForAudience, categoryVisible } from '#shared/utils/occasion-palette'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
 import LegalFooter from '~/components/layout/LegalFooter.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -9,14 +9,13 @@ import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
-import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import type { Invitation, InvitationMedia } from '#shared/types/invitations'
 import { validateMedia, persistMediaLayout, mediaKey, type LocalMedia, type MediaKind, type MediaLayout } from '#shared/utils/media-preview'
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import PersonalPresets from '~/components/preview/PersonalPresets.vue'
 import type { VisualPreset } from '#shared/types/visual-presets'
 import DecorativeBackground from '~/components/preview/DecorativeBackground.vue'
-import MotionToggle from '~/components/preview/MotionToggle.vue'
+import OccasionMascot from '~/components/preview/OccasionMascot.vue'
 import { defaultPolicy, type Background } from '#shared/types/background'
 import type { Theme } from '#shared/types/catalog'
 import MessageMedia from '~/components/preview/MessageMedia.vue'
@@ -29,7 +28,7 @@ import GiftPlanEditor from '~/components/preview/GiftPlanEditor.vue'
 import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
 import ExtraPagesEditor from '~/components/preview/ExtraPagesEditor.vue'
 import ExtraPagesSummary from '~/components/preview/ExtraPagesSummary.vue'
-import { choiceFields, defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, type GiftPlan, type OpeningEffect } from '#shared/utils/recipient-flow'
+import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, keepPagePhotos, messageAttachments, type GiftPlan, type OpeningEffect } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
 import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
@@ -40,13 +39,12 @@ definePageMeta({ themedFooter: true })
 
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
 const { branding } = useBranding()
+const motionPaused = useState('ambient-disabled', () => false)
 const route = useRoute()
 const requestedAudience = route.query.recipient
 const audience = ref<'her' | 'him'>(requestedAudience === 'him' || (requestedAudience !== 'her' && route.query.category === 'february-23') ? 'him' : 'her')
 const mood = computed(() => occasionKind(draft.category, draft.icon))
-const palette = computed(() => occasionPalette(mood.value, audience.value))
-// The viewport scrollbar belongs to html, outside the themed page.
-useHead(() => ({ htmlAttrs: { style: { '--page-scrollbar-accent': palette.value['--occasion-accent'] } } }))
+useHead(() => ({ htmlAttrs: { 'data-theme': draft.theme, 'data-constructor-palette': '' } }))
 const visibleCategories = computed(() => categories.value.filter(item => categoryVisible(item.id, audience.value)))
 function applyAudience() {
   const category = occasionForAudience(draft.category, audience.value)
@@ -71,6 +69,28 @@ const previewDialog = useTemplateRef<HTMLDialogElement>('previewDialog')
 const previewBody = useTemplateRef<HTMLElement>('previewBody')
 const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
 const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
+const stageBar = useTemplateRef<HTMLElement>('stageBar')
+const constructorHeader = useTemplateRef<HTMLElement>('constructorHeader')
+const headerCompact = ref(false)
+watch([constructorHeader, stageBar], ([header, bar], _, onCleanup) => {
+  const shell = bar?.parentElement
+  if (!header || !bar || !shell) return
+  const updateHeader = () => { headerCompact.value = window.scrollY > 0 }
+  const measureBar = () => shell.style.setProperty('--constructor-progress-height', bar.getBoundingClientRect().height + 'px')
+  measureBar()
+  updateHeader()
+  window.addEventListener('scroll', updateHeader, { passive: true })
+  const observer = new ResizeObserver(measureBar)
+  observer.observe(bar)
+  onCleanup(() => {
+    window.removeEventListener('scroll', updateHeader)
+    observer.disconnect()
+  })
+}, { flush: 'post' })
+const publicationPanel = useTemplateRef<HTMLElement>('publicationPanel')
+const editorOffer = useTemplateRef<HTMLElement>('editorOffer')
+const previewOffer = useTemplateRef<HTMLElement>('previewOffer')
+let focusPublicationAfterClose = false
 const {
   mobile,
   previewOpen,
@@ -100,7 +120,6 @@ async function previewOpeningEffect(effect: OpeningEffect) {
   await nextTick()
   if (request === effectPreviewRequest) experience.value?.previewOpeningEffect(effect)
 }
-const { media, error, select, clear } = useLocalMedia()
 const custom = ref({ ...emptyCustomization(), meeting: defaultMeetingPlan(), options: defaultMeetingOptions(), media_layout: {} as MediaLayout } as ReturnType<typeof emptyCustomization>)
 const giftKind = computed(() => scenario.value.mode === 'greeting' ? giftKinds.get(draft.category) : undefined)
 const gift = ref<GiftPlan | null>(null)
@@ -123,16 +142,34 @@ const previews = computed<LocalMedia[]>(() => [
   ...pending.value.flatMap(item => item.preview ? [item.preview] : []),
 ])
 const mediaLayout = computed<MediaLayout>({ get: () => custom.value.media_layout ?? {}, set: value => { custom.value.media_layout = value } })
-const allPreviews = computed(() => [...previews.value, ...(media.value ? [media.value] : [])])
-const visiblePreviews = computed(() => branding.value.mediaEnabled ? allPreviews.value : [])
+const visiblePreviews = computed(() => branding.value.mediaEnabled ? previews.value : [])
+const mainPreviews = computed(() => messageAttachments(visiblePreviews.value, custom.value))
+const photoChoices = computed(() => [
+  ...assetIds.value.filter(id => assets.value.some(asset => asset.id === id && asset.kind === 'image')).map(id => ({ id, label: 'Фото · ' + id.slice(0, 8) })),
+  ...pending.value.filter(item => item.kind === 'image').map(item => ({ id: item.id, label: item.file.name })),
+])
 function defaultPlacement(key: string, kind: MediaKind) {
   const next = Object.fromEntries(Object.entries(mediaLayout.value).filter(([id]) => id !== key))
-  if (kind !== 'audio') next[key] = kind === 'image' && !allPreviews.value.some(item => mediaKey(item) !== key && next[mediaKey(item)] === 'background') ? 'background' : 'below'
+  next[key] = kind === 'image' && !previews.value.some(item => mediaKey(item) !== key && next[mediaKey(item)] === 'background') ? 'background' : 'below'
   mediaLayout.value = next
+}
+function removeMediaReferences(id: string) {
+  mediaLayout.value = Object.fromEntries(Object.entries(mediaLayout.value).filter(([key]) => key !== id))
+  for (const page of custom.value.pages ?? []) if (page.photo_id === id) delete page.photo_id
+  custom.value.photos = Object.fromEntries(Object.entries(custom.value.photos).filter(([, value]) => value !== id))
+}
+function setAttachedMedia(ids: string[]) {
+  for (const id of assetIds.value) if (!ids.includes(id)) removeMediaReferences(id)
+  for (const id of ids) {
+    if (!assetIds.value.includes(id) && assets.value.some(asset => asset.id === id && asset.kind === 'audio')) defaultPlacement(id, 'audio')
+  }
+  assetIds.value = ids
 }
 function removePending(index: number) {
   const item = pending.value[index]
-  if (item?.preview) URL.revokeObjectURL(item.preview.url)
+  if (!item) return
+  if (item.preview) URL.revokeObjectURL(item.preview.url)
+  removeMediaReferences(item.id)
   pending.value = pending.value.filter((_, position) => position !== index)
 }
 onBeforeUnmount(() => { for (const item of pending.value) if (item.preview) URL.revokeObjectURL(item.preview.url) })
@@ -194,23 +231,22 @@ onMounted(async () => {
     if (!disposed) {
       await initializeDraft(scope, mediaLoaded)
       hydrated.value = true
+      if (draftStored.value && deviceWritable && !deviceStored.value) saveRecovery()
       if (creationKey.value && authenticated.value) void recoverCreation()
     }
   }
 })
 function pick(file: File, kind: MediaKind) {
   if (saving.value || saved.value) return
-  if (!authenticated.value) { if (select(file, kind)) defaultPlacement('local', kind); return }
   mediaError.value = ''
   if (assetIds.value.length + pending.value.length >= 5) { mediaError.value = 'Можно прикрепить не больше 5 файлов.'; return }
   const issue = validateMedia(file, kind)
-  const heic = kind === 'image' && /\.(heic|heif)$/i.test(file.name) && file.size > 0 && file.size <= 10 * 1024 * 1024
+  const heic = authenticated.value && kind === 'image' && /\.(heic|heif)$/i.test(file.name) && file.size > 0 && file.size <= 10 * 1024 * 1024
   if (issue && !heic) { mediaError.value = 'Формат или размер файла не поддерживается.'; return }
   const id = 'pending-' + crypto.randomUUID()
   defaultPlacement(id, kind)
   pending.value = [...pending.value, { id, file, kind, preview: heic ? null : { id, url: URL.createObjectURL(file), kind, name: file.name } }]
 }
-function clearPicked() { clear(); const next = { ...mediaLayout.value }; delete next.local; mediaLayout.value = next }
 async function saveInvitation() {
   if (!authenticated.value || saving.value || checkingCreation.value || saved.value || lostMedia.value) return
   if (openingIssue.value) { saveError.value = openingIssue.value; return }
@@ -223,12 +259,16 @@ async function saveInvitation() {
       assetIds.value = [...assetIds.value, asset.id]
       const next = { ...mediaLayout.value }
       if (next[item.id]) next[asset.id] = next[item.id]!
-      mediaLayout.value = Object.fromEntries(Object.entries(next).filter(([id]) => id !== item.id))
+      mediaLayout.value = next
+      for (const page of custom.value.pages ?? []) if (page.photo_id === item.id) page.photo_id = asset.id
       removePending(0)
     }
     if (!creationKey.value) creationKey.value = crypto.randomUUID()
     saveRecovery()
-    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', retry: 0, timeout: 15000, headers: { 'Idempotency-Key': creationKey.value }, body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization({ ...customSettings.value.scenario, media_layout: persistMediaLayout(mediaLayout.value, assetIds.value) }, []) }, media_ids: branding.value.mediaEnabled ? assetIds.value : [], opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
+    const ids = branding.value.mediaEnabled ? assetIds.value : []
+    const images = photoChoices.value.map(photo => photo.id).filter(id => ids.includes(id))
+    const media_layout = persistMediaLayout(mediaLayout.value, mainPreviews.value.map(mediaKey).filter(id => ids.includes(id)))
+    saved.value = await $fetch<Invitation>('/api/invitations', { method: 'POST', retry: 0, timeout: 15000, headers: { 'Idempotency-Key': creationKey.value }, body: { template_id: draft.templateId, template_version: draft.version, content: { recipient: draft.recipient, message: draft.message, theme: draft.theme, background: draft.background, scenario: normalizeCustomization({ ...customSettings.value.scenario, media_layout }, images) }, media_ids: ids, opens_at: opening.value.mode === 'scheduled' && opening.value.timing === 'absolute' ? utcDateTime(opensAt.value) : null, ...(opening.value.mode === 'pin' ? { opening_pin: pin.value } : {}) } })
     pin.value = ''
     forgetDraft()
   } catch (caught) {
@@ -244,6 +284,87 @@ async function saveInvitation() {
 }
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
+const reviewState = ref<'idle' | 'in-progress' | 'complete'>('idle')
+const reviewComplete = computed(() => reviewState.value === 'complete')
+const offerInPreview = computed(() => reviewComplete.value && !saved.value &&
+  previewAvailable.value && previewMode.value === 'scenario' && (mobile.value || step.value < steps.length - 1))
+const offerTarget = computed(() => offerInPreview.value ? previewOffer.value : editorOffer.value)
+const stageProgress = computed(() => (100 * step.value / (steps.length - 1)) + '%')
+const previewGuide = ref<'ready' | 'shown' | 'done'>('ready')
+// Bump only the hint revision to show it again without resetting saved drafts.
+const previewGuideRevision = 2
+const previewGuideDuration = 6000
+const previewOutlineTransition = 160
+const mobilePreviewAction = useTemplateRef<HTMLElement>('mobilePreviewAction')
+const previewOrbit = useTemplateRef<SVGGElement>('previewOrbit')
+const previewPulseActive = ref(false)
+const previewOutlineActive = ref(false)
+let previewGuideTimer: ReturnType<typeof setTimeout> | undefined
+let previewReduceMotion: MediaQueryList | undefined
+let previewHop: Animation | undefined
+let previewSweep: Animation | undefined
+function previewButton() { return mobilePreviewAction.value?.querySelector<HTMLButtonElement>('.mobile-preview-button') }
+function focusPreviewButton() {
+  previewButton()?.focus({ preventScroll: true })
+}
+function dismissPreviewGuide() {
+  if (previewGuideTimer !== undefined) clearTimeout(previewGuideTimer)
+  previewGuideTimer = undefined
+  if (import.meta.client && mobilePreviewAction.value?.querySelector('.preview-guide-arrow') === document.activeElement) focusPreviewButton()
+  previewGuide.value = 'done'
+}
+function openPreviewFromGuide() {
+  focusPreviewButton()
+  void openPreview()
+}
+function stopPreviewPulse() {
+  previewHop?.cancel()
+  previewSweep?.cancel()
+  previewHop = previewSweep = undefined
+  previewPulseActive.value = false
+}
+function pulsePreviewButton() {
+  if (!mobile.value || previewOpen.value || step.value === steps.length - 1) return
+  const wasOutlined = previewOutlineActive.value
+  previewOutlineActive.value = true
+  if (motionPaused.value || previewReduceMotion?.matches) return
+  const button = previewButton()
+  const orbit = previewOrbit.value
+  if (!button?.animate || !orbit?.animate) return
+  const delay = previewSweep
+    ? Math.max(0, (previewSweep.effect?.getTiming().delay ?? 0) - Number(previewSweep.currentTime ?? 0))
+    : wasOutlined ? previewOutlineTransition : 0
+  // Continue from the visible position so rapid edits don't keep resetting the sweep to its start.
+  const from = previewHop ? getComputedStyle(button).transform : 'none'
+  const orbitStyle = getComputedStyle(orbit)
+  const phase = (Number.parseFloat(orbitStyle.strokeDashoffset) || 0) % 100
+  const opacity = Math.max(.55, Number(orbitStyle.opacity))
+  previewHop?.cancel()
+  previewSweep?.cancel()
+  previewHop = button.animate([
+    { transform: from, easing: 'cubic-bezier(.15,.55,.3,1)' },
+    { transform: 'translateY(-5px)', offset: .28, easing: 'ease-in' },
+    { transform: 'none', offset: .55, easing: 'ease-out' },
+    { transform: 'translateY(-2px)', offset: .72, easing: 'ease-in-out' },
+    { transform: 'none' },
+  ], { duration: 640, delay })
+  const sweep = orbit.animate([
+    { strokeDashoffset: `${phase}px`, opacity },
+    { strokeDashoffset: `${phase - 30}px`, opacity: 1, offset: .15 },
+    { strokeDashoffset: `${phase - 164}px`, opacity: 1, offset: .82 },
+    { strokeDashoffset: `${phase - 200}px`, opacity: 0 },
+  ], { duration: 1650, delay })
+  previewSweep = sweep
+  previewPulseActive.value = true
+  sweep.onfinish = () => { if (previewSweep === sweep) stopPreviewPulse() }
+}
+function onPreviewMotionPreference() {
+  if (previewReduceMotion?.matches) stopPreviewPulse()
+}
+watch(previewOpen, opened => { if (opened) dismissPreviewGuide() })
+watch([mobile, previewOpen, step, motionPaused], ([smallScreen, opened, current, paused]) => {
+  if (!smallScreen || opened || current === steps.length - 1 || paused) stopPreviewPulse()
+})
 watch(step, () => {
   if (!import.meta.client) return
   stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
@@ -253,7 +374,6 @@ const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncD
   const base = await $fetch<PaymentConfig>('/api/payments/config')
   return telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
 }, { server: false, immediate: false })
-watch(step, value => { if (value === steps.length - 1) void loadPayment() })
 const signInOpen = ref(false)
 function next() {
   if (step.value < steps.length - 1) {
@@ -261,18 +381,48 @@ function next() {
     if (step.value === steps.length - 1) previewMode.value = 'card'
   }
 }
-function proceed() {
-  if (!hydrated.value || saving.value || checkingCreation.value || saved.value) return
-  if (!authenticated.value) { signInOpen.value = true; return }
+async function reviewScenario(event: MouseEvent) {
+  if (reviewState.value === 'idle') experience.value?.reset()
+  previewMode.value = 'scenario'
+  await openPreview(event)
+}
+function resetReview() { reviewState.value = 'idle' }
+function finishReview() {
+  if (hydrated.value && reviewState.value === 'in-progress' && !saved.value) reviewState.value = 'complete'
+}
+async function goToPublication() {
+  if (!reviewComplete.value || saved.value) return
+  step.value = steps.length - 1
+  if (previewOpen.value) {
+    focusPublicationAfterClose = true
+    closePreview()
+  } else {
+    await nextTick()
+    stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+    publicationPanel.value?.focus({ preventScroll: true })
+  }
+}
+async function onPreviewClosed() {
+  previewClosed()
+  if (!focusPublicationAfterClose) return
+  focusPublicationAfterClose = false
+  await nextTick()
+  publicationPanel.value?.focus({ preventScroll: true })
+}
+function proceed(event: MouseEvent) {
+  if (!hydrated.value || !reviewComplete.value || saving.value || checkingCreation.value || saved.value) return
+  if (!authenticated.value) {
+    // Let BaseDialog capture the trigger even in Safari, where a click may not focus it.
+    if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true })
+    signInOpen.value = true
+    return
+  }
   void saveInvitation()
 }
 function previous() { if (step.value > 0) step.value-- }
 
-// Tab recovery remains the default; signed-in users may opt into device recovery.
+// Guests recover in the same tab. Verified creators also keep a device draft.
 // Never serialize PIN answers, credentials, Blob URLs or local file contents.
-const initialTemplate = draft.templateId
-const initialTheme = draft.theme
-const initialAudience = audience.value
 const entry = JSON.stringify([route.query.category ?? null, route.query.template ?? null, route.query.recipient ?? null])
 const explicitEntry = route.query.category !== undefined || route.query.template !== undefined || route.query.recipient !== undefined
 const draftNotice = ref('')
@@ -280,16 +430,26 @@ const draftStored = ref(false)
 const lostMedia = ref(false)
 const unverifiedMedia = ref(false)
 let draftScope: string | null = null
-const rememberDraft = ref(false)
 const deviceStored = ref(false)
-const deviceAvailable = ref(true)
+let deviceWritable = false
 let deviceRaw: string | null = null
 const baseline = ref('')
 let disposed = false
 let restoring = false
 const storageAvailable = ref(true)
 let claimGuest = false
-const hasVolatile = computed(() => !!media.value || pending.value.length > 0 || (opening.value.mode === 'pin' && !!pin.value))
+const hasVolatile = computed(() => pending.value.length > 0 || (opening.value.mode === 'pin' && !!pin.value))
+const editedContent = computed(() => contentSnapshot())
+const activePreviewGuide = computed(() =>
+  previewGuide.value === 'shown' && step.value < steps.length - 1 && mobile.value && editedContent.value !== baseline.value,
+)
+watch(activePreviewGuide, active => { if (!active && previewGuide.value === 'shown') dismissPreviewGuide() })
+watch([() => historySnapshot(), pin, pending, () => formFingerprint([mediaLayout.value, custom.value.pages])], () => {
+  if (!saving.value) resetReview()
+})
+watch(() => reviewComplete.value && !saved.value, value => {
+  if (value) void loadPayment()
+})
 interface RecoveryDraft {
   templateId: string
   version: number
@@ -314,6 +474,7 @@ interface RecoveryEnvelope {
   entry: string
   updated: number
   claimGuest: boolean
+  previewGuideSeenRevision?: number
   value: RecoveryDraft
 }
 function snapshot(): RecoveryDraft {
@@ -323,11 +484,12 @@ function snapshot(): RecoveryDraft {
     recipient: draft.recipient, message: draft.message, audience: audience.value, step: step.value,
     previewMode: previewMode.value, custom: {
       ...custom.value,
+      pages: keepPagePhotos(custom.value.pages, ids),
       photos: Object.fromEntries(Object.entries(custom.value.photos).filter(([, id]) => id && ids.includes(id))),
       media_layout: persistMediaLayout(mediaLayout.value, ids),
     },
     gift: gift.value, opening: opening.value, opensAt: opensAt.value, assetIds: ids,
-    needsFiles: lostMedia.value || !!media.value || pending.value.length > 0,
+    needsFiles: lostMedia.value || pending.value.length > 0,
     creationKey: creationKey.value || undefined,
   }
 }
@@ -338,11 +500,11 @@ function contentSnapshot(value = snapshot()) {
   return formFingerprint(content)
 }
 function writeDevice(raw: string | null) {
-  if (!draftScope?.startsWith('creator:') || !deviceAvailable.value) return false
+  if (!draftScope?.startsWith('creator:') || !deviceWritable) return false
   try {
     const key = deviceDraftKey(draftScope)
     if (localStorage.getItem(key) !== deviceRaw) {
-      rememberDraft.value = false; deviceStored.value = false
+      deviceWritable = false; deviceStored.value = false
       draftNotice.value = 'Черновик на устройстве изменился в другой вкладке. Эта вкладка сохраняется отдельно.'
       return false
     }
@@ -351,18 +513,9 @@ function writeDevice(raw: string | null) {
     deviceRaw = raw; deviceStored.value = raw !== null
     return true
   } catch {
-    deviceAvailable.value = false; rememberDraft.value = false; deviceStored.value = false
+    deviceWritable = false; deviceStored.value = false
     draftNotice.value = 'Не удалось сохранить черновик на устройстве. Проверьте сохранение в этой вкладке.'
     return false
-  }
-}
-function toggleDevice(checked: boolean) {
-  if (!hydrated.value || !authenticated.value || saving.value || creationKey.value) return
-  if (checked) {
-    rememberDraft.value = true; saveRecovery()
-  } else {
-    rememberDraft.value = false
-    if (deviceStored.value) writeDevice(null)
   }
 }
 function forgetDraft() {
@@ -379,11 +532,15 @@ function saveRecovery() {
   }
   if (!draftScope || !storageAvailable.value) return
   try {
-    const envelope: RecoveryEnvelope = { scope: draftScope, entry, updated: Date.now(), claimGuest, value }
+    const envelope: RecoveryEnvelope = {
+      scope: draftScope, entry, updated: Date.now(), claimGuest,
+      previewGuideSeenRevision: previewGuide.value === 'ready' ? undefined : previewGuideRevision,
+      value,
+    }
     const raw = JSON.stringify(envelope)
     sessionStorage.setItem(draftKey, raw)
     draftStored.value = true
-    if (rememberDraft.value) writeDevice(raw)
+    if (deviceWritable) writeDevice(raw)
   } catch {
     storageAvailable.value = false
     draftStored.value = false
@@ -410,6 +567,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
       try {
         pruneDeviceDrafts(localStorage)
         deviceRaw = localStorage.getItem(deviceDraftKey(scope))
+        deviceWritable = true
         if (deviceRaw) {
           let sameScope = false
           try {
@@ -417,10 +575,13 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
             sameScope = !!tab && freshDraft(tab.updated) && (tab.scope === scope || (tab.scope === 'guest' && tab.claimGuest))
           } catch { /* prefer valid device recovery */ }
           if (!sameScope) raw = deviceRaw
-          if (raw === deviceRaw) { rememberDraft.value = true; deviceStored.value = true }
-          else draftNotice.value = 'В другой вкладке есть сохранённый черновик. Эта вкладка сохраняется отдельно.'
+          if (raw === deviceRaw) deviceStored.value = true
+          else {
+            deviceWritable = false
+            draftNotice.value = 'В другой вкладке есть черновик. Этот сохранится отдельно.'
+          }
         }
-      } catch { deviceAvailable.value = false }
+      } catch { deviceWritable = false }
     }
     if (!raw) return
     let stored: RecoveryEnvelope
@@ -444,7 +605,8 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
       return
     }
     if (explicitEntry && stored.entry !== entry) {
-      rememberDraft.value = false; deviceStored.value = false
+      if (deviceRaw !== null) deviceWritable = false
+      deviceStored.value = false
       return
     }
     const v = stored.value
@@ -458,7 +620,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     }
     if (!v || typeof v.recipient !== 'string' || typeof v.message !== 'string' ||
       !v.background || !v.custom || !v.custom.titles || !v.custom.buttons || !v.custom.options || !v.custom.photos ||
-      (v.custom.pages !== undefined && (!Array.isArray(v.custom.pages) || v.custom.pages.length > 5 || v.custom.pages.some(page => !page || typeof page.title !== 'string' || typeof page.message !== 'string' || page.title.length > 80 || page.message.length > 500))) ||
+      (v.custom.pages !== undefined && (!Array.isArray(v.custom.pages) || v.custom.pages.length > 5 || v.custom.pages.some(page => !page || typeof page.title !== 'string' || typeof page.message !== 'string' || page.title.length > 80 || page.message.length > 500 || (page.photo_id != null && typeof page.photo_id !== 'string')))) ||
       !v.opening || !['none', 'envelope', 'scheduled', 'scratch', 'pin'].includes(v.opening.mode) ||
       !Array.isArray(v.assetIds) || !v.assetIds.every(id => typeof id === 'string') ||
       !Number.isInteger(v.step) || v.step < 0 || v.step >= steps.length) {
@@ -466,6 +628,8 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
       draftNotice.value = 'Предыдущий черновик устарел или повреждён.'
       return
     }
+    if (stored.previewGuideSeenRevision === previewGuideRevision) previewGuide.value = 'done'
+    previewOutlineActive.value = true
     const template = templates.value.find(item => item.id === v.templateId && item.version === v.version)
     if (!template) {
       draft.recipient = v.recipient.slice(0, 40)
@@ -489,7 +653,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     unverifiedMedia.value = authenticated.value && !mediaLoaded && v.assetIds.length > 0
     assetIds.value = authenticated.value ? [...new Set(v.assetIds.filter(id => unverifiedMedia.value || assets.value.some(asset => asset.id === id)))].slice(0, 5) : []
     lostMedia.value = v.needsFiles || unverifiedMedia.value || assetIds.value.length !== v.assetIds.length
-    custom.value = { ...v.custom, media_layout: persistMediaLayout(v.custom.media_layout ?? {}, assetIds.value) }
+    custom.value = { ...v.custom, pages: keepPagePhotos(v.custom.pages, assetIds.value), media_layout: persistMediaLayout(v.custom.media_layout ?? {}, assetIds.value) }
     if (v.gift && giftKind.value === v.gift.kind) gift.value = v.gift
     opening.value = v.opening
     opensAt.value = typeof v.opensAt === 'string' ? v.opensAt : ''
@@ -497,12 +661,12 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     previewMode.value = v.previewMode === 'card' ? 'card' : 'scenario'
     step.value = lostMedia.value || v.opening.mode === 'pin' ? 1 : v.step
     draftStored.value = true
-    const hints = ['Черновик восстановлен.']
+    const hints: string[] = []
     if (unverifiedMedia.value) hints.push('Список файлов недоступен. Обновите страницу или проверьте вложения.')
     else if (lostMedia.value) hints.push('Прикрепите недоступные файлы заново.')
     if (v.opening.mode === 'pin') hints.push('Введите PIN-код заново.')
     if (creationKey.value) hints.push('Предыдущее сохранение не подтверждено. Проверьте результат.')
-    draftNotice.value = hints.join(' ')
+    if (hints.length) draftNotice.value = hints.join(' ')
     if (deviceStored.value) sessionStorage.setItem(draftKey, raw)
     await nextTick()
     if (claimed) {
@@ -518,14 +682,12 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
 // a new history so undo cannot resurrect a revoked Blob URL or a PIN answer.
 type HistoryDraft = Omit<RecoveryDraft, 'step' | 'previewMode' | 'backgroundView' | 'needsFiles' | 'creationKey'>
 const history = new DraftHistory()
-const historyState = ref({ undo: false, redo: false })
 const historyApplying = ref(false)
 const historyBlocked = computed(() => !hydrated.value || hasVolatile.value || lostMedia.value || !!creationKey.value || saving.value || checkingCreation.value || !!saved.value)
 function historySnapshot(): string {
   const { step: _step, previewMode: _preview, backgroundView: _background, needsFiles: _files, creationKey: _key, ...content } = snapshot()
   return formFingerprint(content)
 }
-function updateHistoryState() { historyState.value = { undo: history.canUndo, redo: history.canRedo } }
 watch([historySnapshot, historyBlocked], ([next, blocked], previous) => {
   if (restoring || historyApplying.value) return
   if (blocked || !previous?.[0] || previous[1]) history.reset(next)
@@ -539,7 +701,6 @@ watch([historySnapshot, historyBlocked], ([next, blocked], previous) => {
       history.record(next, group)
     }
   }
-  updateHistoryState()
 }, { flush: 'post', immediate: true })
 async function applyHistory(direction: 'undo' | 'redo') {
   if (historyBlocked.value || historyApplying.value) return
@@ -557,10 +718,32 @@ async function applyHistory(direction: 'undo' | 'redo') {
     opening.value = value.opening; opensAt.value = value.opensAt
     await nextTick()
   } finally { restoring = false; historyApplying.value = false }
-  updateHistoryState()
+  pulsePreviewButton()
   saveRecovery()
 }
-watch(() => JSON.stringify(snapshot()), saveRecovery, { flush: 'post' })
+function onHistoryKey(event: KeyboardEvent) {
+  if (event.defaultPrevented || event.isComposing || event.altKey || !(event.ctrlKey || event.metaKey) ||
+      historyBlocked.value || historyApplying.value || signInOpen.value || previewOpen.value || document.querySelector('dialog[open]')) return
+  // Keep the browser's own text-editing history inside editable fields.
+  if (event.target instanceof HTMLElement &&
+      event.target.closest('textarea, input:not([type=checkbox],[type=radio],[type=range],[type=color],[type=button],[type=file]), [contenteditable]:not([contenteditable=false])')) return
+  if (event.code === 'KeyZ' && !event.shiftKey && history.canUndo) {
+    event.preventDefault()
+    void applyHistory('undo')
+  } else if ((event.code === 'KeyY' || (event.code === 'KeyZ' && event.shiftKey)) && history.canRedo) {
+    event.preventDefault()
+    void applyHistory('redo')
+  }
+}
+watch([editedContent, pin, pending, () => formFingerprint([mediaLayout.value, custom.value.pages])], ([value]) => {
+  if (!hydrated.value || restoring || !mobile.value || saved.value || saving.value || step.value === steps.length - 1 || previewOpen.value) return
+  pulsePreviewButton()
+  if (previewGuide.value === 'ready' && value !== baseline.value) {
+    previewGuide.value = 'shown'
+    previewGuideTimer = setTimeout(dismissPreviewGuide, previewGuideDuration)
+  }
+}, { flush: 'post' })
+watch([() => JSON.stringify(snapshot()), () => previewGuide.value !== 'ready'], saveRecovery, { flush: 'post' })
 function beforeUnload(event: BeforeUnloadEvent) {
   saveRecovery()
   if (!saved.value && (hasVolatile.value || saving.value || (hydrated.value && !draftStored.value && contentSnapshot() !== baseline.value))) {
@@ -576,102 +759,64 @@ onBeforeRouteLeave(() => {
   return window.confirm('PIN-код, локальные файлы или несохранённые изменения могут быть потеряны. Покинуть конструктор?')
 })
 onMounted(() => {
+  previewReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
+  previewReduceMotion.addEventListener('change', onPreviewMotionPreference)
+  window.addEventListener('keydown', onHistoryKey)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('pagehide', saveRecovery)
 })
 onBeforeUnmount(() => {
   disposed = true
+  if (previewGuideTimer !== undefined) clearTimeout(previewGuideTimer)
+  previewReduceMotion?.removeEventListener('change', onPreviewMotionPreference)
+  stopPreviewPulse()
+  window.removeEventListener('keydown', onHistoryKey)
   window.removeEventListener('beforeunload', beforeUnload)
   window.removeEventListener('pagehide', saveRecovery)
 })
 function confirmRecoveredMedia() {
   if (unverifiedMedia.value) {
     const discarded = assetIds.value.filter(id => !assets.value.some(asset => asset.id === id))
-    assetIds.value = assetIds.value.filter(id => !discarded.includes(id))
-    mediaLayout.value = Object.fromEntries(Object.entries(mediaLayout.value).filter(([id]) => !discarded.includes(id)))
+    setAttachedMedia(assetIds.value.filter(id => !discarded.includes(id)))
   }
   unverifiedMedia.value = false
   lostMedia.value = false
   draftNotice.value = ''
 }
-async function restartDraft() {
-  if (saving.value || checkingCreation.value || saved.value) return
-  const prompt = creationKey.value ? 'Предыдущее сохранение не подтверждено. Открытка уже может быть в кабинете. Очистить черновик и начать новый?' : 'Очистить черновик и начать заново?'
-  if ((hasVolatile.value || draftStored.value || contentSnapshot() !== baseline.value) && !window.confirm(prompt)) return
-  restoring = true
-  clearPicked()
-  while (pending.value.length) removePending(0)
-  assetIds.value = []
-  lostMedia.value = false
-  unverifiedMedia.value = false
-  creationKey.value = ''
-  audience.value = initialAudience
-  selectTemplate(initialTemplate)
-  await nextTick()
-  draft.theme = initialTheme
-  draft.recipient = ''
-  draft.message = ''
-  custom.value = { ...emptyCustomization(), meeting: defaultMeetingPlan(), options: defaultMeetingOptions(), media_layout: {} }
-  gift.value = giftKind.value ? { kind: giftKind.value, surprise: '', handover: '' } : null
-  opening.value = defaultOpening()
-  opensAt.value = ''
-  pin.value = ''
-  step.value = 0
-  backgroundView.value = 'effects'
-  previewMode.value = 'scenario'
-  experience.value?.reset()
-  await nextTick()
-  baseline.value = contentSnapshot()
-  forgetDraft()
-  draftNotice.value = ''
-  claimGuest = false
-  restoring = false
-  history.reset(historySnapshot())
-  updateHistoryState()
-}
 </script>
 
 <template>
-  <div class="ambient-page occasion-constructor" :data-mood="mood" :data-audience="audience" :style="palette">
+  <div class="ambient-page occasion-constructor" :data-mood="mood" :data-audience="audience" :data-theme="draft.theme" :data-motion-paused="motionPaused" :data-header-compact="headerCompact">
     <DecorativeBackground :config="draft.background" page />
-    <SiteHeader minimal />
-  <main class="site-shell constructor-shell">
-    <div class="constructor-heading">
-      <h1>Создайте послание</h1>
-      <div v-if="!saved" class="draft-recovery-bar">
-        <p class="demo-note" role="status">{{ !hydrated ? 'Проверяем черновик…' : !storageAvailable ? 'Автосохранение недоступно' : deviceStored ? 'Черновик сохранён на устройстве.' : draftStored ? 'Черновик сохранён в этой вкладке.' : 'Автосохранение в этой вкладке' }}</p>
-        <BaseButton variant="ghost" :disabled="!hydrated || (!draftStored && !hasVolatile && contentSnapshot() === baseline && step === 0) || saving || checkingCreation" @click="restartDraft">Начать заново</BaseButton>
-      </div>
-    </div>
-    <div v-if="hydrated && !saved" class="draft-tools">
-      <div class="draft-history-actions">
-        <BaseButton icon-only variant="secondary" title="Отменить изменение" aria-label="Отменить изменение" :disabled="historyBlocked || historyApplying || !historyState.undo" @click="applyHistory('undo')"><Undo2 :size="18" aria-hidden="true" /></BaseButton>
-        <BaseButton icon-only variant="secondary" title="Повторить изменение" aria-label="Повторить изменение" :disabled="historyBlocked || historyApplying || !historyState.redo" @click="applyHistory('redo')"><Redo2 :size="18" aria-hidden="true" /></BaseButton>
-      </div>
-      <BaseSwitch v-if="authenticated && deviceAvailable" :model-value="rememberDraft" label="Сохранять на устройстве" description="До 24 часов" :disabled="saving || !!creationKey || !storageAvailable" @update:model-value="toggleDevice" />
-    </div>
+    <div ref="constructorHeader" class="constructor-header"><SiteHeader minimal /></div>
+  <main class="site-shell constructor-shell" aria-label="Конструктор открыток">
     <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
     <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
       <p>Проверьте предыдущее сохранение.</p>
       <BaseButton variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
       <p v-if="saveError" role="alert">{{ saveError }}</p>
     </BaseNotice>
-    <ol ref="stageAnchor" class="step-list" aria-label="Этапы">
-      <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined" :class="{ active: step === index, complete: step > index }">
-        <span><Check v-if="step > index" :size="14" aria-hidden="true" /><template v-else>{{ index + 1 }}</template></span>{{ label }}
-      </li>
-    </ol>
-    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid" :inert="!hydrated || historyApplying" :aria-busy="!hydrated || historyApplying">
-      <section id="constructor-editor" class="editor-panel" aria-label="Настройки открытки">
+    <div ref="stageAnchor" class="constructor-stage-anchor" aria-hidden="true" />
+    <div ref="stageBar" class="constructor-progress" :style="{ '--stage-progress': stageProgress }">
+      <p class="sr-only" role="status">Этап {{ step + 1 }} из {{ steps.length }}. {{ steps[step] }}</p>
+      <div class="constructor-progress-track" aria-hidden="true">
+        <span class="constructor-progress-fill" />
+        <span class="constructor-progress-marker">
+          <OccasionMascot :kind="mood" :audience="audience" class="constructor-progress-mascot" />
+        </span>
+      </div>
+      <ol class="step-list" role="list" aria-label="Этапы создания">
+        <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined">{{ label }}</li>
+      </ol>
+    </div>
+    <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid" :inert="!hydrated" :aria-busy="!hydrated">
+      <section id="constructor-editor" class="constructor-panel" aria-label="Настройки открытки">
         <div v-if="step === 0" class="editor-content">
-          <RecipientSwitch v-model="audience" />
-          <h2>Выберите повод</h2>
-          <div class="option-list">
+          <RecipientSwitch v-model="audience" block />
+          <div class="option-list" role="group" aria-label="Повод">
             <button v-for="item in visibleCategories" :key="item.id" type="button" class="option-button" :disabled="!hydrated" :aria-pressed="draft.category === item.id" @click="selectCategory(item.id)">{{ item.label }}<Check v-if="draft.category === item.id" :size="17" aria-hidden="true" /></button>
           </div>
-                    <template v-if="matching.length > 1">
-            <h2>Шаблон</h2>
-            <div class="template-style-grid">
+            <div v-if="matching.length > 1" class="template-style-grid" role="group" aria-label="Шаблон">
               <button v-for="item in matching" :key="item.id" type="button" class="template-style" :disabled="!hydrated" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
                 <span class="template-style-art" :data-theme="item.content.default_theme" :data-style-effect="item.content.background?.default.effect" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
                 <strong>{{ item.content.label }}</strong>
@@ -679,12 +824,10 @@ async function restartDraft() {
                 <Check v-if="draft.templateId === item.id" class="template-style-check" :size="17" aria-hidden="true" />
               </button>
             </div>
-          </template>
-          <h2>Цветовая тема</h2>
-          <div class="theme-list">
+          <div class="theme-list" role="group" aria-label="Цветовая тема">
             <button v-for="theme in selected?.content.themes ?? []" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
           </div>
-          <PersonalPresets :template-id="draft.templateId" :theme="draft.theme" :background="draft.background" :opening-effect="opening.effect ?? 'confetti'" :policy="selected?.content.background ?? defaultPolicy()" :themes="selected?.content.themes ?? []" :authenticated="authenticated" :disabled="saving || !!saved || !!creationKey" @apply="applyPreset" @login="signInOpen = true" />
+          <PersonalPresets v-if="authenticated" :template-id="draft.templateId" :theme="draft.theme" :background="draft.background" :opening-effect="opening.effect ?? 'confetti'" :policy="selected?.content.background ?? defaultPolicy()" :themes="selected?.content.themes ?? []" :disabled="saving || !!saved || !!creationKey" @apply="applyPreset" />
           <BackgroundEditor v-model="draft.background" v-model:view="backgroundView" :policy="selected?.content.background ?? defaultPolicy()" />
 
         </div>
@@ -696,120 +839,201 @@ async function restartDraft() {
           <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" preview-on-select @preview-effect="previewOpeningEffect" />
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
-          <ExtraPagesEditor v-model="custom" :disabled="saving || !!saved" />
-          <MediaPicker v-if="branding.mediaEnabled" :media="media" :allow-heic="authenticated" :disabled="saving || !!saved" :error="mediaError || error" @select="pick" @clear="clearPicked" />
-          <div v-if="authenticated && branding.mediaEnabled" class="editor-content">
-            <p>Файлы для открытки: {{ assetIds.length + pending.length }}/5</p>
-            <div v-for="(item, index) in pending" :key="index" class="media-selected"><span>{{ item.file.name }}</span><button type="button" :aria-label="'Удалить ' + item.file.name" :disabled="saving || !!saved" @click="removePending(index)">Удалить</button></div>
-            <AttachmentPicker v-model="assetIds" :assets="assets" :max="5 - pending.length" :disabled="saving || !!saved" />
-          </div>
-          <MediaLayoutEditor v-if="branding.mediaEnabled" v-model="mediaLayout" :items="allPreviews" :disabled="saving || !!saved" />
+          <section v-if="branding.mediaEnabled" class="editor-content message-attachments" aria-labelledby="message-attachments-title">
+            <h2 id="message-attachments-title">Файлы для открытки</h2>
+            <p class="demo-note">Файлы показываются в основном послании. Фото можно назначить отдельной странице ниже.</p>
+            <MediaPicker :media="null" :allow-heic="authenticated" :disabled="saving || !!saved" :error="mediaError" @select="pick" />
+            <p v-if="authenticated || pending.length">Файлы для открытки: {{ assetIds.length + pending.length }}/5</p>
+            <div v-for="(item, index) in pending" :key="item.id" class="media-selected"><span>{{ item.file.name }}</span><BaseButton icon-only variant="ghost" title="Удалить файл" :aria-label="'Удалить ' + item.file.name" :disabled="saving || !!saved" @click="removePending(index)"><Trash2 :size="18" aria-hidden="true" /></BaseButton></div>
+            <AttachmentPicker v-if="authenticated" :model-value="assetIds" :assets="assets" :max="5 - pending.length" :disabled="saving || !!saved" @update:model-value="setAttachedMedia" />
+            <MediaLayoutEditor v-model="mediaLayout" :items="mainPreviews" :disabled="saving || !!saved" />
+          </section>
+          <ExtraPagesEditor v-model="custom" :photos="branding.mediaEnabled ? photoChoices : undefined" :disabled="saving || !!saved" />
           <MeetingPlanEditor v-if="scenario.mode === 'invitation'" v-model="custom" :disabled="saving || !!saved" />
           <GiftPlanEditor v-else-if="gift" v-model="gift" :disabled="saving || !!saved" />
         </div>
-        <div v-else class="editor-content">
-          <h2>Оформление открытки</h2>
+        <div v-else ref="publicationPanel" class="editor-content" role="group" tabindex="-1" :aria-label="reviewComplete || saved ? 'Публикация' : 'Предпросмотр'">
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
 
-          <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовый магазин ЮKassa — оплата без списания реальных денег.</BaseNotice>
-          <p class="publication-price constructor-final-price" aria-live="polite">
-            Создание и предпросмотр бесплатны.
-            <template v-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available && !payment?.premium_available"> Оплата Telegram Stars пока недоступна.</template><template v-else-if="payment && (payment.available || !payment.premium_available)"> Публикация — {{ paymentAmount(payment.tariff.amount_minor, payment.mode) }}, ссылка на {{ payment.validity_days }} дней.<template v-if="payment.premium_available && payment.premium"> Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template></template><template v-else-if="payment?.premium_available && payment.premium"> Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template>
-            <template v-else-if="paymentStatus === 'pending'"> Уточняем стоимость публикации…</template>
-            <template v-else> Актуальная стоимость будет показана перед оплатой.</template>
-          </p>
+          <div v-if="reviewComplete && !saved && !offerInPreview" ref="editorOffer" class="editor-content" />
                     <template v-if="authenticated && !saved">
 
             <BaseNotice v-if="saveError" kind="error">{{ saveError }}</BaseNotice>
             <BaseNotice v-if="lostMedia" kind="info">Вернитесь к посланию и подтвердите состав вложений.</BaseNotice>
             <BaseButton v-if="creationKey && !saved" variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
-            <BaseNotice v-if="creationKey && !saved" kind="info">Повторное сохранение не создаст дубликат.</BaseNotice>
           </template>
           <template v-else-if="saved"><BaseNotice kind="success">Открытка сохранена.</BaseNotice><NuxtLink to="/account" class="ui-button ui-button--primary">Перейти к открыткам</NuxtLink></template>
-          <template v-else><p class="demo-note">Для сохранения войдите через Telegram.</p></template>
         </div>
-        <div class="editor-actions constructor-navigation" aria-label="Навигация конструктора">
-          <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="16" aria-hidden="true" /> Назад</BaseButton>
-          <BaseButton variant="secondary" class="mobile-preview-button" aria-label="Предпросмотр" :disabled="!hydrated" aria-haspopup="dialog" :aria-expanded="previewOpen" @click="openPreview"><Eye :size="16" aria-hidden="true" /> Просмотр</BaseButton>
-          <BaseButton v-if="step < steps.length - 1" @click="next">Далее <ArrowRight :size="16" aria-hidden="true" /></BaseButton>
-          <BaseButton v-else-if="!saved" :loading="saving" :disabled="!!openingIssue || lostMedia || checkingCreation" @click="proceed">{{ authenticated ? 'Сохранить открытку' : 'Далее к оформлению' }}<ArrowRight :size="16" aria-hidden="true" /></BaseButton>
+        <div class="constructor-navigation" role="group" aria-label="Навигация конструктора">
+          <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="16" aria-hidden="true" /><span>Назад</span></BaseButton>
+          <div ref="mobilePreviewAction" class="mobile-preview-action" :data-guide="activePreviewGuide ? '' : undefined" :data-pulse="previewPulseActive ? '' : undefined" :data-outline="previewOutlineActive ? '' : undefined" :style="{ '--preview-outline-transition': previewOutlineTransition + 'ms' }">
+            <BaseButton v-if="activePreviewGuide" class="preview-guide-arrow" icon-only aria-label="Посмотреть открытку" title="Посмотреть открытку" aria-haspopup="dialog" aria-controls="mobile-preview-dialog" :style="{ '--preview-guide-lifetime': previewGuideDuration + 'ms' }" @click="openPreviewFromGuide">
+              <ArrowDown :size="20" aria-hidden="true" />
+            </BaseButton>
+            <BaseButton class="mobile-preview-button" variant="secondary" aria-label="Предпросмотр" :disabled="!hydrated" aria-haspopup="dialog" aria-controls="mobile-preview-dialog" :aria-expanded="previewOpen" @click="openPreview">
+              <Eye :size="16" aria-hidden="true" /><span>Просмотр</span>
+              <svg class="preview-guide-orbit" aria-hidden="true" focusable="false">
+                <rect class="preview-guide-outline" />
+                <g ref="previewOrbit"><rect class="preview-guide-spark" pathLength="100" /></g>
+              </svg>
+            </BaseButton>
+          </div>
+          <BaseButton v-if="step < steps.length - 1" @click="next"><span>Далее</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
+          <BaseButton v-else-if="!saved && !reviewComplete" class="constructor-finish-button" @click="reviewScenario"><span>Пройти сценарий</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
+          <BaseButton v-else-if="!saved" class="constructor-finish-button" :loading="saving" :disabled="!!openingIssue || lostMedia || checkingCreation" @click="proceed"><span>{{ authenticated ? 'Сохранить открытку' : 'Далее к оформлению' }}</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
         </div>
       </section>
-      <dialog id="mobile-preview-dialog" ref="previewDialog" class="mobile-preview-dialog" :data-dragging="dragging" :data-dragged="hasDragged" :data-closing="previewClosing" :style="{ '--preview-drag': dragOffset + 'px', '--preview-backdrop': backdropOpacity }" aria-label="Живой предпросмотр" @close="previewClosed" @cancel.prevent="closePreview" @transitionend="previewTransitionEnd" />
+      <dialog id="mobile-preview-dialog" ref="previewDialog" class="mobile-preview-dialog" :data-dragging="dragging" :data-dragged="hasDragged" :data-closing="previewClosing" :style="{ '--preview-drag': dragOffset + 'px', '--preview-backdrop': backdropOpacity }" aria-label="Предпросмотр открытки" @close="onPreviewClosed" @cancel.prevent="closePreview" @transitionend="previewTransitionEnd" />
       <Teleport to="#mobile-preview-dialog" :disabled="!mobile">
-      <aside id="recipient-preview" ref="previewPanel" class="preview-panel live-preview-panel" :data-theme="draft.theme" aria-label="Предпросмотр">
+      <aside id="recipient-preview" ref="previewPanel" class="constructor-panel live-preview-panel" :data-theme="draft.theme" aria-label="Предпросмотр">
         <div class="live-preview-heading" @pointerdown="startPreviewDrag" @pointermove="movePreviewDrag" @pointerup="endPreviewDrag" @pointercancel="endPreviewDrag" @lostpointercapture="endPreviewDrag">
           <span class="mobile-preview-handle" aria-hidden="true" />
-          <p class="eyebrow">Живой предпросмотр</p><MotionToggle /><button type="button" class="icon-button mobile-preview-close" aria-label="Вернуться к редактированию" title="Закрыть предпросмотр" @click="closePreview"><X :size="18" aria-hidden="true" /></button>
+          <button type="button" class="icon-button mobile-preview-close" aria-label="Вернуться к редактированию" title="Закрыть предпросмотр" @click="closePreview"><X :size="18" aria-hidden="true" /></button>
         </div>
         <div ref="previewBody" class="live-preview-body" tabindex="0" role="region" aria-label="Содержимое предпросмотра">
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
-        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="branding.mediaEnabled ? media : null" :attachments="branding.mediaEnabled ? previews : []" :active="previewAvailable && previewMode === 'scenario'" embedded />
+        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="null" :attachments="visiblePreviews" :active="previewAvailable && previewMode === 'scenario'" embedded @review-started="reviewState = 'in-progress'" @review-finished="finishReview" @review-reset="resetReview" />
+        <div v-if="offerInPreview" ref="previewOffer" class="editor-content" />
+        <BaseButton v-if="reviewComplete && !saved && previewMode === 'scenario' && (previewOpen || step < steps.length - 1)" block @click="goToPublication">К оформлению</BaseButton>
         <template v-if="previewMode === 'card'">
           <section class="constructor-final-preview" aria-label="Готовая открытка">
-            <MessageMedia :draft="draft" :items="visiblePreviews" :layout="mediaLayout" :active="previewAvailable" show-separate show-audio />
-            <ExtraPagesSummary :pages="custom.pages" />
-            <dl v-if="scenario.mode === 'invitation' && custom.meeting" class="constructor-final-details">
-              <template v-for="field in choiceFields" :key="field.id">
-                <div v-if="custom.meeting.owners[field.id] !== 'omitted'">
-                  <dt>{{ field.label }}</dt>
-                  <dd>{{ custom.meeting.owners[field.id] !== 'author' ? 'Выберет получатель' : (field.id === 'date' ? custom.meeting.values.date?.split('-').reverse().join('.') : custom.meeting.values[field.id]) || (field.id === 'place' && custom.meeting.location ? 'Точка на карте' : 'Не указано') }}
-                    <template v-if="custom.meeting.owners[field.id] !== 'author'">
-                      <span v-if="field.id === 'date' && custom.meeting.date_options?.some(Boolean)" class="final-choice-options">{{ custom.meeting.date_options.filter(Boolean).map(value => value.split('-').reverse().join('.')).join(', ') }}</span>
-                      <span v-if="field.id === 'time' && custom.meeting.time_options?.some(Boolean)" class="final-choice-options">{{ custom.meeting.time_options.filter(Boolean).join(', ') }}</span>
-                    </template>
-                  </dd>
-                </div>
-              </template>
-            </dl>
-            <dl v-else-if="gift" class="constructor-final-details">
+            <MessageMedia :draft="draft" :items="mainPreviews" :layout="mediaLayout" :active="previewAvailable" show-separate show-audio />
+            <ExtraPagesSummary :pages="custom.pages" :items="visiblePreviews" />
+            <dl v-if="gift && (gift.surprise || gift.handover)" class="constructor-final-details">
               <div v-if="gift.surprise"><dt>Сюрприз</dt><dd>{{ gift.surprise }}</dd></div>
               <div v-if="gift.handover"><dt>Вручение</dt><dd>{{ gift.handover }}</dd></div>
             </dl>
           </section>
         </template>
-        <p class="demo-note preview-disclaimer">Ответы не отправляются.</p>
         </div>
       </aside>
       </Teleport>
     </div>
   </main>
+    <Teleport v-if="reviewComplete && !saved && offerTarget" :to="offerTarget">
+      <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовая оплата без списания денег.</BaseNotice>
+      <p class="publication-price constructor-final-price" aria-live="polite">
+        <template v-if="paymentStatus === 'pending'">Уточняем стоимость публикации…</template>
+        <template v-else-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available && !payment?.premium_available">Оплата Telegram Stars пока недоступна.</template>
+        <template v-else-if="payment && (payment.available || !payment.premium_available)">Публикация — {{ paymentAmount(payment.tariff.amount_minor, payment.mode) }}, ссылка на {{ payment.validity_days }} дней.<template v-if="payment.premium_available && payment.premium"> Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template></template>
+        <template v-else-if="payment?.premium_available && payment.premium">Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template>
+        <template v-else>Актуальная стоимость будет показана перед оплатой.</template>
+      </p>
+    </Teleport>
     <BaseDialog v-model="signInOpen" title="Войти через Telegram">
-      <p>Черновик сохранится в этой вкладке. PIN и незагруженные файлы могут потребоваться повторно.</p>
+      <p v-if="hasVolatile">PIN и незагруженные файлы могут потребоваться повторно.</p>
       <NuxtLink to="/account" class="ui-button ui-button--primary" @click="prepareSignIn">Войти через Telegram</NuxtLink>
       <BaseButton variant="secondary" block @click="signInOpen = false">Продолжить редактирование</BaseButton>
     </BaseDialog>
-    <LegalFooter :audience="audience" />
+    <LegalFooter compact />
   </div>
 </template>
 
 <style scoped>
-.occasion-constructor{background-color:var(--occasion-surface);transition:background-color .45s ease}
-@media(prefers-reduced-motion:reduce){.occasion-constructor{transition:none}}
-.live-preview-panel{scroll-margin-top:16px;gap:12px;min-width:0}
-.live-preview-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
-.live-preview-heading .eyebrow{margin:0}
-.live-preview-panel :deep(.recipient-experience){box-shadow:none;padding:12px}
-.preview-disclaimer{margin:0;text-align:center}
-.mobile-preview-button,.mobile-preview-close,.mobile-preview-handle{display:none}
+.occasion-constructor{
+  --constructor-safe-top:max(env(safe-area-inset-top,0px),var(--lovrenta-tg-top,0px));
+  --constructor-header-expanded:116px;--constructor-header-compact:56px;
+  --constructor-logo-expanded:112px;--constructor-logo-min-scale:.4642857143;
+  --constructor-header-height:var(--constructor-header-expanded);
+  --constructor-header-motion:.36s cubic-bezier(.4,0,.2,1);
+  overflow-anchor:none;background-color:var(--page);transition:background-color .45s ease
+}
+.occasion-constructor[data-header-compact=true]{--constructor-header-height:var(--constructor-header-compact)}
+.occasion-constructor[data-motion-paused=true]{--constructor-header-motion:0s}
+.occasion-constructor > .constructor-header{position:sticky;inset-block-start:var(--constructor-safe-top);z-index:4;height:var(--constructor-header-expanded);pointer-events:none}
+.constructor-header :deep(.site-header--minimal){position:absolute;inset:0 0 auto;height:var(--constructor-header-height);background:var(--page);pointer-events:auto;transition:height var(--constructor-header-motion)}
+.constructor-header :deep(.site-header--minimal .header-inner){position:relative;min-height:0;height:100%}
+.constructor-header :deep(.site-header--minimal .brand){position:absolute;inset-block-start:2px;inset-inline:0;width:max-content;margin-inline:auto;transform-origin:center top;transform:translateZ(0) scale(1);transition:transform var(--constructor-header-motion)}
+.occasion-constructor[data-header-compact=true] .constructor-header :deep(.site-header--minimal .brand){transform:translateZ(0) scale(var(--constructor-logo-min-scale))}
+.constructor-header :deep(.site-header--minimal .brand-icon){width:var(--constructor-logo-expanded);height:var(--constructor-logo-expanded);flex-basis:var(--constructor-logo-expanded)}
+@media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}}
+.constructor-grid{--constructor-panel-padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
+.constructor-panel{min-width:0;padding:var(--constructor-panel-padding,0px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--surface-shadow)}
+.constructor-navigation{display:flex;gap:8px;margin-top:26px;background:var(--surface)}
+.live-preview-panel{gap:12px}
+.live-preview-heading{display:flex;align-items:center;justify-content:flex-end;gap:10px}
+.constructor-grid > .live-preview-panel :deep(.invitation-card){pointer-events:none}
+.mobile-preview-action,.mobile-preview-close,.mobile-preview-handle{display:none}
 .live-preview-body{display:contents}
 .mobile-preview-dialog{display:none}
-#constructor-editor,.step-list{scroll-margin-top:16px}
+.constructor-shell{
+  --constructor-top:calc(var(--constructor-safe-top) + var(--constructor-header-height));
+  --constructor-expanded-preview-inset:calc(var(--constructor-safe-top) + var(--constructor-header-expanded) + var(--constructor-progress-height,64px) + 10px);
+  inset-block-start:calc(var(--constructor-header-height) - var(--constructor-header-expanded));
+  padding-block-start:0;transition:inset-block-start var(--constructor-header-motion)
+}
+#constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
+.constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-header-compact))}
+.constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:6px 10px;transition:inset-block-start var(--constructor-header-motion)}
+/* Extend only the backdrop so panel shadows can't show beside the pinned bar. */
+.constructor-progress::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--page);box-shadow:0 0 0 100vmax var(--page);clip-path:inset(0 -100vmax)}
+.constructor-progress-track{position:relative;margin-inline:calc(100% / 6);height:5px;border-radius:999px;background:var(--line)}
+.constructor-progress-fill{display:block;width:var(--stage-progress);height:100%;border-radius:inherit;background:var(--brand-primary);transition:width .42s cubic-bezier(.22,.75,.22,1)}
+.constructor-progress-marker{position:absolute;inset-block-start:50%;inset-inline-start:var(--stage-progress);display:grid;place-items:center;transform:translate(-50%,-50%);transition:inset-inline-start .42s cubic-bezier(.22,.75,.22,1)}
+.constructor-progress-mascot{width:32px;height:34px;animation:constructor-mascot-float 3s ease-in-out infinite}
+.step-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none}
+.step-list li{color:var(--muted);font-size:.8rem;text-align:center;overflow-wrap:anywhere;line-height:1.2}
+.step-list [aria-current=step]{color:var(--brand-ink);font-weight:750}
+.occasion-constructor[data-motion-paused=true] .constructor-progress-mascot{animation:none}
+.occasion-constructor[data-motion-paused=true] :is(.constructor-progress-fill,.constructor-progress-marker){transition:none}
+@media(max-width:480px){.constructor-grid{--constructor-panel-padding:15px}}
 @media(min-width:760px){
-  .constructor-grid > .live-preview-panel{position:sticky;top:18px;display:flex;flex-direction:column;max-height:max(160px,calc(100dvh - var(--preview-viewport-top,18px) - 18px));min-height:0;overflow:hidden;box-sizing:border-box}
-  .live-preview-heading{flex:none}
+  .constructor-grid{--constructor-panel-padding:30px;grid-template-columns:minmax(0,1fr) minmax(0,.86fr)}
+  :global(html:has(.constructor-navigation)){scroll-padding-bottom:calc(var(--ui-control-height) + 32px)}
+  .constructor-navigation{position:sticky;bottom:0;z-index:3;padding-block:10px}
+  .constructor-navigation > :deep(.ui-button){flex:1 1 0;padding-inline:12px}
+  .constructor-grid > .live-preview-panel{
+    --preview-inset:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 10px);
+    position:sticky;top:var(--preview-inset);scroll-margin-top:var(--preview-inset);display:flex;flex-direction:column;min-height:0;overflow:hidden;
+    max-height:max(0px,calc(100dvh - max(var(--constructor-expanded-preview-inset),var(--preview-viewport-top,0px)) - 18px));
+    transition:top var(--constructor-header-motion);
+  }
+  .live-preview-heading{display:none}
   .live-preview-body{display:grid;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:auto;scrollbar-gutter:stable;padding:2px 5px 2px 2px;overflow-anchor:none}
 }
+.editor-content:empty + .constructor-navigation{margin-top:0}
 @media(max-width:759px){
-  .occasion-constructor{padding-bottom:calc(70px + env(safe-area-inset-bottom,0px))}
+  .occasion-constructor{--constructor-header-expanded:100px;--constructor-header-compact:48px;--constructor-logo-expanded:96px;--constructor-logo-min-scale:.4583333333}
+  .constructor-progress{padding-block-start:16px}
+  :global(html:has(.constructor-navigation)){
+    --constructor-nav-bottom:calc(1.25rem + max(env(safe-area-inset-bottom,0px),var(--lovrenta-tg-bottom,0px)));
+    --constructor-nav-reserve:calc(5rem + var(--constructor-nav-bottom));
+    scroll-padding-bottom:var(--constructor-nav-reserve);
+  }
+  .occasion-constructor{padding-bottom:var(--constructor-nav-reserve,0px)}
   .constructor-grid > .live-preview-panel{display:none}
   .constructor-shell{z-index:2}
-  :global(html:has(.constructor-navigation)){scroll-padding-bottom:calc(76px + env(safe-area-inset-bottom,0px))}
-  .constructor-navigation{position:fixed;z-index:30;inset:auto 0 0;margin:0;display:grid;grid-template-columns:1fr 1.25fr 1fr;gap:6px;padding:8px max(12px,env(safe-area-inset-right,0px)) calc(8px + env(safe-area-inset-bottom,0px)) max(12px,env(safe-area-inset-left,0px));background:var(--surface,#fff);border-top:1px solid var(--line);box-shadow:0 -5px 22px color-mix(in srgb,var(--brand-primary) 7%,transparent)}
-  .constructor-navigation :deep(.ui-button){min-width:0;min-height:44px;padding:6px 8px;gap:5px;font-size:.8rem;line-height:1.2;border-radius:11px;white-space:normal}
-  .constructor-navigation :deep(.ui-button svg){flex:none}
-  .constructor-navigation .mobile-preview-button{display:flex}
-  .mobile-preview-dialog[open]{display:block;position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));max-height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));padding:0 0 env(safe-area-inset-bottom,0px);border:0;border-radius:22px 22px 0 0;background:var(--surface,#fff);color:var(--ink);overflow:hidden;overscroll-behavior:contain;overflow-anchor:none;translate:0 var(--preview-drag,0px);transition:translate .22s cubic-bezier(.22,.75,.22,1);animation:preview-sheet-in .24s cubic-bezier(.22,.75,.22,1)}
+  .constructor-navigation{
+    position:fixed;z-index:30;inset:auto 0 0;margin:0;display:grid;
+    grid-template-columns:minmax(var(--ui-target-size),1fr) minmax(var(--ui-target-size),1.65fr) minmax(var(--ui-target-size),1fr);gap:6px;
+    padding:8px max(12px,env(safe-area-inset-right,0px),var(--lovrenta-tg-right,0px)) var(--constructor-nav-bottom) max(12px,env(safe-area-inset-left,0px),var(--lovrenta-tg-left,0px));
+  }
+  .constructor-navigation:has(.constructor-finish-button){grid-template-columns:minmax(var(--ui-target-size),1fr) minmax(var(--ui-target-size),1.6fr) minmax(var(--ui-target-size),1.35fr)}
+  .constructor-navigation :deep(.ui-button){min-height:max(3.25rem,var(--ui-target-size));padding:6px;gap:5px;font-size:.9rem;line-height:1.2}
+  .constructor-navigation :deep(.ui-button-content){flex-wrap:wrap;row-gap:2px}
+  .constructor-navigation :deep(.ui-button-content > span){min-width:0}
+  .mobile-preview-action{position:relative;display:grid;min-width:0}
+  .mobile-preview-action .mobile-preview-button{border:0;padding:7px}
+  .mobile-preview-action:is([data-guide],[data-pulse]) .mobile-preview-button{
+    color:var(--brand-ink);
+    background:color-mix(in srgb,var(--brand-primary) 8%,var(--surface));
+  }
+  .mobile-preview-action .preview-guide-arrow{
+    --ui-control-height:var(--ui-target-size);
+    position:absolute;z-index:1;inset-block-end:calc(100% + 6px);inset-inline-start:50%;translate:-50% 0;
+    min-height:var(--ui-control-height);padding:0;border-radius:50%;color:var(--brand-foreground,white);
+  }
+  .preview-guide-orbit{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+  .preview-guide-orbit g{opacity:0;stroke-dashoffset:0}
+  .preview-guide-orbit rect{
+    x:1.5px;y:1.5px;width:calc(100% - 3px);height:calc(100% - 3px);rx:calc(var(--ui-button-radius) - 1.5px);
+    stroke:var(--brand-primary);stroke-linecap:round;fill:none;
+  }
+  .preview-guide-orbit .preview-guide-outline{stroke:var(--line);stroke-width:1px}
+  .mobile-preview-action[data-outline] .preview-guide-outline{stroke:var(--brand-primary);stroke-width:3px}
+  .mobile-preview-action[data-pulse] .preview-guide-outline{stroke-width:1px;opacity:.5}
+  .preview-guide-spark{stroke-width:1.75px;stroke-dasharray:20 80}
+  .mobile-preview-dialog[open]{display:block;position:fixed;inset:auto 0 0;margin:0;width:100%;max-width:none;height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));max-height:calc(100dvh - max(14px,env(safe-area-inset-top,0px)));padding:0 0 env(safe-area-inset-bottom,0px);border:0;border-radius:var(--radius) var(--radius) 0 0;background:var(--surface);color:var(--ink);overflow:hidden;overscroll-behavior:contain;overflow-anchor:none;translate:0 var(--preview-drag,0px);transition:translate .22s cubic-bezier(.22,.75,.22,1);animation:preview-sheet-in .24s cubic-bezier(.22,.75,.22,1)}
   .mobile-preview-dialog::backdrop{background:color-mix(in srgb,var(--ink,#382a33) 48%,transparent);opacity:var(--preview-backdrop,1);transition:opacity .22s cubic-bezier(.22,.75,.22,1)}
   .mobile-preview-dialog[data-closing=true]{transition:translate .28s cubic-bezier(.2,.65,.3,1);pointer-events:none}
   .mobile-preview-dialog[data-closing=true]::backdrop{transition:opacity .28s cubic-bezier(.2,.65,.3,1)}
@@ -817,21 +1041,36 @@ async function restartDraft() {
   .mobile-preview-dialog[data-dragging=true],.mobile-preview-dialog[data-dragging=true]::backdrop{transition:none}
   .mobile-preview-dialog .live-preview-panel{display:flex;flex-direction:column;height:100%;min-height:0;border:0;box-shadow:none;border-radius:0;padding:0;gap:0;position:static}
   .mobile-preview-dialog .live-preview-heading{position:relative;flex:0 0 53px;height:53px;box-sizing:border-box;gap:7px;background:var(--surface,#fff);padding:7px 12px 1px;flex-wrap:nowrap;border-bottom:1px solid var(--line);touch-action:none;user-select:none;cursor:grab}
-  .mobile-preview-dialog .live-preview-heading .eyebrow{flex:1;min-width:0;font-size:.73rem;line-height:1.2;overflow-wrap:normal;white-space:normal}
-  .mobile-preview-dialog .live-preview-heading :deep(.ambient-toggle){flex:none;font-size:.7rem;white-space:nowrap;padding-inline:4px}
   .mobile-preview-handle{display:block;position:absolute;top:5px;left:50%;translate:-50% 0;width:32px;height:3px;border-radius:999px;background:color-mix(in srgb,var(--ink) 24%,transparent);pointer-events:none}
   .mobile-preview-close{display:grid;flex:none;place-items:center;width:44px;height:44px;min-width:44px;min-height:44px;padding:0}
   .mobile-preview-dialog .live-preview-body{display:grid;flex:1;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:10px;padding:10px 12px 16px;overflow:auto;overscroll-behavior:contain;overflow-anchor:none}
   :global(html:has(.mobile-preview-dialog[open])){overflow:hidden}
 }
+@media(max-width:360px){.constructor-navigation > :deep(.ui-button .ui-button-content > svg){display:none}}
+@media(max-width:759px) and (prefers-reduced-motion:no-preference){
+  .occasion-constructor[data-motion-paused=false] .preview-guide-arrow{animation:preview-guide-pop var(--preview-guide-lifetime) ease-out both}
+  .occasion-constructor[data-motion-paused=false] .preview-guide-outline{transition:stroke-width var(--preview-outline-transition) ease,stroke .18s ease,opacity .28s ease}
+}
+@media(max-width:759px) and (forced-colors:active){
+  .mobile-preview-action .mobile-preview-button{border:1px solid ButtonText;padding:6px}
+  .preview-guide-orbit{display:none}
+}
 @keyframes preview-sheet-in{from{translate:0 24px;opacity:0}to{translate:0 0;opacity:1}}
-@media(prefers-reduced-motion:reduce){.mobile-preview-dialog[open],.mobile-preview-dialog[open]::backdrop{animation:none;transition:none}}
+@keyframes constructor-mascot-float{0%,100%{translate:0 0}50%{translate:0 -4px}}
+@keyframes preview-guide-pop{
+  0%{opacity:0;transform:translateY(-8px)}
+  6%,94%{opacity:1;transform:none}
+  100%{opacity:0;transform:translateY(-4px)}
+}
+@media(prefers-reduced-motion:reduce){
+  .mobile-preview-dialog[open],.mobile-preview-dialog[open]::backdrop,.constructor-progress-fill,.constructor-progress-marker,.constructor-progress-mascot{animation:none;transition:none}
+}
 </style>
 
 
 <style scoped>
+.message-attachments { padding-block: 14px; border-block: 1px solid var(--line); }
 .constructor-final-preview { display: grid; gap: 12px; min-width: 0; }
-.final-choice-options { display: block; margin-top: 4px; overflow-wrap: anywhere; color: var(--muted); }
 .constructor-final-details { display: grid; gap: 0; margin: 0; min-width: 0; }
 .constructor-final-details > div { display: grid; gap: 4px; padding: 10px 0; min-width: 0; }
 .constructor-final-details > div:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }

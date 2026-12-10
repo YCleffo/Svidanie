@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { visibleExtraPages, type ExtraPage } from '#shared/utils/recipient-flow'
-const props = defineProps<{ pages?: ExtraPage[] }>()
-const visible = computed(() => visibleExtraPages(props.pages))
+import LocalMediaPreview from './LocalMediaPreview.vue'
+import { extraPagePhoto, visibleExtraPages, type ExtraPage } from '#shared/utils/recipient-flow'
+import type { LocalMedia } from '#shared/utils/media-preview'
+const props = defineProps<{ pages?: ExtraPage[], items?: LocalMedia[] }>()
+const visible = computed(() => visibleExtraPages(props.pages).map(page => ({ ...page, photo: extraPagePhoto(page, props.items ?? []) })))
 </script>
 <template>
   <div v-if="visible.length" class="extra-pages-summary">
@@ -9,6 +11,7 @@ const visible = computed(() => visibleExtraPages(props.pages))
       <p class="eyebrow">Страница {{ index + 2 }}</p>
       <h3>{{ page.title || 'Для тебя' }}</h3>
       <p v-if="page.message" class="extra-page-message">{{ page.message }}</p>
+      <LocalMediaPreview v-if="page.photo" :media="page.photo" data-page-photo />
     </section>
   </div>
 </template>

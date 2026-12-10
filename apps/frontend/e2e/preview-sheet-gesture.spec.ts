@@ -1,3 +1,4 @@
+import { openRecipientOpening } from './constructor-preview'
 import { goToPreference } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import { openMobilePreview } from './helpers/mobile-preview'
@@ -7,13 +8,13 @@ test.describe('mobile preview sheet header and drag', () => {
   test('header stays compact and stationary; only downward header swipe dismisses', async ({ page, context }) => {
     await page.goto('/constructor?category=meeting')
     await openMobilePreview(page)
-    const sheet = page.getByRole('dialog', { name: 'Живой предпросмотр' })
+    const sheet = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
     const header = sheet.locator('.live-preview-heading')
     const body = sheet.locator('.live-preview-body')
     await expect(header).toHaveCSS('height', '53px')
     await expect(header).toHaveCSS('border-bottom-width', '1px')
     await expect(sheet.locator('.mobile-preview-handle')).toBeVisible()
-    await sheet.getByRole('button', { name: 'Открыть', exact: true }).tap()
+    await openRecipientOpening(sheet)
     await sheet.getByRole('button', { name: 'Продолжить' }).tap()
     await sheet.getByRole('button', { name: 'Да, с удовольствием' }).tap()
     await expect(sheet.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')

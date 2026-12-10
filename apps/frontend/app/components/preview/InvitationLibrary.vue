@@ -29,7 +29,7 @@ import { persistMediaLayout, type MediaLayout } from '#shared/utils/media-previe
 import MeetingPlanEditor from './MeetingPlanEditor.vue'
 import ExtraPagesEditor from './ExtraPagesEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
-import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError } from '#shared/utils/recipient-flow'
+import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError, keepPagePhotos, messageAttachments } from '#shared/utils/recipient-flow'
 
 const { displayName } = useBranding()
 const telegram = useTelegram()
@@ -259,9 +259,17 @@ const selectedAssets = computed(() => selectedMedia.value.flatMap(id => {
   return asset ? [asset] : []
 }))
 const mediaLayout = computed<MediaLayout>({ get: () => custom.value.media_layout ?? {}, set: value => { custom.value.media_layout = value } })
-const layoutItems = computed(() => selectedAssets.value
-  .filter(item => !Object.values(custom.value.photos).includes(item.id))
+const layoutItems = computed(() => messageAttachments(selectedAssets.value, custom.value)
   .map(({ id, kind }) => ({ id, kind, name: (kind === 'image' ? 'Фото ' : kind === 'video' ? 'Видео ' : 'Аудио ') + id.slice(0, 8), url: '/api/media/' + id + '/content' })))
+function setSelectedMedia(ids: string[]) {
+  const next = persistMediaLayout(mediaLayout.value, ids)
+  for (const id of ids) {
+    if (!selectedMedia.value.includes(id) && editorMedia.value.some(item => item.id === id && item.kind === 'audio')) next[id] = 'below'
+  }
+  custom.value.pages = keepPagePhotos(custom.value.pages, ids)
+  mediaLayout.value = next
+  selectedMedia.value = ids
+}
 const availableGiftKind = computed(() => editing.value?.content.mode === 'greeting' ? giftKinds.get(editing.value.snapshot.category_id) : undefined)
 function addGift() {
   if (availableGiftKind.value) custom.value.gift = { kind: availableGiftKind.value, surprise: '', handover: '' }
@@ -327,7 +335,7 @@ async function save() {
   }
   if (!custom.value.opening && !removePin.value && pin.value && !/^[0-9]{6}$/.test(pin.value)) { error.value = 'PIN-код должен содержать 6 цифр.'; return }
   await perform(async () => {
-    await $fetch('/api/invitations/' + row.id, { method: 'PUT', body: { revision: row.revision, content: { recipient: row.content.recipient, message: row.content.message, theme: row.content.theme, background: row.content.background, scenario: normalizeCustomization({ ...custom.value, media_layout: persistMediaLayout(mediaLayout.value, layoutItems.value.filter(item => item.kind !== 'audio').map(item => item.id)) }, imageChoices.value.map(item => item.id)) }, media_ids: selectedMedia.value, opens_at: custom.value.opening && (custom.value.opening.mode !== 'scheduled' || custom.value.opening.timing !== 'absolute') ? null : utcDateTime(opensAt.value), ...(custom.value.opening ? (custom.value.opening.mode === 'pin' && pin.value ? { opening_pin: pin.value } : {}) : removePin.value ? { pin: null } : pin.value ? { pin: pin.value } : {}) } })
+    await $fetch('/api/invitations/' + row.id, { method: 'PUT', body: { revision: row.revision, content: { recipient: row.content.recipient, message: row.content.message, theme: row.content.theme, background: row.content.background, scenario: normalizeCustomization({ ...custom.value, media_layout: persistMediaLayout(mediaLayout.value, layoutItems.value.map(item => item.id)) }, imageChoices.value.map(item => item.id)) }, media_ids: selectedMedia.value, opens_at: custom.value.opening && (custom.value.opening.mode !== 'scheduled' || custom.value.opening.timing !== 'absolute') ? null : utcDateTime(opensAt.value), ...(custom.value.opening ? (custom.value.opening.mode === 'pin' && pin.value ? { opening_pin: pin.value } : {}) : removePin.value ? { pin: null } : pin.value ? { pin: pin.value } : {}) } })
     pin.value = ''; editing.value = null
   }, row.status === 'published' ? 'Правка сохранена.' : 'Черновик сохранён.')
 }
@@ -560,9 +568,9 @@ async function copy(row: Invitation) {
         <BackgroundEditor v-model="editing.content.background" :policy="editing.snapshot.template.background ?? defaultPolicy()" />
         <OpeningEditor v-if="custom.opening" v-model="custom.opening" v-model:opens-at="opensAt" v-model:pin="pin" :existing-pin="editing.pin_enabled" />
           <AccessEditor v-else v-model:opens-at="opensAt" v-model:pin="pin" v-model:remove-pin="removePin" :existing-pin="editing.pin_enabled" />
-        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" v-model="selectedMedia" :assets="editorMedia" :disabled="busy || invoiceOpen || paymentSyncing" />
-        <ExtraPagesEditor v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <AttachmentPicker v-if="branding.mediaEnabled || editing.attachments.length" :model-value="selectedMedia" :assets="editorMedia" :disabled="busy || invoiceOpen || paymentSyncing" @update:model-value="setSelectedMedia" />
         <MediaLayoutEditor v-model="mediaLayout" :items="layoutItems" :disabled="busy || invoiceOpen || paymentSyncing" />
+        <ExtraPagesEditor v-model="custom" :photos="branding.mediaEnabled || editing.attachments.length ? imageChoices : undefined" :disabled="busy || invoiceOpen || paymentSyncing" />
         <MeetingPlanEditor v-if="editing.content.mode === 'invitation'" v-model="custom" :disabled="busy || invoiceOpen || paymentSyncing || !!editing.meeting_agreement" />
         <GiftPlanEditor v-else-if="custom.gift" v-model="custom.gift" :disabled="busy || invoiceOpen || paymentSyncing" />
         <BaseButton v-else-if="availableGiftKind && !editing.response" variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="addGift">Добавить сюрприз</BaseButton>

@@ -9,6 +9,10 @@ import { brandForeground, brandInk } from '#shared/utils/brand-color'
 const route = useRoute()
 await useAsyncData('public-branding', () => $fetch<PublicBranding>('/internal/branding'), { default: neutralBranding })
 const { branding, displayName } = useBranding()
+const motionPaused = useState('ambient-disabled', () => false)
+onMounted(() => {
+  try { motionPaused.value = localStorage.getItem('ambient-disabled') === '1' } catch { /* optional preference */ }
+})
 
 const config = useRuntimeConfig().public
 const origin = computed(() => siteOrigin(config.siteOrigin))

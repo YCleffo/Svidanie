@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
+import { finishConstructorReview } from './constructor-preview'
 
-test('publication price is only shown on the final constructor step', async ({ page }) => {
+test('desktop publication price requires a finished scenario again after reset or edit', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.route('**/api/payments/config', route => route.fulfill({
     json: { mode: 'disabled', tariff: { amount_minor: 43210, label: 'Publication', enabled: true, revision: 1 }, available: false, validity_days: 30, addons: [] },
@@ -14,12 +15,56 @@ test('publication price is only shown on the final constructor step', async ({ p
   await page.getByRole('button', { name: 'Далее' }).click()
   await expect(page.locator('.publication-price')).toHaveCount(0)
   await page.getByRole('button', { name: 'Далее' }).click()
-  await expect(page.locator('.publication-price')).toContainText(/432,10\s*₽/)
-  await expect(page.locator('.publication-price')).toContainText('30 дней')
+  await expect(page.locator('.publication-price')).toHaveCount(0)
   const finalPreview = page.locator('.constructor-final-preview')
   await expect(finalPreview).toBeVisible()
   await expect(page.locator('#recipient-preview .constructor-final-preview')).toBeVisible()
   await expect(page.locator('#constructor-editor .constructor-final-preview')).toHaveCount(0)
+  await finishConstructorReview(page)
+  await expect(page.locator('.publication-price')).toContainText(/432,10\s*₽/)
+  await expect(page.locator('.publication-price')).toContainText('30 дней')
+  const preview = page.locator('#recipient-preview')
+  const checkout = page.getByRole('button', { name: 'Далее к оформлению', exact: true })
+  await expect(checkout).toBeVisible()
+  await preview.getByRole('button', { name: 'Начать заново', exact: true }).click()
+  await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'opening')
+  await expect(page.locator('.publication-price')).toHaveCount(0)
+  await expect(checkout).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Пройти сценарий', exact: true })).toBeVisible()
+  await finishConstructorReview(page)
+  await expect(checkout).toBeVisible()
   await page.getByRole('button', { name: 'Назад' }).click()
   await expect(page.locator('.publication-price')).toHaveCount(0)
+  await page.getByLabel('Имя получателя').fill('Саша')
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await expect(page.locator('.publication-price')).toHaveCount(0)
+})
+
+test('mobile preview reset hides price and checkout until the scenario is finished again', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.route('**/api/payments/config', route => route.fulfill({
+    json: { mode: 'disabled', tariff: { amount_minor: 43210, label: 'Publication', enabled: true, revision: 1 }, available: false, validity_days: 30, addons: [] },
+  }))
+  await page.goto('/constructor?category=meeting')
+  const next = page.getByRole('button', { name: 'Далее', exact: true })
+  await next.click()
+  await next.click()
+  await expect(page.locator('.publication-price')).toHaveCount(0)
+  await finishConstructorReview(page, { stayInPreview: true })
+  const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+  await expect(dialog.locator('.publication-price')).toContainText(/432,10\s*₽/)
+  const checkout = dialog.getByRole('button', { name: 'К оформлению', exact: true })
+  await expect(checkout).toBeVisible()
+  await dialog.getByRole('button', { name: 'Начать заново', exact: true }).click()
+  await expect(dialog.locator('.recipient-stage')).toHaveAttribute('data-step', 'opening')
+  await expect(page.locator('.publication-price')).toHaveCount(0)
+  await expect(checkout).toHaveCount(0)
+  await dialog.getByRole('button', { name: 'Вернуться к редактированию', exact: true }).click()
+  await finishConstructorReview(page, { stayInPreview: true })
+  await expect(dialog.locator('.publication-price')).toContainText(/432,10\s*₽/)
+  await checkout.click()
+  await expect(dialog).toBeHidden()
+  await expect(page.locator('#constructor-editor .publication-price')).toContainText(/432,10\s*₽/)
+  await expect(page.locator('.publication-price')).toHaveCount(1)
+  await expect(page.getByRole('group', { name: 'Публикация', exact: true })).toBeFocused()
 })

@@ -23,12 +23,17 @@ test('constructor preview uses the selected theme instead of the audience palett
   const preview = panel.locator('.recipient-experience')
   const themes = page.locator('.theme-button')
   await expect(themes.first()).toBeVisible()
+  const navigation = page.getByRole('group', { name: 'Навигация конструктора' })
+  await navigation.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByRole('button', { name: 'Конверт', exact: true }).click()
+  await navigation.getByRole('button', { name: 'Назад', exact: true }).click()
   const available = await themes.evaluateAll(elements => elements.map(el => el.getAttribute('data-theme')!))
   expect(available.length).toBeGreaterThan(1)
   for (const theme of available) {
     await themes.filter({ has: page.locator('.theme-swatch') }).and(page.locator('[data-theme="' + theme + '"]')).click()
     await expect(panel).toHaveAttribute('data-theme', theme)
     await checkAccent(preview, accents[theme as keyof typeof accents])
+    await expect(page.locator('.constructor-navigation .ui-button--primary')).toHaveCSS('background-color', accents[theme as keyof typeof accents])
   }
   const color = accents[available.at(-1) as keyof typeof accents]
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()

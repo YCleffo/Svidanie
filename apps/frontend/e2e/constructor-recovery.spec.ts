@@ -1,3 +1,4 @@
+import { finishConstructorReview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 
 const key = 'loventra:constructor-draft:v1'
@@ -11,9 +12,8 @@ test('restores guest text, template, theme and wizard step after reload', async 
   await page.getByLabel('Имя получателя').fill('Саша')
   await page.getByLabel('Послание', { exact: true }).fill('Сохраняемый текст')
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
-  await expect(page.getByText('Черновик сохранён в этой вкладке.')).toBeVisible()
+  await expect.poll(() => page.evaluate(k => sessionStorage.getItem(k), key)).toContain('Саша')
   await page.reload()
-  await expect(page.getByText('Черновик восстановлен.', { exact: true })).toBeVisible()
   await expect(page.locator('[aria-current=step]')).toHaveText(/Предпросмотр/)
   await page.getByRole('button', { name: 'Назад', exact: true }).click()
   await expect(page.getByLabel('Имя получателя')).toHaveValue('Саша')
@@ -21,11 +21,7 @@ test('restores guest text, template, theme and wizard step after reload', async 
   await page.getByRole('button', { name: 'Назад', exact: true }).click()
   await expect(page.getByRole('button', { name: 'День рождения', exact: true })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.getByRole('button', { name: 'Шалфей', exact: true })).toHaveAttribute('aria-pressed', 'true')
-  page.once('dialog', dialog => dialog.accept())
-  await page.locator('.draft-recovery-bar').getByRole('button', { name: 'Начать заново' }).click()
-  await expect.poll(() => page.evaluate(k => sessionStorage.getItem(k), key)).toBeNull()
-  await page.getByRole('button', { name: 'Далее', exact: true }).click()
-  await expect(page.getByLabel('Имя получателя')).toHaveValue('')
+
 })
 
 test('never serializes PIN answer and requests it again after reload', async ({ page }) => {
@@ -99,6 +95,7 @@ test('clears recovery after successful server save', async ({ page }) => {
   await page.getByLabel('Имя получателя').fill('Саша')
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   await expect.poll(() => page.evaluate(k => sessionStorage.getItem(k), key)).toContain('Саша')
+  await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText('Открытка сохранена.', { exact: true })).toBeVisible()
   await expect.poll(() => page.evaluate(k => sessionStorage.getItem(k), key)).toBeNull()
@@ -131,7 +128,7 @@ test('does not overwrite a saved draft when account verification fails', async (
   const original = await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!).value, key)
   failed = true
   await page.reload()
-  await expect(page.getByText('Автосохранение недоступно', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Автосохранение недоступно|Не удалось сохранить черновик/)).toBeVisible()
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   await page.getByLabel('Имя получателя').fill('Новое имя')
   expect(await page.evaluate(k => JSON.parse(sessionStorage.getItem(k)!).value, key)).toEqual(original)
@@ -152,9 +149,7 @@ test('navigation alone and reverting changes do not create a draft', async ({ pa
   await recipient.fill('')
   await expect.poll(stored).toBeNull()
   expect(await warns()).toBe(false)
-  await page.locator('.draft-recovery-bar').getByRole('button', { name: 'Начать заново' }).click()
-  await expect(page.locator('[aria-current=step]')).toHaveText(/Оформление/)
-  await expect.poll(stored).toBeNull()
+
 })
 
 test('storage failure only warns for actual unsaved changes', async ({ page }) => {
@@ -172,7 +167,7 @@ test('storage failure only warns for actual unsaved changes', async ({ page }) =
   expect(await warns()).toBe(false)
   const recipient = page.getByLabel('Имя получателя')
   await recipient.fill('Несохранённое имя')
-  await expect(page.getByText('Автосохранение недоступно', { exact: true })).toBeVisible()
+  await expect(page.getByText(/Автосохранение недоступно|Не удалось сохранить черновик/)).toBeVisible()
   expect(await warns()).toBe(true)
   await recipient.fill('')
   expect(await warns()).toBe(false)

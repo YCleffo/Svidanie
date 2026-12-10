@@ -2,10 +2,13 @@
 import { ArrowDown, ArrowUp, Plus, Trash2 } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseField from '~/components/ui/BaseField.vue'
-import type { ScenarioCustomization } from '#shared/utils/recipient-flow'
+import type { ExtraPage, ScenarioCustomization } from '#shared/utils/recipient-flow'
 const model = defineModel<ScenarioCustomization>({ required: true })
-defineProps<{ disabled?: boolean }>()
+defineProps<{ disabled?: boolean, photos?: { id: string, label: string }[] }>()
 const pages = computed(() => model.value.pages ?? [])
+function setPhoto(page: ExtraPage, event: Event) {
+  page.photo_id = (event.target as HTMLSelectElement).value || undefined
+}
 function add() {
   if (pages.value.length >= 5) return
   model.value.pages = [...pages.value, { title: '', message: '' }]
@@ -24,11 +27,19 @@ function move(index: number, direction: number) {
 <template>
   <section class="editor-content">
     <h2>Дополнительные страницы</h2>
-    <p class="demo-note">До 5 страниц. Пустые не сохраняются.</p>
+    <p class="demo-note">До 5 страниц. Фото страницы отображается только на ней.</p>
     <fieldset v-for="(page, index) in pages" :key="index" class="extra-page-editor" :disabled="disabled">
       <legend>Страница {{ index + 2 }}</legend>
       <BaseField v-model="page.title" label="Заголовок" placeholder="Например, наша история" :max-length="80" />
       <BaseField v-model="page.message" label="Текст страницы" placeholder="Продолжение послания…" multiline :max-length="500" />
+      <label v-if="photos" class="field">
+        <span class="field-label">Фото страницы {{ index + 2 }}</span>
+        <select class="ui-input" :value="page.photo_id ?? ''" :disabled="!photos.length" @change="setPhoto(page, $event)">
+          <option value="">Без фото</option>
+          <option v-for="photo in photos" :key="photo.id" :value="photo.id">{{ photo.label }}</option>
+        </select>
+        <span v-if="!photos.length" class="field-hint">Сначала добавьте фото в файлы открытки.</span>
+      </label>
       <div class="extra-page-actions">
         <BaseButton icon-only variant="secondary" :disabled="disabled || index === 0" title="Переместить выше" :aria-label="'Переместить страницу ' + (index + 2) + ' выше'" @click="move(index, -1)"><ArrowUp :size="17" aria-hidden="true" /></BaseButton>
         <BaseButton icon-only variant="secondary" :disabled="disabled || index === pages.length - 1" title="Переместить ниже" :aria-label="'Переместить страницу ' + (index + 2) + ' ниже'" @click="move(index, 1)"><ArrowDown :size="17" aria-hidden="true" /></BaseButton>
@@ -39,8 +50,7 @@ function move(index: number, direction: number) {
   </section>
 </template>
 <style scoped>
-.extra-page-editor{display:grid;gap:12px;border:0;border-bottom:1px solid var(--line);padding:0 0 16px;min-width:0;margin:0}
-.extra-page-editor:last-of-type{border-bottom:0}
-.extra-page-editor legend{font-weight:700;margin-bottom:8px}
+.extra-page-editor{display:grid;gap:12px;border:1px solid var(--line);border-radius:var(--ui-control-radius);padding:12px;min-width:0;margin:0}
+.extra-page-editor legend{font-weight:700;padding-inline:4px}
 .extra-page-actions{display:flex;justify-content:flex-end;gap:8px}
 </style>

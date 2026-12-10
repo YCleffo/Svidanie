@@ -61,7 +61,7 @@ for (const [timezoneId, today, tomorrow, yesterday, hour] of [
         await expect(time).toHaveValue(h + ':47')
         await page.keyboard.press('Escape')
         await expect(panel).toBeHidden()
-        if (width < 760) await expect(page.getByRole('dialog', { name: 'Живой предпросмотр' })).toBeVisible()
+        if (width < 760) await expect(page.getByRole('dialog', { name: 'Предпросмотр открытки' })).toBeVisible()
         await date.fill(tomorrow)
         await time.fill('00:01')
         await expect(time).toHaveAttribute('aria-invalid', 'false')

@@ -36,4 +36,10 @@ describe('media placement', () => {
   it('keeps only attached IDs and remaps pending files', () => {
     expect(persistMediaLayout({ 'pending-1': 'background', removed: 'above', second: 'step' }, ['first', 'second'], { 'pending-1': 'first' })).toEqual({ first: 'background', second: 'step' })
   })
+  it('places audio explicitly without changing legacy audio without a placement', () => {
+    expect(splitMedia(items, { music: 'above' }).above).toEqual([items[3]])
+    expect(splitMedia(items, { music: 'below' }).below).toEqual(items)
+    expect(splitMedia(items, { music: 'step' }).separate).toEqual([items[3]])
+    expect(splitMedia(items).audio).toEqual([items[3]])
+  })
 })

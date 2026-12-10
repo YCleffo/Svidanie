@@ -97,14 +97,16 @@ export function useConstructorPreview(
     if (mobile.value && previewOrigin?.isConnected) previewOrigin.focus({ preventScroll: true })
     previewOrigin = null
   }
-  async function openPreview() {
+  async function openPreview(event?: MouseEvent) {
     if (!mobile.value) {
       await nextTick()
       previewPanel.value?.scrollIntoView({ block: 'start' })
       return
     }
     if (previewDialog.value?.open) return
-    previewOrigin = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    // Safari doesn't focus a button when it is clicked.
+    const origin = event?.currentTarget ?? document.activeElement
+    previewOrigin = origin instanceof HTMLElement ? origin : null
     hasDragged.value = false
     previewOpen.value = true
     await nextTick()
@@ -120,7 +122,7 @@ export function useConstructorPreview(
     let lastTop = -1
     function update() {
       frame = 0
-      const top = Math.max(18, Math.ceil(grid!.getBoundingClientRect().top))
+      const top = Math.max(0, Math.ceil(grid!.getBoundingClientRect().top))
       if (top !== lastTop) {
         lastTop = top
         panel!.style.setProperty('--preview-viewport-top', top + 'px')

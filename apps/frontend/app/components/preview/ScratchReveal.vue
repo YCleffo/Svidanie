@@ -1,9 +1,9 @@
 <script setup lang="ts">
 const props = defineProps<{ color: string, hint: string, disabled?: boolean }>()
 const emit = defineEmits<{ reveal: [] }>()
-const width = 320, height = 180, brushRadius = 20
+const width = 320, height = 180, brushRadius = 28
 const cols = 64, rows = 36
-const revealThreshold = .88
+const revealThreshold = .34
 const motionPaused = useState('ambient-disabled', () => false)
 let revealTimer: ReturnType<typeof setTimeout> | undefined
 const finishing = ref(false)
@@ -11,9 +11,9 @@ onBeforeUnmount(() => { if (revealTimer) clearTimeout(revealTimer) })
 const cleared = ref<number[]>([])
 const strokes = ref<string[]>([])
 const maskId = 'scratch-' + useId()
-const surface = useTemplateRef<HTMLElement>('surface')
-const active = ref(false)
+const surface = useTemplateRef<HTMLButtonElement>('surface')
 const complete = ref(false)
+let pointerId: number | undefined
 let previous: { x: number, y: number } | undefined
 function reveal() {
   if (complete.value || finishing.value || props.disabled) return
@@ -26,7 +26,7 @@ function reveal() {
   else revealTimer = setTimeout(finish, 450)
 }
 function erase(event: PointerEvent) {
-  if (!active.value || complete.value || finishing.value || props.disabled || !surface.value) return
+  if (pointerId !== event.pointerId || complete.value || finishing.value || props.disabled || !surface.value) return
   const r = surface.value.getBoundingClientRect()
   const x = Math.max(0, Math.min(320, (event.clientX - r.left) / r.width * 320))
   const y = Math.max(0, Math.min(180, (event.clientY - r.top) / r.height * 180))
@@ -50,35 +50,38 @@ function erase(event: PointerEvent) {
   cleared.value = [...next]
 }
 function start(event: PointerEvent) {
-  if (event.button !== 0 || props.disabled || finishing.value || complete.value || active.value) return
+  if (!event.isPrimary || event.button !== 0 || props.disabled || finishing.value || complete.value || pointerId !== undefined) return
   previous = undefined
-  active.value = true
+  pointerId = event.pointerId
   surface.value?.setPointerCapture(event.pointerId)
   erase(event)
 }
-function stop() {
-  const wasActive = active.value
-  active.value = false
+function stop(event: PointerEvent) {
+  if (pointerId !== event.pointerId) return
+  pointerId = undefined
   previous = undefined
-  if (wasActive && cleared.value.length >= cols * rows * revealThreshold) reveal()
+  if (event.type === 'pointerup' && cleared.value.length >= cols * rows * revealThreshold) reveal()
+}
+function activate(event: MouseEvent) {
+  if (event.detail === 0) reveal()
 }
 </script>
 <template>
   <div class="scratch-reveal">
-    <div ref="surface" class="scratch-surface" :data-finishing="finishing" :data-coverage="Math.round(cleared.length / (cols * rows) * 100)" :style="{ '--scratch-color': color }" aria-hidden="true" @pointerdown="start" @pointermove="erase" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop">
-      <div class="scratch-underlay">Твоё послание</div>
-      <svg class="scratch-layer" viewBox="0 0 320 180" preserveAspectRatio="none">
+    <button ref="surface" type="button" class="scratch-surface" aria-label="Открыть" :disabled="disabled" :data-finishing="finishing" :data-coverage="Math.round(cleared.length / (cols * rows) * 100)" :style="{ '--scratch-color': color }" @click="activate" @pointerdown="start" @pointermove="erase" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop">
+      <span class="scratch-underlay" aria-hidden="true">Твоё послание</span>
+      <svg class="scratch-layer" viewBox="0 0 320 180" preserveAspectRatio="none" aria-hidden="true">
         <defs><mask :id="maskId" maskUnits="userSpaceOnUse"><rect width="320" height="180" fill="white"/><path :d="strokes.join(' ')" stroke="black" :stroke-width="brushRadius * 2" stroke-linecap="round" fill="none"/></mask></defs>
         <rect width="320" height="180" fill="var(--scratch-color)" :mask="'url(#' + maskId + ')'"/>
       </svg>
-      <p v-if="!cleared.length" class="scratch-hint">{{ hint || 'Сотри фон пальцем или мышью' }}</p>
-    </div>
-    <button type="button" class="back-link" :disabled="disabled || complete || finishing" @click="reveal">Открыть без жеста</button>
+      <span v-if="!cleared.length" class="scratch-hint" aria-hidden="true">{{ hint || 'Проведи пальцем или мышью' }}</span>
+    </button>
   </div>
 </template>
 <style scoped>
-.scratch-reveal{width:100%;display:grid;gap:12px;justify-items:center}
-.scratch-surface{position:relative;width:min(100%,320px);height:180px;border-radius:24px;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:#fff}
+.scratch-reveal{width:100%;display:grid;justify-items:center}
+.scratch-surface{position:relative;width:min(100%,320px);height:180px;border:0;padding:0;border-radius:24px;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:#fff}
+.scratch-surface:focus-visible{outline:2px solid var(--brand-ink);outline-offset:3px}
 .scratch-underlay{position:absolute;inset:0;display:grid;place-items:center;color:var(--card-ink);font-weight:750}
 .scratch-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity 450ms ease-out}
 .scratch-surface[data-finishing=true] .scratch-layer{opacity:0}

@@ -1,5 +1,8 @@
+import { openRecipientOpening } from './constructor-preview'
 import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Page } from '@playwright/test'
+import { defaultBackground } from '../shared/types/background'
+import { emptyCustomization } from '../shared/utils/recipient-flow'
 
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
 function wave() {
@@ -20,6 +23,30 @@ function wave() {
   return buffer
 }
 
+async function openSavedMedia(page: Page, kind: 'audio' | 'video') {
+  const token = 'w'.repeat(43)
+  const api = '/api/public/invitations/' + token
+  const id = 'c38ea60d-56c1-43b1-b65a-509aa9c60f53'
+  const config = emptyCustomization()
+  if (kind === 'video') config.media_layout = { [id]: 'background' }
+  await page.route('**' + api + '/access', route => route.fulfill({ json: { state: 'ready' } }))
+  await page.route('**' + api + '/open', route => route.fulfill({ status: 204 }))
+  await page.route('**' + api, route => route.fulfill({ json: {
+    title: 'Послание', default_message: 'Тест', animation: 'none', icon: 'heart', responded: false,
+    content: { mode: 'invitation', theme: 'rose', recipient: '', message: '', background: defaultBackground(), scenario: config },
+    attachments: [{ id, kind }],
+  } }))
+  await page.route('**' + api + '/media/' + id, async route => {
+    if (kind === 'video') return route.fulfill({ status: 302, headers: { location: '/demos/meeting.mp4' } })
+    const body = wave()
+    const range = /^bytes=(\d+)-(\d*)$/.exec(route.request().headers().range ?? '')
+    if (!range) return route.fulfill({ contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes' }, body })
+    const start = Number(range[1]), end = range[2] ? Math.min(Number(range[2]), body.length - 1) : body.length - 1
+    return route.fulfill({ status: 206, contentType: 'audio/wav', headers: { 'accept-ranges': 'bytes', 'content-range': `bytes ${start}-${end}/${body.length}` }, body: body.subarray(start, end + 1) })
+  })
+  await page.goto('/invite/' + token)
+}
+
 test('photo placement is shared with the card and separate scenario step', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/constructor?category=meeting')
@@ -30,7 +57,7 @@ test('photo placement is shared with the card and separate scenario step', async
   await page.getByLabel('Медиафайл').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png })
   const settings = page.getByRole('group', { name: 'Расположение: photo.png' })
   await expect(settings.getByRole('radio', { name: 'Фон', exact: true })).toBeChecked()
-  await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+  await openRecipientOpening(preview)
   await expect(stage.locator('.card-media-background img')).toBeVisible()
   await settings.getByRole('radio', { name: 'Выше', exact: true }).check()
   await expect(stage.locator('[data-media-placement="above"] img')).toBeVisible()
@@ -39,21 +66,18 @@ test('photo placement is shared with the card and separate scenario step', async
   await expect(stage.locator('[data-media-placement="below"] img')).toBeVisible()
   await settings.getByRole('radio', { name: 'Отдельно', exact: true }).check()
   await expect(stage.locator('.local-media-preview')).toHaveCount(0)
-  await expect(preview.getByText('Этап 2 из 10')).toBeVisible()
+  await expect(preview.getByText('Этап 2 из 3')).toBeVisible()
   await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
   await expect(stage).toHaveAttribute('data-step', 'media')
+  await expect(preview.getByText('Этап 2 из 3')).toBeVisible()
   await expect(stage.locator('[data-media-placement="step"] img')).toBeVisible()
   await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
   await expect(stage).toHaveAttribute('data-step', 'decision')
 })
 
-test('music has theme controls and continues across the scenario', async ({ page }) => {
+test('saved music without a placement keeps playing across the scenario', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
-  await page.goto('/constructor?category=meeting')
-  await page.getByRole('button', { name: 'Далее', exact: true }).click()
-  await page.getByRole('group', { name: 'Тип медиа' }).getByRole('radio', { name: 'Аудио' }).check()
-  await page.getByLabel('Медиафайл').setInputFiles({ name: 'music.wav', mimeType: 'audio/wav', buffer: wave() })
-  await openMobilePreview(page)
+  await openSavedMedia(page, 'audio')
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   const player = preview.locator('.recipient-music .lovrenta-player')
@@ -80,19 +104,10 @@ test('music has theme controls and continues across the scenario', async ({ page
   await player.getByRole('button', { name: 'Пауза' }).click()
 })
 
-test('background video is muted, loops, and respects motion settings', async ({ page }) => {
+test('saved background video still plays muted and respects motion settings', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 900 })
   await page.emulateMedia({ reducedMotion: 'no-preference' })
-  await page.goto('/constructor?category=meeting')
-  await page.getByRole('button', { name: 'Далее', exact: true }).click()
-  await page.getByRole('group', { name: 'Тип медиа' }).getByRole('radio', { name: 'Видео' }).check()
-  const sample = await page.request.get('/demos/meeting.mp4')
-  expect(sample.ok()).toBeTruthy()
-  await page.getByLabel('Медиафайл').setInputFiles({ name: 'video.mp4', mimeType: 'video/mp4', buffer: await sample.body() })
-  const settings = page.getByRole('group', { name: 'Расположение: video.mp4' })
-  await expect(settings.getByRole('radio', { name: 'Ниже' })).toBeChecked()
-  await settings.getByRole('radio', { name: 'Фон' }).check()
-  await openMobilePreview(page)
+  await openSavedMedia(page, 'video')
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
   const video = preview.locator('.card-media-background video')
@@ -102,13 +117,37 @@ test('background video is muted, loops, and respects motion settings', async ({ 
   await expect(video).toHaveJSProperty('paused', false)
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await expect(video).toHaveJSProperty('paused', true)
-  await closeMobilePreview(page)
-  await settings.getByRole('radio', { name: 'Отдельно' }).check()
-  await openMobilePreview(page)
-  await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
-  await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
-  await expect(preview.locator('.lovrenta-player video')).toBeVisible()
 })
+
+for (const kind of ['audio', 'video'] as const) {
+  test(`new ${kind} can be placed above, below or on a separate screen, without background`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 900 })
+    await page.goto('/constructor?category=meeting')
+    await page.getByRole('button', { name: 'Далее', exact: true }).click()
+    await page.getByRole('group', { name: 'Тип медиа' }).getByRole('radio', { name: kind === 'audio' ? 'Аудио' : 'Видео' }).check()
+    const name = kind === 'audio' ? 'music.wav' : 'video.mp4'
+    const buffer = kind === 'audio' ? wave() : await (await page.request.get('/demos/meeting.mp4')).body()
+    await page.getByLabel('Медиафайл').setInputFiles({ name, mimeType: kind === 'audio' ? 'audio/wav' : 'video/mp4', buffer })
+    const layout = page.getByRole('group', { name: 'Расположение: ' + name })
+    await expect(layout.getByRole('radio', { name: 'Фон', exact: true })).toHaveCount(0)
+    await expect(layout.getByRole('radio', { name: 'Ниже' })).toBeChecked()
+    await openMobilePreview(page)
+    const scenario = page.getByRole('region', { name: 'Сценарий получателя' })
+    await openRecipientOpening(scenario)
+    await expect(scenario.locator('[data-media-placement=below][data-kind="' + kind + '"]')).toBeVisible()
+    await closeMobilePreview(page)
+    await layout.getByRole('radio', { name: 'Выше' }).check()
+    await openMobilePreview(page)
+    await expect(scenario.locator('[data-media-placement=above][data-kind="' + kind + '"]')).toBeVisible()
+    await closeMobilePreview(page)
+    await layout.getByRole('radio', { name: 'Отдельно' }).check()
+    await openMobilePreview(page)
+    await expect(scenario.locator('.recipient-stage ' + kind)).toHaveCount(0)
+    await scenario.getByRole('button', { name: 'Продолжить', exact: true }).click()
+    await expect(scenario.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
+    await expect(scenario.locator('[data-media-placement=step][data-kind="' + kind + '"]')).toBeVisible()
+  })
+}
 
 test('player timeline uses a slim themed rail and animated stationary controls', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 })
@@ -119,8 +158,8 @@ test('player timeline uses a slim themed rail and animated stationary controls',
   await page.getByLabel('Медиафайл').setInputFiles({ name: 'music.wav', mimeType: 'audio/wav', buffer: wave() })
   await openMobilePreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-  await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
-  const player = preview.locator('.recipient-music .lovrenta-player')
+  await openRecipientOpening(preview)
+  const player = preview.locator('.lovrenta-player[data-media-placement=below][data-kind=audio]')
   const seek = player.getByRole('slider', { name: 'Перемотка' })
   const rail = player.locator('.player-rail')
   const thumb = player.locator('.player-thumb')

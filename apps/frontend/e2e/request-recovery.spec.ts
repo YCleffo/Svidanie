@@ -1,3 +1,4 @@
+import { finishConstructorReview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 
 const token = 'A'.repeat(43)
@@ -74,6 +75,7 @@ test('lost creation response recovers the committed result without another POST'
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   await page.getByLabel('Имя получателя').fill('Саша')
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText(/Сервер не подтвердил сохранение/)).toBeVisible()
   expect(key).toMatch(/^[a-f0-9-]{36}$/)
@@ -127,6 +129,7 @@ test('partial upload failure retries only the unfinished file with the same oper
   await file.setInputFiles({ name: 'one.png', mimeType: 'image/png', buffer })
   await file.setInputFiles({ name: 'two.png', mimeType: 'image/png', buffer })
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText(/Не удалось загрузить вложение/)).toBeVisible()
   expect(calls).toHaveLength(2)

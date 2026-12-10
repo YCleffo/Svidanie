@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test'
-import { openScenarioPreview } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
+
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAANUlEQVR4nO3QsQ0AMAzDsLT//9yeoCkbeYAN6LzZdZf3x0GSKEmUJEoSJYmSREmiJFGSaMoHo8QBPwYSAhsAAAAASUVORK5CYII=', 'base64')
 
 for (const width of [390, 1280]) {
   test('ordered extra pages restore and play in the existing flow at ' + width, async ({ page }) => {
@@ -18,10 +20,6 @@ for (const width of [390, 1280]) {
     await editor.getByLabel('Текст страницы', { exact: true }).nth(1).fill('Второй текст')
     await editor.getByRole('button', { name: 'Переместить страницу 3 выше' }).click()
     await expect(editor.getByLabel('Заголовок', { exact: true }).nth(0)).toHaveValue('Вторая история')
-    await page.getByRole('button', { name: 'Отменить изменение', exact: true }).click()
-    await expect(editor.getByLabel('Заголовок', { exact: true }).nth(0)).toHaveValue('Первая история')
-    await page.getByRole('button', { name: 'Повторить изменение', exact: true }).click()
-    await expect(editor.getByLabel('Заголовок', { exact: true }).nth(0)).toHaveValue('Вторая история')
     await page.reload()
     await expect(editor.getByLabel('Заголовок', { exact: true }).nth(0)).toHaveValue('Вторая история')
     await expect(editor.getByLabel('Текст страницы', { exact: true }).nth(1)).toHaveValue('Первый текст')
@@ -29,7 +27,7 @@ for (const width of [390, 1280]) {
     await expect(editor.locator('.constructor-final-preview')).toHaveCount(0)
     await openScenarioPreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-    await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+    await openRecipientOpening(preview)
     await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
     await expect(preview.getByRole('heading', { name: 'Вторая история' })).toBeVisible()
     await preview.getByRole('button', { name: 'Продолжить', exact: true }).click()
@@ -45,3 +43,39 @@ for (const width of [390, 1280]) {
     await expect(page.locator('#recipient-preview .extra-page-summary').nth(1)).toContainText('Первая история')
   })
 }
+
+test('photos stay on their selected extra pages when reordered and disappear from the main message', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 })
+  await page.goto('/constructor?category=meeting')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  const files = page.getByRole('region', { name: 'Файлы для открытки' })
+  const input = files.getByLabel('Медиафайл')
+  for (const name of ['one.png', 'two.png', 'main.png']) await input.setInputFiles({ name, mimeType: 'image/png', buffer: png })
+  const add = page.getByRole('button', { name: 'Добавить страницу' })
+  await add.click()
+  await add.click()
+  await page.getByLabel('Заголовок', { exact: true }).first().fill('Первый кадр')
+  await page.getByLabel('Фото страницы 2').selectOption({ label: 'one.png' })
+  await page.getByLabel('Фото страницы 3').selectOption({ label: 'two.png' })
+  await page.getByRole('button', { name: 'Переместить страницу 3 выше' }).click()
+  await expect(page.getByLabel('Фото страницы 2').locator('option:checked')).toHaveText('two.png')
+  await expect(page.getByLabel('Фото страницы 3').locator('option:checked')).toHaveText('one.png')
+  await expect(files.getByRole('group', { name: 'Расположение: one.png' })).toHaveCount(0)
+  await expect(files.getByRole('group', { name: 'Расположение: main.png' })).toBeVisible()
+  await openScenarioPreview(page)
+  const stage = page.locator('#recipient-preview .recipient-stage')
+  await openRecipientOpening(stage)
+  await expect(stage.locator('img')).toHaveCount(1)
+  const main = await stage.locator('img').getAttribute('src')
+  await stage.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  const photo = stage.locator('[data-page-photo] img')
+  await expect(photo).toBeVisible()
+  await expect(photo).not.toHaveAttribute('src', main!)
+  const first = await photo.getAttribute('src')
+  await stage.getByRole('button', { name: 'Продолжить', exact: true }).click()
+  await expect(stage.getByRole('heading', { name: 'Первый кадр' })).toBeVisible()
+  await expect(photo).not.toHaveAttribute('src', first!)
+  await expect(photo).not.toHaveAttribute('src', main!)
+  await page.getByRole('radio', { name: 'Открытка', exact: true }).check()
+  await expect(page.locator('.extra-page-summary [data-page-photo] img')).toHaveCount(2)
+})

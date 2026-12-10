@@ -13,8 +13,8 @@ export function mediaKey(item: LocalMedia): string { return item.id ?? 'local' }
 export function splitMedia(items: readonly LocalMedia[], layout?: MediaLayout) {
   const result = { above: [] as LocalMedia[], below: [] as LocalMedia[], separate: [] as LocalMedia[], audio: [] as LocalMedia[], background: undefined as LocalMedia | undefined }
   for (const item of items) {
-    if (item.kind === 'audio') { result.audio.push(item); continue }
-    const placement = layout?.[mediaKey(item)] ?? 'below'
+    const placement = layout?.[mediaKey(item)]
+    if (item.kind === 'audio' && (!placement || placement === 'background')) { result.audio.push(item); continue }
     if (placement === 'background' && !result.background) result.background = item
     else if (placement === 'above') result.above.push(item)
     else if (placement === 'step') result.separate.push(item)

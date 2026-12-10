@@ -1,3 +1,4 @@
+import { openRecipientOpening } from './constructor-preview'
 import { goToPreference } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
@@ -18,7 +19,7 @@ for (const width of [390, 1280]) {
     await page.goto('/constructor?category=meeting')
     await openMobilePreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
-    await preview.getByRole('button', { name: 'Открыть', exact: true }).click()
+    await openRecipientOpening(preview)
     await preview.getByRole('button', { name: 'Продолжить' }).click()
     await preview.getByRole('button', { name: 'Да, с удовольствием' }).click()
     const sticky = page.locator('#recipient-preview')

@@ -11,39 +11,31 @@
 
 .header-links { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; justify-content: flex-end; }
 
-@keyframes catalog-card-fade { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
-@media (prefers-reduced-motion: no-preference) {
-  .invitation-card[data-animation="fade"] { animation: catalog-card-fade .35s ease-out; }
-}
 .invitation-record { padding: 14px 0; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
 
 
 /* Recipient and editor layout */
 :root {
   --surface-shadow: 0 14px 40px color-mix(in srgb, var(--ink) 7%, transparent);
-  --card-shadow: 0 12px 32px color-mix(in srgb, var(--card-ink, var(--ink)) 11%, transparent);
 }
-.constructor-grid { grid-template-columns: minmax(0, 1fr); }
-.editor-panel, .preview-panel, .editor-content, .recipient-stage, .recipient-experience { min-width: 0; }
-.editor-panel, .preview-panel, .recipient-experience { box-shadow: var(--surface-shadow); }
+.editor-panel, .editor-content { min-width: 0; }
+.editor-panel { box-shadow: var(--surface-shadow); }
 .editor-content fieldset { min-width: 0; }
 .editor-content > fieldset.editor-content { border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
 .editor-content > fieldset.editor-content legend { font-weight: 650; font-size: .9rem; padding-inline: 5px; }
 .editor-content ol > li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; overflow-wrap: anywhere; }
 .editor-content ol > li > button { min-width: 44px; min-height: 44px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
 .media-selected > button { min-height: 44px; padding-inline: 10px; }
-.invitation-card { box-shadow: var(--card-shadow); }
-.invitation-card::before { content: ""; position: absolute; inset: 9px; border: 1px solid var(--line); border-radius: 16px; z-index: -1; pointer-events: none; }
+.invitation-card::before { content: ""; position: absolute; inset: 9px; border: 1px solid var(--line); border-radius: max(0px, calc(var(--radius) - 9px)); z-index: -1; pointer-events: none; }
 @supports (color: color-mix(in srgb, red 50%, blue)) {
   .invitation-card::before { border-color: color-mix(in srgb, var(--card-ink) 15%, transparent); }
 }
 .preview-message { max-width: 36ch; }
 .preview-kicker { font-weight: 650; }
-.recipient-experience { position: relative; background: var(--surface); }
 .recipient-stage > h2, .recipient-form > h2 { overflow-wrap: anywhere; }
 .recipient-stage > .ui-button { width: 100%; }
 .recipient-progress { display: grid; gap: 7px; margin-top: 14px; }
-.recipient-progress-label { display: flex; justify-content: space-between; gap: 8px; font-size: .76rem; color: var(--muted); }
+.recipient-progress-label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: .76rem; color: var(--muted); }
 .recipient-progress-track { display: flex; gap: 5px; }
 .recipient-progress-track > span { flex: 1; height: 4px; border-radius: 999px; background: var(--line); }
 .recipient-access-panel { display: grid; gap: 18px; text-align: center; }
@@ -56,22 +48,17 @@
 .ui-input { min-width: 0; max-width: 100%; }
 @media (max-width: 480px) {
   .site-shell { width: min(1120px, 100% - 24px); }
-  .editor-panel, .preview-panel, .recipient-experience { padding: 15px; border-radius: 18px; }
-  .editor-actions { flex-wrap: wrap; }
-  .editor-actions > .ui-button { flex: 1 1 auto; }
+  .editor-panel { padding: 15px; border-radius: 18px; }
+  .recipient-experience { padding: 15px; }
   .recipient-stage { gap: 13px; }
   .auth-shell { padding-block: max(28px, env(safe-area-inset-top)) max(28px, env(safe-area-inset-bottom)); }
   .recipient-summary { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .header-links { gap: 7px; }
   .header-action { white-space: normal; }
 }
-@media (min-width: 760px) {
-  .constructor-grid { grid-template-columns: minmax(0, 1fr) minmax(0, .86fr); }
-  .constructor-grid > .preview-panel { position: sticky; top: 18px; overflow: visible; }
-}
 @keyframes recipient-stage-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: no-preference) {
-  .recipient-stage[data-step] > :not(.ambient-layer) { animation: recipient-stage-enter .28s ease-out both; }
+  .recipient-stage[data-step] > :not(.ambient-layer, .invitation-card) { animation: recipient-stage-enter .28s ease-out both; }
   .recipient-progress-track > span { transition: background .2s ease; }
 
 }
@@ -96,8 +83,7 @@
 [data-motif="heart"] .card-ornaments > span { border-radius: 50%; }
 [data-motif="flower"] .card-ornaments > span { border-radius: 70% 10% 70% 10%; width: 18px; height: 24px; }
 .template-style-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
-.template-style { position: relative; min-width: 0; text-align: left; display: grid; gap: 6px; padding: 9px; border: 1px solid var(--line); border-radius: 14px; }
-.template-style[aria-pressed="true"] { border-color: var(--brand-primary); box-shadow: inset 0 0 0 1px var(--brand-primary); }
+.template-style { position: relative; min-width: 0; text-align: left; display: grid; gap: 6px; padding: 9px; }
 .template-style strong, .template-style small { overflow-wrap: anywhere; }
 .template-style strong { font-size: .9rem; }
 .template-style small { font-size: .75rem; color: var(--muted); }
@@ -123,7 +109,7 @@
 .ambient-page > :not(.ambient-layer) { position: relative; z-index: 1; }
 .ambient-layer { position: absolute; inset: 0; overflow: hidden; pointer-events: none; -webkit-user-select: none; user-select: none; border-radius: inherit; z-index: -1; }
 .ambient-layer--page { position: fixed; z-index: 0; border-radius: 0; }
-.recipient-experience, .ambient-sample { position: relative; isolation: isolate; }
+.ambient-sample { position: relative; isolation: isolate; }
 .ambient-particle { position: absolute; top: -80px; left: var(--x); width: var(--size); height: var(--size); color: var(--particle-color); opacity: var(--alpha); animation: ambient-fall var(--duration) linear var(--delay) infinite both; }
 .ambient-particle svg, .ambient-particle i { width: 100%; height: 100%; display: block; }
 .ambient-particle i { background: currentColor; border-radius: 50%; }
@@ -180,8 +166,7 @@
 }
 .ambient-editor { min-width: 0; border: 1px solid var(--line); padding: 12px; border-radius: 14px; }
 .ambient-option-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(86px,1fr)); gap: 8px; }
-.ambient-option { display: grid; gap: 6px; min-width: 0; padding: 7px; border-radius: 10px; border: 1px solid var(--line); font-size: .82rem; text-align: center; overflow-wrap: anywhere; -webkit-user-select: none; user-select: none; align-content: start; }
-.ambient-option[aria-pressed="true"] { border-color: var(--brand-primary); box-shadow: inset 0 0 0 1px var(--brand-primary); }
+.ambient-option { display: grid; gap: 6px; min-width: 0; padding: 7px; font-size: .82rem; text-align: center; overflow-wrap: anywhere; -webkit-user-select: none; user-select: none; align-content: start; }
 .ambient-sample { display: grid; place-items: center; min-height: 54px; overflow: hidden; border-radius: 7px; background: var(--occasion-soft,#f7eef2); pointer-events:none; }
 .ambient-sample[data-sample="snow"], .ambient-sample[data-sample="bubbles"] { background: #ecf5fb; color: #6296b6; }
 .ambient-sample[data-sample="stars"], .ambient-sample[data-sample="fireflies"] { background: #2f3652; color: #f2d89a; }
@@ -247,10 +232,6 @@ h1, h2, h3 { font-family: var(--display-font); }
   }
 }
 
-/* Constructor preview is display-only; the document owns scrolling. */
-.constructor-grid > .preview-panel { overscroll-behavior: auto; touch-action: auto; }
-.constructor-grid > .preview-panel .invitation-card { pointer-events: none; }
-
 /* Compact, stationary settings tabs and theme-aware native selects. */
 .ambient-level { min-width:0; margin:0; padding:0; border:0; }
 .ambient-level-label { font-size:.88rem; font-weight:650; margin-bottom:8px; }
@@ -273,12 +254,13 @@ select.ui-input { appearance:none; padding-inline-end:40px; background-image:url
 :is(.option-button, .theme-button, .template-style, .ambient-option) {
   --choice-ring: transparent;
   --choice-shadow: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--ui-control-radius);
   box-shadow: inset 0 0 0 1px var(--choice-ring), 0 4px 14px var(--choice-shadow);
 }
 :is(.option-button, .theme-button, .template-style, .ambient-option)[aria-pressed="true"] {
   --choice-ring: var(--brand-primary);
   border-color: var(--brand-primary);
-  box-shadow: inset 0 0 0 1px var(--choice-ring), 0 4px 14px var(--choice-shadow);
 }
 @media (hover: hover) and (pointer: fine) {
   :is(.option-button, .theme-button, .template-style, .ambient-option):hover:not(:disabled) {
@@ -317,9 +299,9 @@ html[data-telegram="true"] #__nuxt > .min-h-dvh {
 }
 /* Editor uses document scrolling; the sticky desktop preview scrolls its own body. */
 html:has(.constructor-grid) { overflow-anchor: none; }
-/* A card's theme owns its interactive palette, independently of the editor's
-   occasion/audience palette. Midnight uses a dark violet accent on white UI. */
-:is(.live-preview-panel, .recipient-experience)[data-theme] {
+/* The selected card theme is shared by the editor, dialogs and recipient view.
+   Midnight uses a dark violet accent on white controls. */
+:is(html[data-constructor-palette], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme] {
   --theme-ui-accent: var(--card-ink);
   --theme-ui-soft: var(--card-bg);
   --brand-primary: var(--theme-ui-accent);
@@ -333,7 +315,7 @@ html:has(.constructor-grid) { overflow-anchor: none; }
   --muted: var(--theme-ui-accent);
   --page: color-mix(in srgb, var(--theme-ui-soft) 25%, white);
 }
-:is(.live-preview-panel, .recipient-experience)[data-theme="midnight"] {
+:is(html[data-constructor-palette], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme="midnight"] {
   --theme-ui-accent: #49416a;
   --theme-ui-soft: #e6e4ef;
 }

@@ -3,10 +3,11 @@ import { expect, test } from '@playwright/test'
 test('ambient controls have flat accent feedback without shadows or borders', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   await page.goto('/constructor?category=meeting')
+  await expect(page.locator('.ambient-toggle')).toHaveCount(0)
+  await page.goto('/')
   const controls = page.locator('.ambient-toggle:visible')
   await expect(controls.first()).toBeVisible()
   await expect(controls).toHaveCount(1)
-  await expect(page.locator('.ambient-editor .ambient-toggle')).toHaveCount(0)
   for (const control of await controls.all()) {
     await control.scrollIntoViewIfNeeded()
     await page.mouse.move(0, 0)

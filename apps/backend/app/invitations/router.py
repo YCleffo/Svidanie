@@ -78,13 +78,20 @@ def validate_content(content: InvitationPersonalization, snapshot: Snapshot) -> 
 async def validate_scenario_media(
     db: AsyncSession, row: Invitation, scenario: ScenarioCustomization
 ) -> None:
-    if not scenario.photos and not scenario.media_layout:
+    photos = [
+        *scenario.photos.values(),
+        *(page.photo_id for page in scenario.pages if page.photo_id is not None),
+    ]
+    if not photos and not scenario.media_layout:
         return
     attached = {item.id: item.kind for item in await views(db, row)}
-    if any(attached.get(item) != "image" for item in scenario.photos.values()):
-        raise HTTPException(422, "Stage photos must be attached images")
-    if any(attached.get(item) not in ("image", "video") for item in scenario.media_layout):
-        raise HTTPException(422, "Media layout requires attached images or videos")
+    if any(attached.get(item) != "image" for item in photos):
+        raise HTTPException(422, "Scenario photos must be attached images")
+    for item, placement in scenario.media_layout.items():
+        if item not in attached:
+            raise HTTPException(422, "Media layout requires attached files")
+        if placement == "background" and attached[item] == "audio":
+            raise HTTPException(422, "Audio cannot be used as a background")
     if sum(placement == "background" for placement in scenario.media_layout.values()) > 1:
         raise HTTPException(422, "Only one background attachment is supported")
 
