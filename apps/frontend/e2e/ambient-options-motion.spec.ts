@@ -21,12 +21,14 @@ test('all effect previews animate by default, pause together and magnetically fo
   await expect(layer.locator('.ambient-particle').first()).toHaveCSS('animation-play-state', 'paused')
   await page.evaluate(() => localStorage.removeItem('ambient-disabled'))
   await page.reload()
-  await snow.scrollIntoViewIfNeeded()
+  await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
+  // Intersection alone is not enough when the sticky stage bar obscures the tile.
+  await snow.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
   await expect(layer).toHaveAttribute('data-paused', 'false')
   await page.mouse.move(0, 0)
   await expect(snow).toHaveCSS('translate', 'none')
   const rect = (await snow.boundingBox())!
-  await page.mouse.move(rect.x + rect.width * .9, rect.y + rect.height * .5)
+  await snow.hover({ position: { x: rect.width * .9, y: rect.height * .5 } })
   await expect.poll(() => snow.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0)).toBeGreaterThan(.25)
   const move = await snow.evaluate(el => parseFloat(getComputedStyle(el).translate))
   expect(move).toBeLessThanOrEqual(1.5)

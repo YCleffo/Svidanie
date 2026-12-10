@@ -1,10 +1,26 @@
 import { goToPreference, finishPreferences } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator } from '@playwright/test'
+
+test.use({ timezoneId: 'UTC' })
+
+async function selectWheelOption(picker: Locator, group: string, label: string) {
+  const wheel = picker.getByRole('group', { name: group, exact: true })
+  const option = wheel.getByRole('button', { name: label, exact: true })
+  // Select through the scroll wheel, then wait for its snap to update the value.
+  await option.evaluate(el => {
+    const row = el as HTMLButtonElement
+    const track = row.parentElement!
+    const first = track.firstElementChild as HTMLButtonElement
+    track.scrollTop = row.offsetTop - first.offsetTop
+  })
+  await expect(option).toHaveAttribute('aria-pressed', 'true')
+}
 
 for (const width of [320, 1280]) {
   test('shared calendar and time controls in recipient and opening editor at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
+    await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
     await page.goto('/constructor?category=meeting')
     await page.getByRole('button', { name: 'Далее' }).click()
     const editor = page.locator('.opening-editor')
@@ -18,8 +34,8 @@ for (const width of [320, 1280]) {
     const day = picker.locator('[data-day]:not([data-outside="true"])').nth(9)
     const date = (await day.getAttribute('data-day'))!
     await day.click()
-    await picker.getByRole('button', { name: '18 ч', exact: true }).click()
-    await picker.getByRole('button', { name: '30 мин', exact: true }).click()
+    await selectWheelOption(picker, 'Часы', '18 ч')
+    await selectWheelOption(picker, 'Минуты', '30 мин')
     await picker.getByRole('button', { name: 'Готово' }).click()
     await expect(field).toHaveValue(date.split('-').reverse().join('.') + ' 18:30')
     await editor.getByRole('button', { name: 'Очистить: ' + label }).click()
@@ -46,8 +62,8 @@ for (const width of [320, 1280]) {
     await expect(preview.getByLabel('Дата', { exact: true })).toHaveValue(nextDay.split('-').reverse().join('.'))
     await preview.getByRole('button', { name: 'Выбрать: Время', exact: true }).click()
     const time = preview.getByRole('group', { name: 'Выбор: Время' })
-    await time.getByRole('button', { name: '19 ч', exact: true }).click()
-    await time.getByRole('button', { name: '45 мин', exact: true }).click()
+    await selectWheelOption(time, 'Часы', '19 ч')
+    await selectWheelOption(time, 'Минуты', '45 мин')
     await page.keyboard.press('Escape')
     await expect(time).toHaveCount(0)
     const dateInput = preview.locator('.temporal-input').nth(0)
