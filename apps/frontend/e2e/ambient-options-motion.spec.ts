@@ -24,11 +24,20 @@ test('all effect previews animate by default, pause together and magnetically fo
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   // Intersection alone is not enough when the sticky stage bar obscures the tile.
   await snow.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  // Docking shifts the editor. Recenter after the header settles, then let
+  // scroll handlers run before moving the mouse without implicit scrolling.
+  await expect(page.locator('.occasion-constructor')).toHaveCSS('--constructor-header-height', '0px')
   await expect(layer).toHaveAttribute('data-paused', 'false')
   await page.mouse.move(0, 0)
   await expect(snow).toHaveCSS('translate', 'none')
-  const rect = (await snow.boundingBox())!
-  await snow.hover({ position: { x: rect.width * .9, y: rect.height * .5 } })
+  const point = await snow.evaluate(async el => {
+    el.scrollIntoView({ block: 'center', behavior: 'instant' })
+    await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+    const rect = el.getBoundingClientRect()
+    return { x: rect.left + rect.width * .9, y: rect.top + rect.height * .5 }
+  })
+  expect(await snow.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), point)).toBe(true)
+  await page.mouse.move(point.x, point.y)
   await expect.poll(() => snow.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0)).toBeGreaterThan(.25)
   const move = await snow.evaluate(el => parseFloat(getComputedStyle(el).translate))
   expect(move).toBeLessThanOrEqual(1.5)
