@@ -117,15 +117,18 @@ export function useConstructorPreview(
   watch([previewPanel, mobile], ([panel, isMobile], _, onCleanup) => {
     if (!import.meta.client || !panel || isMobile) return
     const grid = panel.closest<HTMLElement>('.constructor-grid')
-    if (!grid) return
+    const shell = grid?.parentElement
+    if (!grid || !shell) return
     let frame = 0
-    let lastTop = -1
+    let lastTop: number | undefined
     function update() {
       frame = 0
-      const top = Math.max(0, Math.ceil(grid!.getBoundingClientRect().top))
+      // Measure the grid without the animated offset. CSS adds it back in sync with the sticky inset.
+      const shift = parseFloat(getComputedStyle(shell!).insetBlockStart) || 0
+      const top = Math.ceil(grid!.getBoundingClientRect().top - shift)
       if (top !== lastTop) {
         lastTop = top
-        panel!.style.setProperty('--preview-viewport-top', top + 'px')
+        panel!.style.setProperty('--preview-grid-top', top + 'px')
       }
     }
     function schedule() {
@@ -133,7 +136,7 @@ export function useConstructorPreview(
     }
     const observer = 'ResizeObserver' in window ? new ResizeObserver(schedule) : undefined
     observer?.observe(grid)
-    if (grid.parentElement) observer?.observe(grid.parentElement)
+    observer?.observe(shell)
     window.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('resize', schedule)
     update()
@@ -142,7 +145,7 @@ export function useConstructorPreview(
       observer?.disconnect()
       window.removeEventListener('scroll', schedule)
       window.removeEventListener('resize', schedule)
-      panel.style.removeProperty('--preview-viewport-top')
+      panel.style.removeProperty('--preview-grid-top')
     })
   }, { immediate: true, flush: 'post' })
 

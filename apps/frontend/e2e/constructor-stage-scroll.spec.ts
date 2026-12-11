@@ -7,80 +7,84 @@ for (const width of [320, 1280]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/constructor?category=meeting')
     const bar = page.locator('.constructor-progress')
-    const header = page.locator('.constructor-header .site-header')
+    const home = bar.getByRole('link', { name: 'На главную' })
+    const logo = home.locator('.brand-icon')
     const editor = page.locator('#constructor-editor')
     await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
+    await page.evaluate(() => document.fonts.ready)
     const inset = width === 320 ? 28 : 0
     if (width === 320) {
       await page.addStyleTag({ content: 'html {font-size:140%;--lovrenta-tg-top:28px;}' })
     }
-    await expect(bar).toBeVisible()
-    async function expectPinnedHeaderAndBar() {
-      await expect.poll(() => header.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(inset)
-      await expect.poll(() => bar.evaluate(el => {
-        const header = document.querySelector('.constructor-header .site-header')!
-        return Math.round(el.getBoundingClientRect().top - header.getBoundingClientRect().bottom)
-      })).toBe(0)
-      await expect(header.getByRole('link', { name: 'На главную' })).toBeInViewport()
-    }
-    const logo = header.locator('.brand-icon')
-    await expect(header).toHaveCSS('transition-property', 'height')
     const expanded = (await logo.boundingBox())!.width
     expect(expanded).toBe(width === 320 ? 96 : 112)
-    const sizes = await logo.evaluate(async el => {
-      window.scrollTo(0, 1)
+    expect(await logo.evaluate(el => Math.round(el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2))).toBe(width / 2)
+    const headerOpacity = () => bar.locator('.constructor-header').evaluate(el => getComputedStyle(el, '::before').opacity)
+    await expect.poll(headerOpacity).toBe('1')
+    const mascot = bar.locator('.constructor-progress-mascot')
+    await expect(mascot).toHaveAttribute('data-paused', 'true')
+    expect(await mascot.evaluate(el => el.getAnimations({ subtree: true }).some(animation => animation.playState === 'running'))).toBe(false)
+
+    const shell = page.locator('.constructor-shell')
+    const documentHeight = await page.evaluate(() => document.documentElement.scrollHeight)
+    const mainHeight = (await shell.boundingBox())!.height
+    const compact = width === 320 ? 44 : 52
+    async function expectDockedLogoAndBar() {
+      await expect.poll(() => bar.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(inset)
+      await expect.poll(headerOpacity).toBe('0')
+      await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
+      await expect(home).toBeInViewport()
+      const [mark, row, labels] = await Promise.all([logo.boundingBox(), bar.boundingBox(), bar.locator('.step-list').boundingBox()])
+      expect(mark!.width).toBeCloseTo(compact, 1)
+      expect(mark!.x).toBeCloseTo(row!.x, 0)
+      expect(mark!.y + mark!.height / 2).toBeCloseTo(row!.y + row!.height / 2, 0)
+      expect(mark!.x + mark!.width).toBeLessThan(labels!.x)
+      expect(labels!.x + labels!.width).toBeLessThanOrEqual(width)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    }
+
+    const frames = await logo.evaluate(async el => {
+      const row = el.closest('.constructor-progress')!
+      const header = row.querySelector('.constructor-header')!
+      window.scrollTo({ top: 480, behavior: 'instant' })
       const deadline = performance.now() + 1000
       while (performance.now() < deadline) {
         await new Promise(resolve => requestAnimationFrame(resolve))
-        const transition = el.parentElement?.getAnimations().find(
-          (animation): animation is CSSTransition => animation instanceof CSSTransition && animation.transitionProperty === 'transform',
+        const animation = el.parentElement?.getAnimations().find(
+          (entry): entry is CSSTransition => entry instanceof CSSTransition && entry.transitionProperty === 'scale',
         )
-        if (!transition) continue
-        const duration = Number(transition.effect?.getTiming().duration)
+        if (!animation) continue
+        const animations = row.getAnimations({ subtree: true }).filter((entry): entry is CSSTransition => entry instanceof CSSTransition)
         const samples = [.1, .2, .4, .6, .8].map(progress => {
-          transition.currentTime = duration * progress
+          for (const entry of animations) entry.currentTime = Number(entry.effect?.getTiming().duration) * progress
           const box = el.getBoundingClientRect()
-          return { width: box.width, top: box.top, center: box.left + box.width / 2 }
+          return {
+            width: box.width,
+            center: box.left + box.width / 2,
+            opacity: Number(getComputedStyle(header, '::before').opacity),
+            coverTop: row.getBoundingClientRect().top + parseFloat(getComputedStyle(row, '::before').insetBlockStart),
+            documentHeight: document.documentElement.scrollHeight,
+          }
         })
-        transition.finish()
+        for (const entry of animations) entry.finish()
         return samples
       }
       return []
     })
-    const compact = width === 320 ? 44 : 52
-    expect(new Set(sizes.map(box => box.width).filter(size => size > compact + 1 && size < expanded - 1)).size).toBeGreaterThan(3)
-    expect(sizes.every((box, index) => !index || box.width <= sizes[index - 1]!.width)).toBe(true)
-    expect(sizes.every(box => Math.abs(box.top - sizes[0]!.top) < 1 && Math.abs(box.center - sizes[0]!.center) < 1)).toBe(true)
-    await expect.poll(async () => Math.abs((await logo.boundingBox())!.width - compact)).toBeLessThan(.05)
+    expect(new Set(frames.map(box => box.width).filter(size => size > compact + 1 && size < expanded - 1)).size).toBeGreaterThan(3)
+    expect(frames.every((box, index) => !index || box.width < frames[index - 1]!.width && box.center < frames[index - 1]!.center && box.opacity < frames[index - 1]!.opacity)).toBe(true)
+    expect(frames.every(frame => frame.coverTop <= 1)).toBe(true)
+    expect(new Set(frames.map(frame => frame.documentHeight))).toEqual(new Set([documentHeight]))
     for (const scroll of [2, 12, 480, 1]) {
       await page.evaluate(y => window.scrollTo(0, y), scroll)
-      await expect.poll(async () => Math.abs((await logo.boundingBox())!.width - compact)).toBeLessThan(.05)
-      await expectPinnedHeaderAndBar()
+      await expectDockedLogoAndBar()
     }
+    await expect.poll(async () => (await shell.boundingBox())!.height).toBe(mainHeight)
     await page.evaluate(() => window.scrollTo(0, 0))
     await expect.poll(async () => (await logo.boundingBox())!.width).toBe(expanded)
-    const shell = page.locator('.constructor-shell')
-    const layout = await shell.evaluate(async el => {
-      const header = document.querySelector('.constructor-header .site-header')!
-      const frames = []
-      const deadline = performance.now() + 430
-      window.scrollTo(0, 480)
-      do {
-        frames.push({
-          mainHeight: el.getBoundingClientRect().height,
-          headerHeight: header.getBoundingClientRect().height,
-          documentHeight: document.documentElement.scrollHeight,
-        })
-        await new Promise(resolve => requestAnimationFrame(resolve))
-      } while (performance.now() < deadline)
-      return frames
-    })
-    expect(new Set(layout.map(frame => frame.headerHeight)).size).toBeGreaterThan(2)
-    expect(new Set(layout.map(frame => Math.round(frame.mainHeight))).size).toBe(1)
-    expect(new Set(layout.map(frame => frame.documentHeight)).size).toBe(1)
-    await expect(shell).not.toHaveAttribute('style', /--constructor-pinned-header-height/)
-    await expect(logo).toHaveCSS('width', expanded + 'px')
-    await expectPinnedHeaderAndBar()
+    await expect.poll(headerOpacity).toBe('1')
+    await page.evaluate(() => window.scrollTo(0, 480))
+    await expectDockedLogoAndBar()
     await expect(bar.locator('[aria-current=step]')).toHaveText('Оформление')
     if (width >= 760) {
       const preview = page.locator('#recipient-preview')
@@ -94,7 +98,7 @@ for (const width of [320, 1280]) {
     await expect(bar.locator('[aria-current=step]')).toHaveText('Послание')
     await expect(editor.locator('.opening-editor legend').first()).toBeInViewport()
     await page.evaluate(() => window.scrollBy(0, 480))
-    await expectPinnedHeaderAndBar()
+    await expectDockedLogoAndBar()
     await expect(bar.locator('[aria-current=step]')).toHaveText('Послание')
     if (width === 320) {
       await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click()
@@ -105,6 +109,23 @@ for (const width of [320, 1280]) {
     }
   })
 }
+
+test('the docked logo stays keyboard-accessible without motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/constructor?category=meeting')
+  const bar = page.locator('.constructor-progress')
+  const home = page.getByRole('link', { name: 'На главную' })
+  await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
+  await expect(home).toHaveCount(1)
+  await page.evaluate(() => window.scrollTo(0, 360))
+  await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
+  expect(await bar.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
+  await home.focus()
+  await expect(home).toBeFocused()
+  await home.press('Enter')
+  await expect(page).toHaveURL('/')
+})
 
 for (const width of [320, 390, 1280, 1920]) {
   test('wizard navigation returns to the new stage at ' + width, async ({ page }) => {

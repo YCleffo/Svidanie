@@ -70,11 +70,10 @@ const previewBody = useTemplateRef<HTMLElement>('previewBody')
 const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
 const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
 const stageBar = useTemplateRef<HTMLElement>('stageBar')
-const constructorHeader = useTemplateRef<HTMLElement>('constructorHeader')
 const headerCompact = ref(false)
-watch([constructorHeader, stageBar], ([header, bar], _, onCleanup) => {
+watch(stageBar, (bar, _, onCleanup) => {
   const shell = bar?.parentElement
-  if (!header || !bar || !shell) return
+  if (!bar || !shell) return
   const updateHeader = () => { headerCompact.value = window.scrollY > 0 }
   const measureBar = () => shell.style.setProperty('--constructor-progress-height', bar.getBoundingClientRect().height + 'px')
   measureBar()
@@ -788,27 +787,27 @@ function confirmRecoveredMedia() {
 <template>
   <div class="ambient-page occasion-constructor" :data-mood="mood" :data-audience="audience" :data-theme="draft.theme" :data-motion-paused="motionPaused" :data-header-compact="headerCompact">
     <DecorativeBackground :config="draft.background" page />
-    <div ref="constructorHeader" class="constructor-header"><SiteHeader minimal /></div>
   <main class="site-shell constructor-shell" aria-label="Конструктор открыток">
-    <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
-    <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
-      <p>Проверьте предыдущее сохранение.</p>
-      <BaseButton variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
-      <p v-if="saveError" role="alert">{{ saveError }}</p>
-    </BaseNotice>
-    <div ref="stageAnchor" class="constructor-stage-anchor" aria-hidden="true" />
     <div ref="stageBar" class="constructor-progress" :style="{ '--stage-progress': stageProgress }">
+      <SiteHeader minimal class="constructor-header" />
       <p class="sr-only" role="status">Этап {{ step + 1 }} из {{ steps.length }}. {{ steps[step] }}</p>
       <div class="constructor-progress-track" aria-hidden="true">
         <span class="constructor-progress-fill" />
         <span class="constructor-progress-marker">
-          <OccasionMascot :kind="mood" :audience="audience" class="constructor-progress-mascot" />
+          <OccasionMascot :kind="mood" :audience="audience" class="constructor-progress-mascot" still />
         </span>
       </div>
       <ol class="step-list" role="list" aria-label="Этапы создания">
         <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined">{{ label }}</li>
       </ol>
     </div>
+    <div ref="stageAnchor" class="constructor-stage-anchor" aria-hidden="true" />
+    <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
+    <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
+      <p>Проверьте предыдущее сохранение.</p>
+      <BaseButton variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
+      <p v-if="saveError" role="alert">{{ saveError }}</p>
+    </BaseNotice>
     <p v-if="catalogError || !selected" role="status">Каталог временно недоступен или пуст.</p><div v-else class="constructor-grid" :inert="!hydrated" :aria-busy="!hydrated">
       <section id="constructor-editor" class="constructor-panel" aria-label="Настройки открытки">
         <div v-if="step === 0" class="editor-content">
@@ -930,22 +929,34 @@ function confirmRecoveredMedia() {
 </template>
 
 <style scoped>
+@property --constructor-header-height {
+  syntax:"<length>";
+  inherits:true;
+  initial-value:0px;
+}
 .occasion-constructor{
   --constructor-safe-top:max(env(safe-area-inset-top,0px),var(--lovrenta-tg-top,0px));
-  --constructor-header-expanded:116px;--constructor-header-compact:56px;
-  --constructor-logo-expanded:112px;--constructor-logo-min-scale:.4642857143;
+  --constructor-header-expanded:116px;
+  --constructor-logo-expanded:112;--constructor-logo-compact:52;--constructor-logo-gap:14px;
   --constructor-header-height:var(--constructor-header-expanded);
+  --constructor-stage-indent:0px;
   --constructor-header-motion:.36s cubic-bezier(.4,0,.2,1);
-  overflow-anchor:none;background-color:var(--page);transition:background-color .45s ease
+  overflow-anchor:none;background-color:var(--page);transition:background-color .45s ease,--constructor-header-height var(--constructor-header-motion)
 }
-.occasion-constructor[data-header-compact=true]{--constructor-header-height:var(--constructor-header-compact)}
+.occasion-constructor[data-header-compact=true]{--constructor-header-height:0px;--constructor-stage-indent:calc(var(--constructor-logo-compact) * 1px + var(--constructor-logo-gap))}
 .occasion-constructor[data-motion-paused=true]{--constructor-header-motion:0s}
-.occasion-constructor > .constructor-header{position:sticky;inset-block-start:var(--constructor-safe-top);z-index:4;height:var(--constructor-header-expanded);pointer-events:none}
-.constructor-header :deep(.site-header--minimal){position:absolute;inset:0 0 auto;height:var(--constructor-header-height);background:var(--page);pointer-events:auto;transition:height var(--constructor-header-motion)}
-.constructor-header :deep(.site-header--minimal .header-inner){position:relative;min-height:0;height:100%}
-.constructor-header :deep(.site-header--minimal .brand){position:absolute;inset-block-start:2px;inset-inline:0;width:max-content;margin-inline:auto;transform-origin:center top;transform:translateZ(0) scale(1);transition:transform var(--constructor-header-motion)}
-.occasion-constructor[data-header-compact=true] .constructor-header :deep(.site-header--minimal .brand){transform:translateZ(0) scale(var(--constructor-logo-min-scale))}
-.constructor-header :deep(.site-header--minimal .brand-icon){width:var(--constructor-logo-expanded);height:var(--constructor-logo-expanded);flex-basis:var(--constructor-logo-expanded)}
+.constructor-header{position:absolute;inset:0;z-index:1;pointer-events:none}
+.constructor-header :deep(.header-inner){width:100%;height:100%;min-height:0;padding:0}
+.constructor-header :deep(.brand){
+  position:absolute;inset-inline-start:50%;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
+  width:max-content;pointer-events:auto;translate:-50% -50%;scale:1;
+  transition:inset-inline-start var(--constructor-header-motion),inset-block-start var(--constructor-header-motion),scale var(--constructor-header-motion)
+}
+.occasion-constructor[data-header-compact=true] .constructor-header :deep(.brand){
+  inset-inline-start:calc(var(--constructor-logo-compact) * .5px);inset-block-start:50%;
+  scale:calc(var(--constructor-logo-compact) / var(--constructor-logo-expanded))
+}
+.constructor-header :deep(.brand-icon){--constructor-logo-size:calc(var(--constructor-logo-expanded) * 1px);width:var(--constructor-logo-size);height:var(--constructor-logo-size);flex-basis:var(--constructor-logo-size)}
 @media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}}
 .constructor-grid{--constructor-panel-padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
 .constructor-panel{min-width:0;padding:var(--constructor-panel-padding,0px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--surface-shadow)}
@@ -958,25 +969,39 @@ function confirmRecoveredMedia() {
 .mobile-preview-dialog{display:none}
 .constructor-shell{
   --constructor-top:calc(var(--constructor-safe-top) + var(--constructor-header-height));
-  --constructor-expanded-preview-inset:calc(var(--constructor-safe-top) + var(--constructor-header-expanded) + var(--constructor-progress-height,64px) + 10px);
-  inset-block-start:calc(var(--constructor-header-height) - var(--constructor-header-expanded));
-  padding-block-start:0;transition:inset-block-start var(--constructor-header-motion)
+  --constructor-shell-shift:calc(var(--constructor-header-height) - var(--constructor-header-expanded));
+  inset-block-start:var(--constructor-shell-shift);
+  padding-block-start:var(--constructor-header-expanded)
 }
 #constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
-.constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-header-compact))}
-.constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:6px 10px;transition:inset-block-start var(--constructor-header-motion)}
-/* Extend only the backdrop so panel shadows can't show beside the pinned bar. */
-.constructor-progress::before{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:var(--page);box-shadow:0 0 0 100vmax var(--page);clip-path:inset(0 -100vmax)}
+.constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-progress-height,64px) + 10px)}
+.constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline-start:var(--constructor-stage-indent);transition:padding-inline-start var(--constructor-header-motion)}
+.constructor-progress::before,.constructor-header::before{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+  background:var(--page);box-shadow:0 0 0 100vmax var(--page);clip-path:inset(0 -100vmax)
+}
+.constructor-header::before{inset-block:auto 100%;height:var(--constructor-header-expanded);opacity:1;transition:opacity var(--constructor-header-motion)}
+/* Cover the space the sticky bar travels through before the compact position settles. */
+.occasion-constructor[data-header-compact=true] .constructor-progress::before{inset-block-start:calc(0px - var(--constructor-header-expanded) - var(--constructor-safe-top))}
+.occasion-constructor[data-header-compact=true] .constructor-header::before{opacity:0}
+.constructor-progress::after{
+  content:"";position:absolute;inset:0 0 auto;z-index:0;height:10px;translate:0 -100%;pointer-events:none;
+  border-image:linear-gradient(transparent,color-mix(in srgb,var(--ink) 9%,transparent)) 0 fill / 0 / 0 100vmax;
+  opacity:0;transition:opacity var(--constructor-header-motion)
+}
+.occasion-constructor[data-header-compact=true] .constructor-progress::after{opacity:1}
 .constructor-progress-track{position:relative;margin-inline:calc(100% / 6);height:5px;border-radius:999px;background:var(--line)}
 .constructor-progress-fill{display:block;width:var(--stage-progress);height:100%;border-radius:inherit;background:var(--brand-primary);transition:width .42s cubic-bezier(.22,.75,.22,1)}
 .constructor-progress-marker{position:absolute;inset-block-start:50%;inset-inline-start:var(--stage-progress);display:grid;place-items:center;transform:translate(-50%,-50%);transition:inset-inline-start .42s cubic-bezier(.22,.75,.22,1)}
-.constructor-progress-mascot{width:32px;height:34px;animation:constructor-mascot-float 3s ease-in-out infinite}
-.step-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none}
-.step-list li{color:var(--muted);font-size:.8rem;text-align:center;overflow-wrap:anywhere;line-height:1.2}
+.constructor-progress-mascot{width:32px;height:34px}
+.step-list{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin:0;padding:0;list-style:none;font-size:.8rem;line-height:1.2}
+.step-list li{color:var(--muted);text-align:center;overflow-wrap:anywhere}
 .step-list [aria-current=step]{color:var(--brand-ink);font-weight:750}
-.occasion-constructor[data-motion-paused=true] .constructor-progress-mascot{animation:none}
 .occasion-constructor[data-motion-paused=true] :is(.constructor-progress-fill,.constructor-progress-marker){transition:none}
-@media(max-width:480px){.constructor-grid{--constructor-panel-padding:15px}}
+@media(max-width:480px){
+  .constructor-grid{--constructor-panel-padding:15px}
+  .step-list{min-height:2lh}
+}
 @media(min-width:760px){
   .constructor-grid{--constructor-panel-padding:30px;grid-template-columns:minmax(0,1fr) minmax(0,.86fr)}
   :global(html:has(.constructor-navigation)){scroll-padding-bottom:calc(var(--ui-control-height) + 32px)}
@@ -985,16 +1010,15 @@ function confirmRecoveredMedia() {
   .constructor-grid > .live-preview-panel{
     --preview-inset:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 10px);
     position:sticky;top:var(--preview-inset);scroll-margin-top:var(--preview-inset);display:flex;flex-direction:column;min-height:0;overflow:hidden;
-    max-height:max(0px,calc(100dvh - max(var(--constructor-expanded-preview-inset),var(--preview-viewport-top,0px)) - 18px));
-    transition:top var(--constructor-header-motion);
+    max-height:max(0px,calc(100dvh - max(var(--preview-inset),var(--preview-grid-top,0px) + var(--constructor-shell-shift)) - 18px));
   }
   .live-preview-heading{display:none}
   .live-preview-body{display:grid;flex:1 1 auto;min-height:0;grid-template-columns:minmax(0,1fr);grid-auto-rows:max-content;align-content:start;gap:12px;overflow-y:auto;overflow-x:hidden;overscroll-behavior-y:auto;scrollbar-gutter:stable;padding:2px 5px 2px 2px;overflow-anchor:none}
 }
 .editor-content:empty + .constructor-navigation{margin-top:0}
 @media(max-width:759px){
-  .occasion-constructor{--constructor-header-expanded:100px;--constructor-header-compact:48px;--constructor-logo-expanded:96px;--constructor-logo-min-scale:.4583333333}
-  .constructor-progress{padding-block-start:16px}
+  .occasion-constructor{--constructor-header-expanded:100px;--constructor-logo-expanded:96;--constructor-logo-compact:44;--constructor-logo-gap:8px}
+  .constructor-progress{padding-block-start:19px}
   :global(html:has(.constructor-navigation)){
     --constructor-nav-bottom:calc(1.25rem + max(env(safe-area-inset-bottom,0px),var(--lovrenta-tg-bottom,0px)));
     --constructor-nav-reserve:calc(5rem + var(--constructor-nav-bottom));
@@ -1056,14 +1080,13 @@ function confirmRecoveredMedia() {
   .preview-guide-orbit{display:none}
 }
 @keyframes preview-sheet-in{from{translate:0 24px;opacity:0}to{translate:0 0;opacity:1}}
-@keyframes constructor-mascot-float{0%,100%{translate:0 0}50%{translate:0 -4px}}
 @keyframes preview-guide-pop{
   0%{opacity:0;transform:translateY(-8px)}
   6%,94%{opacity:1;transform:none}
   100%{opacity:0;transform:translateY(-4px)}
 }
 @media(prefers-reduced-motion:reduce){
-  .mobile-preview-dialog[open],.mobile-preview-dialog[open]::backdrop,.constructor-progress-fill,.constructor-progress-marker,.constructor-progress-mascot{animation:none;transition:none}
+  .mobile-preview-dialog[open],.mobile-preview-dialog[open]::backdrop,.constructor-progress-fill,.constructor-progress-marker{animation:none;transition:none}
 }
 </style>
 

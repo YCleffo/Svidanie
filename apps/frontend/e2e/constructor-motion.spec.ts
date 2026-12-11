@@ -91,18 +91,22 @@ test('desktop preview fits below its current top and scrollbar follows the theme
   const panel = page.locator('#recipient-preview')
   const body = panel.locator('.live-preview-body')
   await expect(panel).toBeVisible()
-  await page.locator('#constructor-editor').getByRole('button', { name: 'Далее' }).click()
   await body.evaluate(el => { const spacer = document.createElement('div'); spacer.style.height = '1200px'; el.append(spacer) })
+  const bottomGap = () => panel.evaluate(el => Math.abs(innerHeight - el.getBoundingClientRect().bottom - 18))
+  await expect.poll(bottomGap).toBeLessThan(2)
+  const expandedHeight = (await panel.boundingBox())!.height
+  await page.locator('#constructor-editor').getByRole('button', { name: 'Далее' }).click()
   for (const top of [100, 18]) {
     await panel.evaluate((el, y) => {
       const grid = el.closest('.constructor-grid')!
       window.scrollTo({ top: grid.getBoundingClientRect().top + scrollY - y, behavior: 'instant' })
     }, top)
-    await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(883)
+    await expect.poll(bottomGap).toBeLessThan(2)
     await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(top - 1)
     await body.evaluate(el => { el.scrollTop = el.scrollHeight })
     await expect.poll(() => body.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(2)
   }
+  await expect.poll(async () => Math.abs((await panel.boundingBox())!.height - expandedHeight - 116)).toBeLessThan(1)
   const scrollbar = await body.evaluate(el => ({
     width: getComputedStyle(el, '::-webkit-scrollbar').width,
     rootWidth: getComputedStyle(document.documentElement, '::-webkit-scrollbar').width,

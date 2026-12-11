@@ -1,8 +1,9 @@
 <script setup lang="ts">
+defineProps<{ still?: boolean }>()
 const disabled = useState('ambient-disabled', () => false)
 </script>
 <template>
-  <svg class="winter-mascot" :data-paused="disabled" viewBox="0 0 120 126" fill="none" aria-hidden="true">
+  <svg class="winter-mascot" :data-paused="disabled || still" viewBox="0 0 120 126" fill="none" aria-hidden="true">
     <ellipse cx="60" cy="116" rx="38" ry="6" fill="#b1c9dc" opacity=".35"/>
     <g class="snow-body">
       <path d="m31 86-19-13m76 10 20-17" stroke="#8f5a48" stroke-width="5" stroke-linecap="round"/>

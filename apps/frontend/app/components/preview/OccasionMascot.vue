@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import WinterMascot from './WinterMascot.vue'
 import type { Audience, Occasion } from '#shared/utils/occasion-palette'
-defineProps<{ kind: Occasion, audience: Audience }>()
+defineProps<{ kind: Occasion, audience: Audience, still?: boolean }>()
 const paused = useState('ambient-disabled', () => false)
 </script>
 <template>
-  <WinterMascot v-if="kind === 'winter'" data-mascot="winter" :data-audience="audience" />
-  <svg v-else class="occasion-mascot" :data-mascot="kind" :data-paused="paused" :data-audience="audience" viewBox="0 0 120 126" fill="none" aria-hidden="true">
+  <WinterMascot v-if="kind === 'winter'" data-mascot="winter" :data-audience="audience" :still="still" />
+  <svg v-else class="occasion-mascot" :data-mascot="kind" :data-paused="paused || still" :data-audience="audience" viewBox="0 0 120 126" fill="none" aria-hidden="true">
     <g v-if="kind === 'date' || kind === 'valentine'">
       <ellipse cx="60" cy="116" rx="40" ry="5" fill="var(--occasion-accent)" opacity=".15"/>
       <path d="M14 57Q14 34 35 34Q49 34 60 49Q71 34 85 34Q106 34 106 57Q106 82 60 113Q14 82 14 57Z" fill="var(--occasion-soft)" stroke="var(--occasion-accent)" stroke-width="2.5"/>
