@@ -1,31 +1,176 @@
 # Развёртывание Lovrenta
 
-Подготовьте Linux-сервер с Docker Engine и Compose с поддержкой `!reset` и `!override`. Настройте DNS для `lovrenta.ru` на сервер, откройте входящий TCP 443 и получите сертификат для домена. Nginx Compose принимает HTTPS на опубликованном порту. Выпуск и продление сертификата выполняются средствами сервера.
+Системный Nginx и Certbot обслуживают TLS для `lovrenta.ru` и `www.lovrenta.ru`. Nginx Compose получает HTTP только через `127.0.0.1:8077` и направляет запросы в Nuxt или FastAPI. PostgreSQL, backend, frontend и бот не имеют опубликованных портов. Имя production-проекта всегда `lovrenta`.
 
-Скопируйте [шаблон](../infrastructure/production.env.example) в `/srv/lovrenta/production.env`. Укажите `PUBLIC_ORIGIN=https://lovrenta.ru`, а в `TLS_CERT_DIR` положите `fullchain.pem` и `privkey.pem`. В `SECRET_DIR` подготовьте файлы `postgres_password`, `telegram_bot_token`, `yookassa_secret_key` и `payment_credentials_key`. Для выключенных интеграций оставьте соответствующие файлы пустыми. Для управления токеном Telegram и ключами ЮKassa через админку один раз создайте ключ Fernet в файле `payment_credentials_key` (`openssl rand -base64 32 | tr '+/' '-_'`). Файлы `telegram_bot_token` и `yookassa_secret_key` при новой установке оставьте пустыми. Не меняйте и не теряйте этот ключ: он нужен для восстановления зашифрованных настроек. Храните резервную копию отдельно от БД. Ограничьте права на хосте и проверьте доступ сервисного пользователя к нужным файлам.
+## 1. GitHub — выбрать проверенную версию
 
-Пример команд для **нового** проекта `lovrenta`. При обновлении используйте текущее имя существующего проекта, чтобы Compose подключил его тома.
+В [Foundation CI](../.github/workflows/ci.yml) выберите успешный запуск для текущего `main`. В сводке **Publish checked release images** возьмите SHA, номер запуска, номер попытки и три полных digest с префиксом `sha256:`. Для первоначальной установки пока оставьте repository variable `LOVRENTA_PRODUCTION_READY` незаданной или `false`, а на сервере не создавайте `/srv/lovrenta/cd-ready`.
+
+Пакеты `svidanie-python`, `svidanie-frontend`, `svidanie-nginx` держите приватными и связанными с репозиторием. Если пакет уже существовал, проверьте доступ репозитория в **Manage Actions access**. Для VPS создайте PAT **classic** только с `read:packages` от аккаунта с правом чтения этих пакетов. Токен хранится только на VPS. Перед закрытием репозитория проверьте, что пакеты приватны, runner может их публиковать, а VPS — читать.
+
+Для GitHub Environment `production` ограничьте deployment branches точной веткой `main`. Для приватного личного репозитория нужен GitHub Pro или Enterprise, для организации — Team или Enterprise. На GitHub Free при переводе репозитория в private Environment и его секреты не работают. Возможность обязательных reviewers для приватного Environment зависит от тарифа. Не переносите SSH-ключ в общие секреты, чтобы обойти это ограничение. [Доступность GitHub Environments](https://docs.github.com/en/actions/how-tos/deploy/configure-and-manage-deployments/manage-environments)
+
+## 2. Ubuntu VPS — подготовить и запустить
+
+Войдите под существующим администратором VPS. Не переустанавливайте Docker, Nginx или Certbot. Проверьте два имени в сертификате, свободный порт 8077 и отсутствие пересечения сети `10.77.240.0/28` с сетями хоста или Docker. Эта сеть закрепляет адреса, которым доверяют Nginx и Uvicorn.
 
 ```bash
-docker compose -p lovrenta --env-file /srv/lovrenta/production.env -f compose.yml -f compose.production.yml config --quiet
-docker compose -p lovrenta --env-file /srv/lovrenta/production.env -f compose.yml -f compose.production.yml up -d --build --wait
-docker compose -p lovrenta --env-file /srv/lovrenta/production.env -f compose.yml -f compose.production.yml ps
+cd /opt/lovrenta
+git status --short --branch
+git fetch origin main
+read -rp 'Проверенный SHA из Foundation CI: ' release_sha
+test "$(git rev-parse origin/main)" = "$release_sha" || exit 1
+git switch --detach "$release_sha"
+sudo ss -ltn 'sport = :8077'
+ip route
+docker network inspect $(docker network ls -q) --format '{{.Name}} {{json .IPAM.Config}}'
+sudo openssl x509 -in /etc/letsencrypt/live/lovrenta.ru/fullchain.pem -noout -ext subjectAltName
+```
+
+При незакоммиченных изменениях сначала разберите их. Если репозиторий уже приватный, для одноразового checkout используйте отдельный **read-only deploy key**. На VPS под владельцем клона выполните `ssh-keygen -t ed25519 -f ~/.ssh/lovrenta_github -C lovrenta-readonly`. Добавьте `.pub` в GitHub **Settings → Deploy keys**, оставив Allow write access выключенным. Сверьте ключ GitHub с [официальными отпечатками](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/githubs-ssh-key-fingerprints), затем выполните `git remote set-url origin git@github.com:YCleffo/Svidanie.git` и `git config core.sshCommand 'ssh -o IdentitiesOnly=yes -i ~/.ssh/lovrenta_github'`. Плановые деплои и перезапуски уже не читают репозиторий с VPS.
+
+```bash
+sudo bash scripts/ops/init-production.sh
+sudo install -d -o root -g root -m 0755 /usr/local/lib/lovrenta
+sudo install -o root -g root -m 0644 scripts/ops/{deploy,backup,monitor,restore_drill}.py /usr/local/lib/lovrenta/
+sudo install -o root -g root -m 0755 infrastructure/systemd/lovrenta-deploy-command /usr/local/sbin/lovrenta-deploy
+sudo install -o root -g root -m 0644 infrastructure/systemd/lovrenta-{deploy.service,deploy.path,monitor.service,monitor.timer} /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable docker nginx lovrenta-deploy.service
+sudo systemctl enable --now lovrenta-deploy.path
+sudoedit /srv/lovrenta/production.env
+
+read -rp 'Пользователь GitHub с доступом к приватным пакетам: ' ghcr_user
+read -rsp 'GHCR PAT (read:packages): ' ghcr_token; printf '\n'
+printf '%s' "$ghcr_token" | sudo -H docker login ghcr.io -u "$ghcr_user" --password-stdin
+unset ghcr_token ghcr_user
+```
+
+Пароль PostgreSQL и Fernet-ключ создаются один раз. Файлы имеют права `root:10001 0440` в каталоге `0700`, что даёт доступ backend/bot (GID 10001) и root-этапу entrypoint PostgreSQL. `production.env` доступен только root. Сделайте отдельную защищённую копию Fernet-ключа. Не меняйте пароль файла у рабочей БД без отдельной ротации. Конфигурацию Docker root с доступом к GHCR не предоставляйте SSH-пользователю деплоя.
+
+Установите vhost с **временным ограничением доступа**. В строке allow укажите публичный IP компьютера оператора (не LAN IP). Не очищайте allowlist до завершения приёмки.
+
+```bash
+read -rp 'Публичный IP компьютера оператора: ' operator_ip
+operator_ip=$(python3 -c 'from ipaddress import ip_address; import sys; print(ip_address(sys.argv[1]))' "$operator_ip") || exit 1
+printf 'allow 127.0.0.1;\nallow ::1;\nallow %s;\ndeny all;\n' "$operator_ip" |
+  sudo install -o root -g root -m 0644 /dev/stdin /etc/nginx/lovrenta-access.conf
+sudo cp -an /etc/nginx/sites-available/lovrenta.ru /srv/lovrenta/nginx-before-lovrenta.conf
+sudo install -o root -g root -m 0644 infrastructure/nginx/lovrenta.ru.conf /etc/nginx/sites-available/lovrenta.ru
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot renew --cert-name lovrenta.ru --dry-run
+systemctl is-active certbot.timer
+```
+
+Если сертификат настроен с `webroot`, сохраните его маршрут `/.well-known/acme-challenge/` и каталог. Nginx-аутентификатор Certbot добавляет маршрут временно. Если текущий installer не перечитывает сертификаты, настройте Certbot deploy hook с `nginx -t && systemctl reload nginx`. После ошибки синтаксиса или renew верните прежний vhost из копии до публичного запуска.
+
+```bash
+read -rp 'Номер запуска (run number): ' run_number
+read -rp 'Номер попытки (run attempt): ' run_attempt
+read -rp 'Digest Python: ' py_digest
+read -rp 'Digest frontend: ' ui_digest
+read -rp 'Digest Nginx: ' nginx_digest
+sudo /usr/local/sbin/lovrenta-deploy bootstrap "$release_sha" "$run_number" "$run_attempt" \
+  "$py_digest" "$ui_digest" "$nginx_digest"
+sudo systemctl status lovrenta-deploy.service --no-pager
+sudo journalctl -u lovrenta-deploy.service -n 80 --no-pager
+sudo /usr/local/sbin/lovrenta-deploy status
+```
+
+Дождитесь `confirmed`. Bootstrap загружает точные образы, сверяет OCI SHA, проверяет Compose и production preflight, запускает PostgreSQL, выполняет `alembic upgrade head` и `alembic check`, ждёт готовности контейнеров и проверяет публичный HTTPS. Сервис systemd не зависит от SSH. Снимок перед первым стартом не создаётся, потому что рабочей базы ещё нет.
+
+```bash
+release_dir="/var/lib/lovrenta-deploy/releases/$run_number.$run_attempt"
+sudo docker ps --filter label=com.docker.compose.project=lovrenta
 curl --fail https://lovrenta.ru/healthz
 curl --fail https://lovrenta.ru/api/ready
+curl --fail --head 'https://www.lovrenta.ru/robots.txt?check=1'
+sudo docker exec -it lovrenta-backend-1 python -m app.auth.bootstrap admin
 ```
 
-После миграций откройте домен: публичные страницы перенаправляются на `/setup`, пользовательские API возвращают 503. Создайте первого администратора командой `docker compose -p lovrenta --env-file /srv/lovrenta/production.env -f compose.yml -f compose.production.yml exec backend python -m app.auth.bootstrap admin`, задайте пароль и войдите в мастер. Подключите бота и ЮKassa, при желании настройте Яндекс Метрику (см. [инструкцию](administration.md#яндекс-метрика)), проверьте реквизиты документов, webhook, договор и фискализацию, подтвердите готовность. Только успешное завершение мастера открывает сайт. При обновлении существующей установки без записи инициализации также потребуется пройти мастер. Проверьте реальные операции после открытия сервиса перед публичным анонсом. Включайте `SITE_INDEX_PUBLIC` после проверки канонических ссылок, robots.txt и sitemap.
+Последняя команда защищённо запрашивает пароль и не задаёт стандартный пароль. Запустите её один раз для первого администратора. Откройте `https://lovrenta.ru/setup` с разрешённого IP. Войдите, настройте Telegram и дождитесь успешного polling. Проверьте BotFather и Mini App, документы и реквизиты. Сохраните данные ЮKassa через штатные формы. Мастер требует явного согласия на боевые платежи, подтверждения фискализации, проверки ключей, юридических документов и Telegram. Деплой не завершает мастер и не включает Stars, возвраты Stars или индексацию.
 
-Перед обновлением остановите пишущие сервисы и сохраните [проверенную копию](data-and-backups.md). После обновления проверьте статус, готовность API, журналы и открытие приглашения. После замены сертификата выполните `exec nginx nginx -t` и `exec nginx nginx -s reload` с теми же параметрами Compose.
+До снятия allowlist проверьте вход администратора и автора через Telegram, создание и открытие приватного приглашения, загрузку медиа, отказ на запрос с чужим Origin и публичные страницы с разрешённого IP. У `/api/installation` после мастера ожидается `required: false`. Для проверки webhook до объявления запуска добавьте в allowlist официальные адреса провайдера или выполните проверку сразу после снятия allowlist в согласованное окно. SEO, Stars и возвраты включайте отдельно после приёмки. После редактирования ENV пересоздайте затронутые контейнеры с теми же digest.
 
 ```bash
-python scripts/ops/monitor.py https://lovrenta.ru --backup-dir /srv/backups/lovrenta --project lovrenta
+sudo truncate -s 0 /etc/nginx/lovrenta-access.conf
+sudo nginx -t && sudo systemctl reload nginx
 ```
 
-## Контроль эксплуатации
+Проверьте доступность сайта и webhook из внешней сети.
 
-Контейнеры backend и bot проверяют не только доступность процесса. Backend проверяет готовность БД и свежесть успешных проходов очистки медиа, сессий, сверки платежей и обработки Stars. Бот проверяет успешный ответ getUpdates и выполнение фоновых циклов уведомлений и истории Stars. До завершения установки бот проверяет цикл мастера и доступность polling без обработки очереди. После завершения запускаются обычные обработчики. При ротации токена того же бота старый polling останавливается и загружается новая версия. `unhealthy` требует проверки журналов и причины сбоя; политика restart не перезапускает контейнер автоматически только из-за состояния unhealthy.
+## 3. Windows и Ubuntu — ключ только для CI → VPS
 
-Для внешнего контроля запускайте `python scripts/ops/monitor.py https://lovrenta.ru --backup-dir /srv/backups/lovrenta --project lovrenta --docker-health` по расписанию с оповещением при ненулевом коде выхода. Проверка TLS использует доверенный сертификат и не принимает перенаправления за успешный ответ. Для периодической полной проверки файлов добавляйте `--verify-backup`. Доступ к Docker предоставляет широкие полномочия; этот скрипт запускается оператором на сервере, не из веб-интерфейса.
+В PowerShell создайте отдельную пару Ed25519. Нажмите Enter дважды для пустой passphrase, поскольку ключ использует CI без оператора. Приватный ключ не копируйте на VPS и не отправляйте в чат.
 
-После запуска публичного HTTPS-сайта и включения индексации проверьте `/robots.txt`, `/sitemap.xml`, canonical и X-Robots-Tag. Добавьте подтверждённый домен в Google Search Console и Яндекс Вебмастер и отправьте sitemap.xml. Это не гарантирует немедленного появления в поиске; не отправляйте приватные ссылки открыток на индексацию.
+```powershell
+$key = Join-Path $HOME '.ssh\lovrenta_actions'
+ssh-keygen -t ed25519 -f $key -C lovrenta-actions
+Get-Content "$key.pub"
+```
+
+На VPS создайте пользователя без пароля и без членства в Docker или sudo. Введите **публичный** ключ из Windows.
+
+```bash
+id lovrenta-deploy || sudo useradd --system --create-home --home-dir /var/lib/lovrenta-ssh --shell /bin/sh lovrenta-deploy
+sudo chown root:root /var/lib/lovrenta-ssh
+sudo chmod 0755 /var/lib/lovrenta-ssh
+sudo install -d -o root -g root -m 0755 /var/lib/lovrenta-ssh/.ssh
+read -rp 'Публичный ключ CI (строка ssh-ed25519 …): ' pubkey
+printf 'restrict,command="/usr/bin/sudo -n /usr/local/sbin/lovrenta-deploy request" %s\n' "$pubkey" |
+  sudo install -o root -g root -m 0644 /dev/stdin /var/lib/lovrenta-ssh/.ssh/authorized_keys
+unset pubkey
+sudo visudo -f /etc/sudoers.d/lovrenta-deploy
+```
+
+В sudoers добавьте ровно одну строку и выполните `sudo visudo -c`.
+
+```sudoers
+lovrenta-deploy ALL=(root) NOPASSWD: /usr/local/sbin/lovrenta-deploy request
+```
+
+Получите **публичный host key VPS** из уже доверенной сессии оператора или консоли хостера. Первое поле должно совпадать с SSH-адресом в GitHub. Не принимайте ключ из непроверенного `ssh-keyscan`.
+
+```bash
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+sudo awk '{print "5.63.159.107 " $1 " " $2}' /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+## 4. GitHub — разрешить автоматический CD
+
+Создайте в Environment `production` переменную `LOVRENTA_SSH_HOST=5.63.159.107` и секреты `LOVRENTA_SSH_KEY` (весь приватный ключ Windows) и `LOVRENTA_SSH_KNOWN_HOSTS` (проверенная строка публичного host key). При установленном GitHub CLI приватный ключ можно передать без вывода в консоль: `Get-Content -Raw $key | gh secret set LOVRENTA_SSH_KEY --env production --repo YCleffo/Svidanie`.
+
+Только после приёмки, создания первой [резервной копии](data-and-backups.md) и решения включить CD создайте marker на VPS. Затем установите **repository variable** `LOVRENTA_PRODUCTION_READY=true`. Любой выключенный gate блокирует отправку новых релизов. Ручной CI/CD запускается через **Foundation CI → Run workflow → main** и снова проходит все проверки для текущего SHA.
+
+```bash
+sudo install -o root -g root -m 0600 /dev/null /srv/lovrenta/cd-ready
+sudo systemctl enable --now lovrenta-monitor.timer
+sudo systemctl start lovrenta-monitor.service
+sudo journalctl -u lovrenta-monitor.service -n 10 --no-pager
+```
+
+Монитор проверяет TLS, публичные health endpoints, Docker, свободное место и возраст копии. Docker health учитывает PostgreSQL, фоновые задачи backend, платежи и Telegram polling. Подключите сообщения об ошибке unit и GitHub job к имеющемуся каналу оповещений. Логи ограничены пятью файлами по 10 МБ на сервис. Docker перезапускает штатные контейнеры после загрузки хоста, systemd возобновляет незавершённый release. Состояние `unhealthy` само по себе не перезапускает контейнер.
+
+## Обновление и ошибки
+
+Деплой проверяет диск, скачивает точные образы, валидирует Compose, Nginx и preflight. На время копии и миграций останавливаются backend и bot. GitHub выполняет второй внешний HTTPS-пробник после подтверждения VPS. Изменение pin PostgreSQL требует отдельного обслуживания. Системный Nginx, Certbot и сам root-owned runner обновляет оператор.
+
+Проверьте `sudo /usr/local/sbin/lovrenta-deploy status` и `sudo journalctl -u lovrenta-deploy.service`. `failed` означает, что предыдущая версия не менялась или вернулась. `blocked` требует оператора. При отличающихся миграциях образы автоматически не откатываются. Исправьте причину, проверьте фактическую ревизию и наличие копии, затем `sudo /usr/local/sbin/lovrenta-deploy resume` продолжит тот же релиз. Не редактируйте журнал развёртывания вручную и не восстанавливайте старую БД поверх рабочей. Если этот релиз нельзя продолжить, сначала проводите диагностику на изолированной копии.
+
+Для ручного Compose используйте подтверждённый каталог и три digest **из того же релиза**, не теги:
+
+```bash
+deploy_compose() {
+  local prefix=ghcr.io/ycleffo/svidanie
+  sudo env "SVIDANIE_PYTHON_IMAGE=$prefix-python@$py_digest" \
+    "SVIDANIE_FRONTEND_IMAGE=$prefix-frontend@$ui_digest" "SVIDANIE_NGINX_IMAGE=$prefix-nginx@$nginx_digest" \
+    docker compose -p lovrenta --env-file /srv/lovrenta/production.env \
+    -f "$release_dir/compose.yml" -f "$release_dir/compose.production.yml" "$@"
+}
+deploy_compose config --quiet
+deploy_compose ps
+```
+
+Воссоздавайте сервисы после изменения ENV с `--no-build --pull never`. Не запускайте `down -v`, prune и очистку томов. Проверочные восстановления и синтетические интеграции запускайте только на одноразовых стендах.
+
+После допуска индексации проверьте robots.txt, sitemap, canonical и X-Robots-Tag. Не отправляйте приватные ссылки открыток в поисковые системы.

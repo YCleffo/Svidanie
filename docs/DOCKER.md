@@ -2,6 +2,8 @@
 
 [Основной Compose](../compose.yml) запускает PostgreSQL 18, backend, frontend, Nginx и процесс бота. Бот остаётся в режиме ожидания при `BOT_ENABLED=false`. Backend и бот используют один Python-образ.
 
+Этот раздел про локальный Compose. В production проект `lovrenta` использует [внешний TLS и проверенные образы по digest](deployment.md). Nginx контейнера публикует только loopback HTTP. Не пересобирайте production на сервере и применяйте миграции через выпуск, а не через restart. Для проверки конфигурации внутри production Nginx используйте `nginx -t -c /etc/nginx/production.conf`.
+
 ## Сборка и запуск
 
 Из корня репозитория, после подготовки `.env` по [шаблону](../.env.example):

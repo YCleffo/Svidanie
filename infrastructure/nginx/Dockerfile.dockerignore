@@ -1,0 +1,8 @@
+**
+!compose.yml
+!compose.production.yml
+!infrastructure/
+!infrastructure/nginx/
+!infrastructure/nginx/default.conf
+!infrastructure/nginx/local-forwarding.conf
+!infrastructure/nginx/production.conf

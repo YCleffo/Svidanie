@@ -1,0 +1,9 @@
+[Unit]
+Description=Wake the Lovrenta deployment worker when the release journal changes
+
+[Path]
+PathChanged=/var/lib/lovrenta-deploy/journal.json
+Unit=lovrenta-deploy.service
+
+[Install]
+WantedBy=multi-user.target

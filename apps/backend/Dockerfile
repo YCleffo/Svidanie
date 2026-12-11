@@ -12,6 +12,9 @@ COPY --chown=app:app apps/backend/app ./app
 COPY --chown=app:app apps/bot ./bot
 COPY --chown=app:app apps/backend/alembic.ini ./alembic.ini
 COPY --chown=app:app apps/backend/migrations ./migrations
+ARG LOVRENTA_REVISION=local
+LABEL org.opencontainers.image.source="https://github.com/YCleffo/Svidanie" \
+      org.opencontainers.image.revision="${LOVRENTA_REVISION}"
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]

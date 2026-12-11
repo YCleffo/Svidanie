@@ -10,7 +10,8 @@ permissions:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # A newer push cannot interrupt production updates already in progress.
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   python:
@@ -41,6 +42,7 @@ jobs:
       - run: pyright
       - run: ffmpeg -version
       - run: python -m pytest
+      - run: python -m pytest scripts/ops/test_deploy.py
       - name: Python dependency audit
         run: pip-audit -r apps/backend/requirements.lock.txt --no-deps --disable-pip
 
@@ -70,6 +72,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      LOVRENTA_REVISION: ${{ github.sha }}
       COMPOSE_PROJECT_NAME: svidanie-ci
       POSTGRES_PASSWORD: ci-local-only
       SVIDANIE_PYTHON_IMAGE: svidanie-ci-python:local
@@ -459,53 +462,134 @@ jobs:
   production:
     name: Production deployment smoke
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    env:
-      COMPOSE_PROJECT_NAME: svidanie-production-ci-${{ github.run_id }}-${{ github.run_attempt }}
-      SVIDANIE_PYTHON_IMAGE: svidanie-production-ci-python:local
-      PUBLIC_ORIGIN: https://lovrenta.example
-      TLS_BIND_ADDRESS: 127.0.0.1
-      TLS_PORT: '18443'
-      POSTGRES_DB: svidanie_installation_ci
+    timeout-minutes: 18
+    needs: [compose_build]
     steps:
       - uses: actions/checkout@v7
-      - name: Start the production stack with temporary TLS and Docker secrets
+      - uses: actions/download-artifact@v4
+        with:
+          name: ci-images
+          path: ${{ runner.temp }}
+      - run: docker image load -i "$RUNNER_TEMP/ci-images.tar.gz"
+      - run: bash scripts/ci/production-smoke.sh
+
+  publish:
+    name: Publish checked release images
+    needs: [compose]
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      python: ${{ steps.images.outputs.python }}
+      frontend: ${{ steps.images.outputs.frontend }}
+      nginx: ${{ steps.images.outputs.nginx }}
+    steps:
+      - name: Require current main
+        id: tip
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          export SECRET_DIR="$RUNNER_TEMP/lovrenta-secrets"
-          export TLS_CERT_DIR="$RUNNER_TEMP/lovrenta-tls"
-          install -d -m 700 "$SECRET_DIR" "$TLS_CERT_DIR"
-          openssl rand -hex 32 > "$SECRET_DIR/postgres_password"
-          touch "$SECRET_DIR/telegram_bot_token" "$SECRET_DIR/yookassa_secret_key"
-          openssl rand -base64 32 | tr "+/" "-_" > "$SECRET_DIR/payment_credentials_key"
-          chmod 644 "$SECRET_DIR"/*
-          openssl req -x509 -newkey rsa:2048 -noenc -days 1 \
-            -subj /CN=lovrenta.example -addext subjectAltName=DNS:lovrenta.example \
-            -keyout "$TLS_CERT_DIR/privkey.pem" -out "$TLS_CERT_DIR/fullchain.pem"
-          compose() { docker compose --env-file infrastructure/production.env.example -f compose.yml -f compose.production.yml "$@"; }
-          cleanup() {
-            if [[ "$1" != 0 ]]; then compose logs --no-color --tail=100 || true; fi
-            compose down -v --remove-orphans
+          tip=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)
+          if [[ "$tip" == "$GITHUB_SHA" ]]; then echo 'current=true' >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/download-artifact@v4
+        if: steps.tip.outputs.current == 'true'
+        with:
+          name: ci-images
+          path: ${{ runner.temp }}
+      - name: Push the tested images without rebuilding
+        id: images
+        if: steps.tip.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          docker image load -i "$RUNNER_TEMP/ci-images.tar.gz"
+          printf '%s' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          trap 'docker logout ghcr.io >/dev/null' EXIT
+          for component in python frontend nginx; do
+            case "$component" in
+              python) source=svidanie-ci-python:local ;;
+              *) source="svidanie-ci-$component:latest" ;;
+            esac
+            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$source")" = "$GITHUB_SHA"
+            target="ghcr.io/${GITHUB_REPOSITORY,,}-$component:$GITHUB_SHA-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+            docker tag "$source" "$target"
+            push_log=$(docker push "$target")
+            digest=$(sed -nE 's/^.* digest: (sha256:[0-9a-f]{64}) size: [0-9]+$/\1/p' <<< "$push_log")
+            [[ "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]
+            printf '%s=%s\n' "$component" "$digest" >> "$GITHUB_OUTPUT"
+          done
+          printf 'Release %s (run %s, attempt %s)\n\n' "$GITHUB_SHA" "$GITHUB_RUN_NUMBER" "$GITHUB_RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_OUTPUT" >> "$GITHUB_STEP_SUMMARY"
+
+  deploy:
+    name: Deploy production
+    needs: [publish]
+    if: vars.LOVRENTA_PRODUCTION_READY == 'true' && needs.publish.outputs.nginx != ''
+    environment: production
+    concurrency:
+      group: lovrenta-production
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    permissions:
+      contents: read
+    steps:
+      - name: Submit the checked release and confirm server outcome
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_HOST: ${{ vars.LOVRENTA_SSH_HOST }}
+          DEPLOY_KEY: ${{ secrets.LOVRENTA_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.LOVRENTA_SSH_KNOWN_HOSTS }}
+          PYTHON_DIGEST: ${{ needs.publish.outputs.python }}
+          FRONTEND_DIGEST: ${{ needs.publish.outputs.frontend }}
+          NGINX_DIGEST: ${{ needs.publish.outputs.nginx }}
+        run: |
+          set -euo pipefail
+          if [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" != "$GITHUB_SHA" ]]; then
+            echo 'main has moved. The current commit needs its own successful CI.'
+            exit 0
+          fi
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]+$ && -n "$DEPLOY_KEY" && -n "$KNOWN_HOSTS" ]]
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -rf -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS GH_TOKEN
+          ssh-keygen -F "$DEPLOY_HOST" -f "$ssh_dir/known_hosts" > /dev/null
+          release="$GITHUB_SHA $GITHUB_RUN_NUMBER $GITHUB_RUN_ATTEMPT $PYTHON_DIGEST $FRONTEND_DIGEST $NGINX_DIGEST"
+          ask() {
+            printf '%s %s\n' "$1" "$release" | ssh -F /dev/null -T \
+              -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+              -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=$ssh_dir/known_hosts" \
+              -o ConnectTimeout=10 -o ServerAliveInterval=10 -o ServerAliveCountMax=2 \
+              -i "$ssh_dir/key" -l lovrenta-deploy -- "$DEPLOY_HOST"
           }
-          compose config --quiet
-          trap 'cleanup "$?"' EXIT
-          compose up -d --build --wait --wait-timeout 180
-          compose exec -T backend alembic check
-          compose exec -T nginx nginx -t
-          request() {
-            curl --noproxy '*' --cacert "$TLS_CERT_DIR/fullchain.pem" \
-              --connect-to lovrenta.example:443:127.0.0.1:18443 --silent --show-error "$@"
-          }
-          request --fail "$PUBLIC_ORIGIN/healthz"
-          request --fail "$PUBLIC_ORIGIN/api/ready" | jq -e '.database == "connected"'
-          request --fail --dump-header - --output /dev/null "$PUBLIC_ORIGIN/" | grep -i 'strict-transport-security: max-age='
-          request --fail "$PUBLIC_ORIGIN/api/installation" | jq -e '.required == true'
-          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/payments/config")" = 503
-          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/constructor")" = 302
-          request --fail "$PUBLIC_ORIGIN/setup" | grep "Lovrenta" > /dev/null
-          request --fail "$PUBLIC_ORIGIN/robots.txt" | grep "^Disallow: /$"
-          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/admin/installation")" = 401
-          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/api/admin/payments")" = 401
-          compose stop bot
-          compose exec -T backend python - < scripts/ci/installation-smoke.py
-          request --fail "$PUBLIC_ORIGIN/api/installation" | jq -e '.required == false'
-          test "$(request --output /dev/null --write-out '%{http_code}' "$PUBLIC_ORIGIN/")" = 200
+          status=unknown
+          for ((i=0; i<3; i++)); do
+            if status=$(ask deploy); then break; fi
+            # A dropped SSH session can occur just after the server queued it.
+            status=$(ask status) || status=unknown
+            if [[ "$status" != unknown ]]; then break; fi
+            sleep 5
+          done
+          [[ "$status" != unknown ]] || { echo 'Server did not accept the release'; exit 1; }
+          for ((i=0; i<175; i++)); do
+            case "$status" in
+              confirmed)
+                curl --noproxy '*' --fail --silent --show-error --max-time 10 https://lovrenta.ru/healthz | jq -e '.status == "ok"'
+                curl --noproxy '*' --fail --silent --show-error --max-time 10 https://lovrenta.ru/api/ready | jq -e '.database == "connected"'
+                exit 0 ;;
+              failed|blocked) echo "Server release $status. Inspect lovrenta-deploy.service on VPS."; exit 1 ;;
+              pending|unknown) ;;
+              *) echo "Unexpected release status"; exit 1 ;;
+            esac
+            sleep 15
+            status=$(ask status) || status=unknown
+          done
+          echo 'Timed out awaiting release. The systemd deployment can still be running.'
+          exit 1

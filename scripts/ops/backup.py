@@ -152,7 +152,7 @@ def verify(folder: Path) -> Manifest:
     return manifest
 
 
-def backup(project: str, destination: Path, media_image: str | None = None) -> None:
+def backup(project: str, destination: Path, media_image: str | None = None) -> Path:
     if not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", project):
         raise SystemExit("Explicit valid Compose project required")
     output = destination.resolve()
@@ -294,6 +294,7 @@ def backup(project: str, destination: Path, media_image: str | None = None) -> N
     complete = folder.with_suffix("")
     os.rename(folder, complete)
     print("BACKUP_COMPLETE", complete)
+    return complete
 
 
 def main() -> None:

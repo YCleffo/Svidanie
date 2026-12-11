@@ -1,0 +1,14 @@
+[Unit]
+Description=Apply or resume the queued Lovrenta production release
+Requires=docker.service
+After=network-online.target docker.service nginx.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/lovrenta-deploy worker
+TimeoutStartSec=infinity
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

@@ -4,11 +4,12 @@
 
 | Область | Переменные |
 | --- | --- |
-| Проект и HTTP | `COMPOSE_PROJECT_NAME`, `HTTP_PORT`, `SVIDANIE_PYTHON_IMAGE` |
+| Локальный проект и HTTP | `COMPOSE_PROJECT_NAME`, `HTTP_PORT`. Production закреплён за `lovrenta` и `127.0.0.1:8077` |
+| Образы релиза | `SVIDANIE_PYTHON_IMAGE`, `SVIDANIE_FRONTEND_IMAGE`, `SVIDANIE_NGINX_IMAGE`. Production runner передаёт digest, не храните теги релиза в ENV |
 | База данных | `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`; `POSTGRES_HOST` внутри Compose равен `postgres` |
 | Сайт и SEO | `SITE_ORIGIN`, `SITE_INDEX_PUBLIC`; сервер берёт origin из `PUBLIC_ORIGIN` |
 | Сессии | `AUTH_ORIGINS`, `AUTH_COOKIE_SECURE`; сервер использует канонический HTTPS origin и Secure cookies |
-| TLS | `TLS_BIND_ADDRESS`, `TLS_PORT`, `TLS_CERT_DIR`, `SECRET_DIR` |
+| Секреты | `SECRET_DIR` (обычно `/srv/lovrenta/secrets`). TLS-ключи читаются только системным Nginx из хранилища Certbot |
 | Telegram | `TELEGRAM_AUTH_ENABLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBAPP_URL`, `BOT_ENABLED`, `TELEGRAM_STARS_ENABLED`, `TELEGRAM_STARS_REFUNDS_ENABLED` |
 | Платежи | `PAYMENT_CREDENTIALS_KEY`, `PAYMENT_MODE`, `PAYMENT_RETURN_ORIGIN`, `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `PAYMENT_LIVE_APPROVED`, `PAYMENT_FISCAL_EXTERNAL_CONFIRMED`, `GIFT_CERTIFICATES_LIVE_ENABLED` |
 | Метрика | OAuth-ключи через `/admin/setup`; `METRICA_CLIENT_ID`, `METRICA_CLIENT_SECRET` — резервная настройка при отсутствии ключей в БД; `METRICA_ENCRYPTION_KEY` — отдельный ключ шифрования, иначе используется `PAYMENT_CREDENTIALS_KEY` |

@@ -2,13 +2,14 @@
 
 import argparse
 import json
+import shutil
 import socket
 import ssl
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import urlsplit
-from urllib.request import HTTPRedirectHandler, HTTPSHandler, Request, build_opener
+from urllib.request import HTTPRedirectHandler, HTTPSHandler, ProxyHandler, Request, build_opener
 
 from backup import FILES, digest
 
@@ -23,6 +24,9 @@ class MonitorArgs(argparse.Namespace):
     max_backup_hours: float
     verify_backup: bool
     docker_health: bool
+    disk_path: list[Path]
+    min_free_gib: float
+    deployment_state: Path | None
 
 
 class NoRedirect(HTTPRedirectHandler):
@@ -101,7 +105,7 @@ def check(args: MonitorArgs) -> bool:
     ):
         raise ValueError("Canonical origin required")
     context = ssl.create_default_context(cafile=args.ca_file)
-    opener = build_opener(HTTPSHandler(context=context), NoRedirect())
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirect())
     result: dict[str, bool | float] = {}
     for path in ("/healthz", "/api/health", "/api/ready"):
         try:
@@ -143,6 +147,24 @@ def check(args: MonitorArgs) -> bool:
             result["backup_ok"] = False
     if args.docker_health:
         result.update(docker_services(args.project))
+    for path in args.disk_path:
+        try:
+            free = shutil.disk_usage(path).free / 1024**3
+            result[f"free_gib:{path}"] = round(free, 2)
+            result[f"disk_ok:{path}"] = free >= args.min_free_gib
+        except OSError:
+            result[f"disk_ok:{path}"] = False
+    if args.deployment_state:
+        try:
+            state = json.loads(args.deployment_state.read_text(encoding="utf-8"))
+            status = state.get("status")
+            result["deployment_ok"] = status == "confirmed"
+            if status == "pending":
+                age = datetime.now(UTC) - datetime.fromisoformat(state["updated_at"])
+                result["pending_release_minutes"] = round(age.total_seconds() / 60, 2)
+                result["deployment_ok"] = 0 <= age.total_seconds() <= 3600
+        except (OSError, ValueError, KeyError, TypeError):
+            result["deployment_ok"] = False
     print(json.dumps(result, sort_keys=True))
     return all(value for value in result.values() if isinstance(value, bool))
 
@@ -162,5 +184,8 @@ if __name__ == "__main__":
     parser.add_argument(
         "--docker-health", action="store_true", help="Check all five local Compose services"
     )
+    parser.add_argument("--disk-path", action="append", default=[], type=Path)
+    parser.add_argument("--min-free-gib", type=float, default=5)
+    parser.add_argument("--deployment-state", type=Path)
     args = parser.parse_args(namespace=MonitorArgs())
     sys.exit(0 if check(args) else 1)

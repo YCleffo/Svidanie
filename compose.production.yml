@@ -1,13 +1,21 @@
-# Дополнительная конфигурация для HTTPS-развёртывания на сервере.
+# TLS завершает системный Nginx. Единственный опубликованный порт — loopback.
+name: lovrenta
+x-logs: &logs
+  driver: local
+  options:
+    max-size: "10m"
+    max-file: "5"
 services:
   postgres:
+    logging: *logs
     environment:
       POSTGRES_PASSWORD: !reset null
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     secrets:
       - postgres_password
   backend:
-    command: ["sh", "-c", "python -m app.core.preflight && alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log"]
+    logging: *logs
+    command: ["sh", "-c", "python -m app.core.preflight && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --no-access-log --forwarded-allow-ips=10.77.240.2"]
     environment:
       DEPLOYMENT_MODE: production
       AUTH_COOKIE_SECURE: "true"
@@ -29,6 +37,7 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
   bot:
+    logging: *logs
     environment:
       DEPLOYMENT_MODE: production
       AUTH_ORIGINS: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
@@ -45,6 +54,7 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
   frontend:
+    logging: *logs
     environment:
       NUXT_PUBLIC_SITE_ORIGIN: ${PUBLIC_ORIGIN:?Set the canonical HTTPS origin}
       NUXT_PUBLIC_INDEX_PUBLIC: ${SITE_INDEX_PUBLIC:-false}
@@ -55,13 +65,24 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
   nginx:
+    logging: *logs
     ports: !override
-      - "${TLS_BIND_ADDRESS:-0.0.0.0}:${TLS_PORT:-443}:443"
-    volumes:
-      - ./infrastructure/nginx/tls-server.conf:/etc/nginx/server-extra/tls.conf:ro
-      - ${TLS_CERT_DIR:?Set certificate directory}:/etc/nginx/tls:ro
+      - "127.0.0.1:8077:80"
+    command: ["nginx", "-g", "daemon off;", "-c", "/etc/nginx/production.conf"]
+    networks:
+      default:
+        ipv4_address: 10.77.240.2
     security_opt:
       - no-new-privileges:true
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.77.240.0/28
+          gateway: 10.77.240.1
+          # Keep the fixed proxy IP outside the dynamic pool.
+          ip_range: 10.77.240.8/29
 
 secrets:
   postgres_password:

@@ -25,6 +25,8 @@ npx playwright install chromium firefox webkit
 
 ## Интеграции и E2E
 
+Production smoke в [Foundation CI](../.github/workflows/ci.yml) загружает те же образы, что остальные интеграции. Сценарий `bash scripts/ci/production-smoke.sh` поднимает только одноразовый проект `svidanie-ci`, использует host-network Nginx с временным сертификатом и проверяет два прокси, Secure cookies, Origin, лимиты по IP, логирование, мастер и повторный запуск с теми же данными. Для локального запуска сначала соберите образы `svidanie-ci`, либо явно передайте `SMOKE_PYTHON_IMAGE`, `SMOKE_FRONTEND_IMAGE` и `SMOKE_NGINX_IMAGE`. Сценарии отказов worker проверяются командой `python -m pytest scripts/ops/test_deploy.py`.
+
 [Локальный прогон](../scripts/ops/local_acceptance.py) создаёт одноразовый проект `svidanie-ci` на `127.0.0.1:18077`. На Windows этот скрипт использует установленный Chrome. Он генерирует учётные данные тестового администратора, применяет миграции и запускает браузерные тесты с синтетическим Telegram и mock-оплатой.
 
 ```bash

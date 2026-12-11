@@ -1,0 +1,8 @@
+[Unit]
+Description=Check Lovrenta HTTPS, worker health, disk, backup freshness and release state
+After=docker.service nginx.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /usr/local/lib/lovrenta/monitor.py https://lovrenta.ru --backup-dir /srv/backups/lovrenta --project lovrenta --docker-health --disk-path /var/lib/docker --disk-path /srv/backups/lovrenta --min-free-gib 5 --deployment-state /var/lib/lovrenta-deploy/journal.json
+UMask=0077
