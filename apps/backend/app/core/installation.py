@@ -24,6 +24,7 @@ class InstallationState(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     payments_approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    public_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     telegram_ciphertext: Mapped[str | None] = mapped_column(Text)
     telegram_id: Mapped[int | None] = mapped_column(BigInteger)
     telegram_username: Mapped[str | None] = mapped_column(String(32))
@@ -43,6 +44,10 @@ def installation_required(row: InstallationState | None, config: Settings = sett
     return config.deployment_mode == "production" and (
         row is None or row.completed_at is None or row.payments_approved_at is None
     )
+
+
+def public_setup_required(row: InstallationState | None, config: Settings = settings) -> bool:
+    return config.deployment_mode == "production" and (row is None or row.public_since is None)
 
 
 def token_vault(config: Settings) -> Fernet:
@@ -66,6 +71,8 @@ def telegram_config(row: InstallationState | None, config: Settings = settings) 
             "telegram_auth_enabled": False,
             "telegram_bot_token": "",
             "telegram_bot_username": "",
+            "telegram_stars_enabled": False,
+            "telegram_stars_refunds_enabled": False,
         }
     )
     if (
@@ -100,6 +107,10 @@ def telegram_config(row: InstallationState | None, config: Settings = settings) 
             "telegram_auth_enabled": True,
             "telegram_bot_token": token,
             "telegram_bot_username": username,
+            "telegram_stars_enabled": config.telegram_stars_enabled
+            and not installation_required(row, config),
+            "telegram_stars_refunds_enabled": config.telegram_stars_refunds_enabled
+            and not installation_required(row, config),
         }
     )
 

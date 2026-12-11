@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-const routes = ['','/accounts','/audit','/branding','/catalog','/community','/creators','/invitations','/legal','/media','/metrica','/operations','/orders','/finance','/payments','/profile','/setup','/stars','/support']
+const routes = ['','/accounts','/audit','/branding','/catalog','/community','/creators','/executor','/invitations','/legal','/media','/metrica','/operations','/orders','/finance','/payments','/profile','/setup','/stars','/support']
 
 test('admin verification distinguishes network failure from expired session', async ({ page }) => {
   let status = 503
@@ -33,7 +33,7 @@ for (const width of [320, 768, 1440]) {
       const header = page.locator('.admin-page > .admin-page-header')
       await expect(header, path).toHaveCount(1)
       await expect(header.locator('h1'), path).toBeVisible()
-      await expect(header.locator('p'), path).toHaveCount(0)
+      await expect(header.locator('p'), path).toHaveCount(['/executor', '/legal', '/setup'].includes(suffix) ? 1 : 0)
       await expect(header.locator('.admin-page-header-actions button[title^="Обновить"]'), path).toHaveCount(1)
       await expect(page.locator('.admin-main h1'), path).toHaveCount(1)
       headers.push(await header.evaluate(el => {

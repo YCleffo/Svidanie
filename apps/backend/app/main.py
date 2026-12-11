@@ -17,6 +17,7 @@ from app.admin.operations import router as operations_router
 from app.admin.router import router as admin_router
 from app.auth.router import router as auth_router
 from app.auth.telegram_link import router as admin_telegram_router
+from app.branding.executor import router as executor_router
 from app.branding.router import router as branding_router
 from app.catalog.router import router as catalog_router
 from app.core.contracts import HealthResponse, ReadinessResponse
@@ -82,6 +83,7 @@ app.include_router(installation_router)
 app.include_router(auth_router)
 app.include_router(admin_telegram_router)
 app.include_router(branding_router)
+app.include_router(executor_router)
 app.include_router(admin_router)
 app.include_router(analytics_router)
 app.include_router(operations_router)
@@ -111,6 +113,17 @@ app.include_router(support_router)
 
 @app.exception_handler(RequestValidationError)
 async def validation_error(request: Request, exc: RequestValidationError) -> JSONResponse:
+    if request.url.path == "/api/admin/executor":
+        return JSONResponse(
+            status_code=422,
+            content={
+                "detail": [
+                    {"loc": list(issue["loc"]), "msg": issue["msg"].removeprefix("Value error, ")}
+                    for issue in exc.errors()
+                ]
+            },
+            headers={"Cache-Control": "no-store"},
+        )
     if request.url.path.startswith(
         (
             "/api/auth/",

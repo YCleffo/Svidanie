@@ -1,14 +1,17 @@
 <script setup lang="ts">
-import { LockKeyhole, Send, CreditCard, ChartNoAxesCombined, ShieldCheck, ArrowRight } from '@lucide/vue'
+import { LockKeyhole, Send, CreditCard, ShieldCheck, ArrowRight, Building2, Palette, FileText, ShoppingBag } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 
 definePageMeta({ layout: false })
 useHead({ title: 'Первоначальная настройка', meta: [{ name: 'robots', content: 'noindex, nofollow, noarchive' }] })
 const steps = [
+  { title: 'Реквизиты исполнителя', description: 'Заполните сведения, которые увидят посетители.', icon: Building2 },
+  { title: 'Брендинг', description: 'Проверьте название и оформление сайта.', icon: Palette },
   { title: 'Telegram', description: 'Подключите бота и проверьте его работу.', icon: Send },
+  { title: 'Тарифы и услуги', description: 'Проверьте цены публикации, правок и продлений.', icon: ShoppingBag },
+  { title: 'Документы', description: 'Утвердите и опубликуйте четыре редакции. После этого готовый сайт можно открыть без оплаты.', icon: FileText },
   { title: 'ЮKassa', description: 'Подключите магазин для приёма платежей.', icon: CreditCard },
-  { title: 'Яндекс Метрика', description: 'Подключите отчёты по посещаемости (по желанию).', icon: ChartNoAxesCombined, optional: true },
-  { title: 'Готовность к запуску', description: 'Подтвердите конфигурацию и откройте сервис.', icon: ShieldCheck },
+  { title: 'Коммерческие платежи', description: 'После проверки отдельно подтвердите готовность расчётов.', icon: ShieldCheck },
 ]
 </script>
 
@@ -24,7 +27,7 @@ const steps = [
         <div v-for="(step, index) in steps" :key="step.title" class="installation-step">
           <div class="installation-icon"><component :is="step.icon" :size="21" aria-hidden="true" /></div>
           <div><strong>{{ index + 1 }}. {{ step.title }}</strong><p>{{ step.description }}</p></div>
-          <LockKeyhole v-if="!('optional' in step && step.optional)" :size="16" class="installation-lock" aria-hidden="true" />
+          <LockKeyhole :size="16" class="installation-lock" aria-hidden="true" />
         </div>
       </div>
       <BaseButton block @click="navigateTo('/admin/login')">Начать настройку <ArrowRight :size="18" aria-hidden="true" /></BaseButton>

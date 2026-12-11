@@ -55,6 +55,30 @@ def test_submit_gate_and_monotonicity(tmp_path: Path, monkeypatch: pytest.Monkey
     start.assert_called_once_with("systemctl", "start", "--no-block", "lovrenta-deploy.service")
 
 
+def test_local_manual_update_does_not_open_the_ssh_gate(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    old, candidate = release(4), release(5)
+    state: ops.Journal = {
+        "current": None,
+        "last": None,
+        "pending": None,
+        "status": "idle",
+        "phase": "",
+    }
+    monkeypatch.setattr(ops, "CONFIG", tmp_path)
+    monkeypatch.setattr(ops, "locked", nullcontext)
+    monkeypatch.setattr(ops, "journal", lambda: state)
+    monkeypatch.setattr(ops, "save", Mock())
+    monkeypatch.setattr(ops, "run", Mock())
+    with pytest.raises(RuntimeError, match="confirmed"):
+        ops.submit(candidate, bootstrap=False, manual=True)
+    state.update(current=old, last=old, status="confirmed")
+    ops.submit(candidate, bootstrap=False, manual=True)
+    assert state["pending"] == candidate
+    assert not (tmp_path / "cd-ready").exists()
+
+
 @pytest.mark.parametrize("identical", [True, False])
 def test_failed_after_migration_requires_matching_migration_tree(
     tmp_path: Path, identical: bool, monkeypatch: pytest.MonkeyPatch

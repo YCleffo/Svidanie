@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, ShoppingBag, BookOpen, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft } from '@lucide/vue'
+import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, ShoppingBag, BookOpen, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft, Building2 } from '@lucide/vue'
 import BaseLoader from '~/components/ui/BaseLoader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import type { AccountView } from '#shared/types/admin'
-import type { InstallationPublic } from '#shared/types/installation'
+import { setupAdminPages, type InstallationPublic } from '#shared/types/installation'
 
 const { branding, displayName } = useBranding()
 const account = useState<AccountView | null>('admin-account', () => null)
@@ -57,9 +57,10 @@ const links = [
   { to: '/admin/support', label: 'Поддержка', icon: MessagesSquare },
   { to: '/admin/metrica', label: 'Яндекс Метрика', icon: ChartNoAxesCombined },
   { to: '/admin/legal', label: 'Юридические документы', icon: FileText },
+  { to: '/admin/executor', label: 'Реквизиты исполнителя', icon: Building2 },
   { to: '/admin/audit', label: 'Журнал изменений', icon: History },
 ]
-const visibleLinks = computed(() => setupRequired.value ? links.filter(link => ['/admin/setup', '/admin/legal'].includes(link.to)) : links)
+const visibleLinks = computed(() => setupRequired.value ? links.filter(link => setupAdminPages.includes(link.to)) : links)
 useHead({ meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 async function verify() {
   pending.value = true
@@ -73,7 +74,7 @@ async function verify() {
     }
     const setup = await $fetch<InstallationPublic>('/internal/installation', { retry: 0 })
     setupRequired.value = setup.required
-    if (setup.required && !['/admin/setup', '/admin/legal'].includes(route.path)) await navigateTo('/admin/setup', { replace: true })
+    if (setup.required && !setupAdminPages.includes(route.path)) await navigateTo('/admin/setup', { replace: true })
   } catch (caught) {
     account.value = null
     const response = caught as { statusCode?: number, status?: number }

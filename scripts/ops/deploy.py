@@ -405,7 +405,7 @@ def status(release: Release, state: Journal) -> str:
     return "unknown"
 
 
-def submit(release: Release, *, bootstrap: bool) -> None:
+def submit(release: Release, *, bootstrap: bool, manual: bool = False) -> None:
     with locked():
         state = journal()
         last = state["last"]
@@ -432,7 +432,9 @@ def submit(release: Release, *, bootstrap: bool) -> None:
                     )
                 ):
                     raise RuntimeError("Bootstrap requires a new production installation")
-            elif not (state["current"] and (CONFIG / "cd-ready").is_file()):
+            elif manual and not state["current"]:
+                raise RuntimeError("Manual update requires a confirmed production release")
+            elif not manual and not (state["current"] and (CONFIG / "cd-ready").is_file()):
                 raise RuntimeError("Production CD is disabled on this server")
             state.update(last=release, pending=release, status="pending", phase="prepare")
             save(state)
@@ -459,6 +461,10 @@ def main(args: list[str]) -> None:
             raise ValueError("Invalid release operation")
     elif args[:1] == ["bootstrap"]:
         submit(parse(args[1:]), bootstrap=True)
+    elif args[:1] == ["update"]:
+        # This subcommand is for a privileged local operator only. The SSH
+        # forced command below sudo can run only the fixed request subcommand.
+        submit(parse(args[1:]), bootstrap=False, manual=True)
     elif args == ["status"]:
         print(json.dumps(journal(), indent=2))
     elif args == ["resume"]:
@@ -470,7 +476,7 @@ def main(args: list[str]) -> None:
             save(state)
         run("systemctl", "start", "--no-block", "lovrenta-deploy.service")
     else:
-        raise ValueError("Expected worker, request, bootstrap, status or resume")
+        raise ValueError("Expected worker, request, bootstrap, update, status or resume")
 
 
 if __name__ == "__main__":

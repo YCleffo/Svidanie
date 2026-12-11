@@ -5,7 +5,6 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from aiogram import Bot
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, SecretStr
 from sqlalchemy import select
@@ -16,18 +15,22 @@ from app.auth.contracts import LoginRequest
 from app.auth.models import Account
 from app.auth.router import check_login, current_account, same_origin, sessions, view
 from app.auth.telegram_link import locked_account
+from app.branding.executor import Executor, branding_row, executor_view
 from app.config import settings
 from app.core.installation import (
     InstallationState,
     encrypt_token,
     installation_required,
     polling_ready,
+    public_setup_required,
     read_installation,
     telegram_config,
 )
-from app.legal import LegalRevision
+from app.core.telegram import make_bot
+from app.legal import TEMPLATE_TITLES, active_revision
 from app.payments.credentials import has_vault, lock_configuration, merchant_config
 from app.payments.credentials_router import verify_provider
+from app.payments.models import Tariff
 from app.payments.provider import configured_mode
 
 router = APIRouter(tags=["installation"])
@@ -36,10 +39,10 @@ admin = APIRouter(prefix="/api/admin/installation", dependencies=[Depends(curren
 
 class PublicInstallation(BaseModel):
     required: bool
+    preview: bool = False
 
 
-class InstallationView(BaseModel):
-    required: bool
+class InstallationView(PublicInstallation):
     production: bool
     vault_available: bool
     telegram_configured: bool
@@ -49,6 +52,11 @@ class InstallationView(BaseModel):
     payments_configured: bool
     payment_policy_ready: bool
     legal_ready: bool
+    executor_ready: bool
+    branding_ready: bool
+    tariffs_ready: bool
+    payments_approved: bool
+    public_since: datetime | None
     completed_at: datetime | None
 
 
@@ -59,9 +67,12 @@ class TelegramInput(BaseModel):
     revision: Annotated[int, Field(ge=0)]
 
 
-class CompleteInput(BaseModel):
+class PasswordInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     password: Annotated[SecretStr, Field(min_length=1, max_length=128)]
+
+
+class CompleteInput(PasswordInput):
     confirm_live: bool
     confirm_fiscal: bool
 
@@ -93,7 +104,7 @@ async def verify_telegram(token: str) -> tuple[int, str]:
     if not re.fullmatch(r"[0-9]+:[A-Za-z0-9_-]+", token):
         raise HTTPException(422, "Invalid Telegram token")
     try:
-        async with asyncio.timeout(15), Bot(token) as bot:
+        async with asyncio.timeout(15), make_bot(token=token) as bot:
             identity = await bot.get_me()
             webhook = await bot.get_webhook_info()
             if (
@@ -111,24 +122,43 @@ async def verify_telegram(token: str) -> tuple[int, str]:
         ) from None
 
 
-async def legal_ready(db: AsyncSession) -> bool:
-    slugs = set(
-        await db.scalars(
-            select(LegalRevision.slug)
-            .where(
-                LegalRevision.published_at.is_not(None),
-                LegalRevision.effective_on <= datetime.now(UTC).date(),
-            )
-            .distinct()
-        )
+async def legal_ready(db: AsyncSession, executor: Executor) -> bool:
+    identity = executor.model_dump(
+        include={"legal_name", "inn", "legal_address", "email", "website"}
     )
-    return {"offer", "privacy", "cookies", "consent"} <= slugs
+    for slug in TEMPLATE_TITLES:
+        revision = await db.scalar(active_revision(slug))
+        if (
+            revision is None
+            or revision.published_html is None
+            or revision.variable_snapshot is None
+        ):
+            return False
+        if not all(
+            value and revision.variable_snapshot.get(key) == value
+            for key, value in identity.items()
+        ):
+            return False
+    return True
 
 
-async def status_view(db: AsyncSession, row: InstallationState | None) -> InstallationView:
+async def status_view(
+    db: AsyncSession, row: InstallationState | None, *, lock: bool = False
+) -> InstallationView:
     production = settings.deployment_mode == "production"
     config = telegram_config(row)
     payment = await merchant_config(db)
+    brand = await branding_row(db, lock=lock)
+    executor = executor_view(brand)
+    tariffs = list(
+        await db.scalars(
+            select(Tariff).order_by(Tariff.id).with_for_update(read=True)
+            if lock
+            else select(Tariff).order_by(Tariff.id)
+        )
+    )
+    required = public_setup_required(row)
+    approved = bool(row and row.payments_approved_at and row.completed_at)
     candidate = payment.model_copy(
         update={
             "payment_live_approved": True,
@@ -136,7 +166,8 @@ async def status_view(db: AsyncSession, row: InstallationState | None) -> Instal
         }
     )
     return InstallationView(
-        required=installation_required(row),
+        required=required,
+        preview=production and not required and not approved,
         production=production,
         vault_available=has_vault(),
         telegram_configured=bool(config.telegram_bot_token),
@@ -147,7 +178,14 @@ async def status_view(db: AsyncSession, row: InstallationState | None) -> Instal
             payment.yookassa_shop_id and payment.yookassa_secret_key.startswith("live_")
         ),
         payment_policy_ready=configured_mode(candidate) == "yookassa_live",
-        legal_ready=await legal_ready(db),
+        legal_ready=await legal_ready(db, executor),
+        executor_ready=executor.ready,
+        branding_ready=bool(brand.description.strip()),
+        tariffs_ready=any(
+            item.id == 1 and item.enabled and item.amount_minor > 0 for item in tariffs
+        ),
+        payments_approved=approved,
+        public_since=row.public_since if row else None,
         completed_at=row.completed_at if row else None,
     )
 
@@ -157,7 +195,11 @@ async def public_status(response: Response) -> PublicInstallation:
     response.headers["Cache-Control"] = "no-store"
     if settings.deployment_mode != "production":
         return PublicInstallation(required=False)
-    return PublicInstallation(required=installation_required(await read_installation()))
+    row = await read_installation()
+    required = public_setup_required(row)
+    return PublicInstallation(
+        required=required, preview=not required and installation_required(row)
+    )
 
 
 @admin.get("")
@@ -192,6 +234,33 @@ async def save_telegram(
     return result
 
 
+@admin.post("/public-preview", dependencies=[Depends(same_origin)])
+async def open_public_preview(
+    payload: PasswordInput, request: Request, response: Response
+) -> InstallationView:
+    require_production()
+    verified = await reauthenticate(request, payload.password)
+    async with sessions() as db, db.begin():
+        account = await verify_account(db, request, verified)
+        row = await db.get(InstallationState, 1, with_for_update=True)
+        if row is None:
+            raise HTTPException(409, "Installation state missing")
+        if public_setup_required(row):
+            result = await status_view(db, row, lock=True)
+            if not (
+                result.executor_ready
+                and result.branding_ready
+                and result.tariffs_ready
+                and result.legal_ready
+            ):
+                raise HTTPException(409, "Public launch prerequisites are incomplete")
+            row.public_since = datetime.now(UTC)
+            record(db, view(account), "installation.public_preview", "production")
+        result = await status_view(db, row)
+    response.headers["Cache-Control"] = "no-store"
+    return result
+
+
 @admin.post("/complete", dependencies=[Depends(same_origin)])
 async def complete(
     payload: CompleteInput, request: Request, response: Response
@@ -207,8 +276,15 @@ async def complete(
             raise HTTPException(409, "Installation state missing")
         if installation_required(row):
             await lock_configuration(db, exclusive=True)
-            result = await status_view(db, row)
-            if not (result.telegram_ready and result.payment_policy_ready and result.legal_ready):
+            result = await status_view(db, row, lock=True)
+            if not (
+                not result.required
+                and result.telegram_ready
+                and result.payment_policy_ready
+                and result.legal_ready
+                and result.executor_ready
+                and result.tariffs_ready
+            ):
                 raise HTTPException(409, "Installation prerequisites are incomplete")
             payment = await merchant_config(db)
             await verify_provider(

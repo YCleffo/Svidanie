@@ -1,4 +1,4 @@
-"""Fail closed at the HTTP boundary until the production installation is complete."""
+"""Keep a production installation private until its public launch is approved."""
 
 from fastapi import Request
 from sqlalchemy.exc import SQLAlchemyError
@@ -7,7 +7,7 @@ from starlette.responses import JSONResponse, Response
 
 from app.config import settings
 from app.core.installation import (
-    installation_required,
+    public_setup_required,
     read_installation,
     telegram_config,
     telegram_context,
@@ -47,7 +47,7 @@ async def installation_gate(request: Request, call_next: RequestResponseEndpoint
         return JSONResponse(
             {"detail": "Installation state unavailable"}, 503, headers={"Cache-Control": "no-store"}
         )
-    if installation_required(row) and not setup_path_allowed(request.url.path, request.method):
+    if public_setup_required(row) and not setup_path_allowed(request.url.path, request.method):
         return JSONResponse(
             {"detail": "Installation required"},
             503,

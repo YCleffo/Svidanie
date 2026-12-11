@@ -10,7 +10,7 @@ const opened = useState('cookie-settings-open', () => false)
     <nav aria-label="Правовая информация" class="flex flex-wrap justify-center gap-x-5 gap-y-3">
       <NuxtLink to="/offer">Публичная оферта</NuxtLink><NuxtLink to="/privacy">Конфиденциальность</NuxtLink><NuxtLink to="/cookies">Политика cookies</NuxtLink><NuxtLink to="/consent">Обработка данных</NuxtLink><button type="button" @click="opened = true">Настройки cookies</button>
       <template v-if="!compact"><NuxtLink to="/date">Свидания</NuxtLink><NuxtLink to="/birthday">День рождения</NuxtLink><NuxtLink v-if="audience !== 'him'" to="/march-8">8 Марта</NuxtLink><NuxtLink v-if="audience !== 'her'" to="/february-23">23 Февраля</NuxtLink><NuxtLink to="/new-year">Новый год</NuxtLink><NuxtLink to="/valentine">День святого Валентина</NuxtLink><NuxtLink to="/partners">Партнёрская программа</NuxtLink><NuxtLink to="/account">Личный кабинет</NuxtLink></template>
-      <NuxtLink to="/support">Поддержка</NuxtLink>
+      <NuxtLink v-if="!compact" to="/purchase">Тарифы и условия покупки</NuxtLink><NuxtLink to="/support">Поддержка</NuxtLink>
       <a v-if="branding.supportTelegram" :href="'https://t.me/' + branding.supportTelegram" target="_blank" rel="noopener noreferrer">Поддержка в Telegram</a>
       <a v-if="branding.contactEmail" :href="'mailto:' + branding.contactEmail">{{ branding.contactEmail }}</a>
     </nav>

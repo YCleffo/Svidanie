@@ -10,7 +10,7 @@
 | Сайт и SEO | `SITE_ORIGIN`, `SITE_INDEX_PUBLIC`; сервер берёт origin из `PUBLIC_ORIGIN` |
 | Сессии | `AUTH_ORIGINS`, `AUTH_COOKIE_SECURE`; сервер использует канонический HTTPS origin и Secure cookies |
 | Секреты | `SECRET_DIR` (обычно `/srv/lovrenta/secrets`). TLS-ключи читаются только системным Nginx из хранилища Certbot |
-| Telegram | `TELEGRAM_AUTH_ENABLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBAPP_URL`, `BOT_ENABLED`, `TELEGRAM_STARS_ENABLED`, `TELEGRAM_STARS_REFUNDS_ENABLED` |
+| Telegram | `TELEGRAM_AUTH_ENABLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBAPP_URL`, `TELEGRAM_PROXY_URL`, `BOT_ENABLED`, `TELEGRAM_STARS_ENABLED`, `TELEGRAM_STARS_REFUNDS_ENABLED` |
 | Платежи | `PAYMENT_CREDENTIALS_KEY`, `PAYMENT_MODE`, `PAYMENT_RETURN_ORIGIN`, `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `PAYMENT_LIVE_APPROVED`, `PAYMENT_FISCAL_EXTERNAL_CONFIRMED`, `GIFT_CERTIFICATES_LIVE_ENABLED` |
 | Метрика | OAuth-ключи через `/admin/setup`; `METRICA_CLIENT_ID`, `METRICA_CLIENT_SECRET` — резервная настройка при отсутствии ключей в БД; `METRICA_ENCRYPTION_KEY` — отдельный ключ шифрования, иначе используется `PAYMENT_CREDENTIALS_KEY` |
 | Карты | `GEOAPIFY_PUBLIC_KEY`, `PHOTON_REVERSE_URL` |
@@ -18,6 +18,8 @@
 В production пароль PostgreSQL и ключ шифрования `payment_credentials_key` читаются из файлов секретов. Токен Telegram хранится зашифрованным в `installation_state` и применяется без изменения ENV. Ключ ЮKassa хранится в существующем хранилище. Пустые файлы `telegram_bot_token` и `yookassa_secret_key` поддерживают совместимость Compose. `PAYMENT_MODE=yookassa_live` разрешает боевой режим только после завершения мастера. `PAYMENT_MODE=disabled` отключает оплату, но не мастер. Старые переменные подтверждения не обходят инициализацию. Служебное значение `POSTGRES_PASSWORD` в серверном шаблоне нужно для обработки базового YAML до применения серверного файла. Переменные Метрики и карт можно добавить к серверному env-файлу по локальному шаблону.
 
 При пустом ключе Geoapify отображается карта OpenStreetMap. Для локальной разработки можно явно указать PHOTON_REVERSE_URL=https://photon.komoot.io/reverse; публичный сервис не гарантирует доступность. Для обратного поиска в production укажите URL своего Photon или `disabled`. Ручная точка и текст доступны при сбое поиска.
+
+`TELEGRAM_PROXY_URL` — необязательный URL HTTP-прокси Bot API. Настройка распространяется на backend, включая проверку токена, и на bot. Пустое значение означает прямое подключение. Рабочий URL задавайте в защищённом серверном env-файле, не в репозитории. Реквизиты исполнителя и подтверждения запуска хранятся в БД и редактируются через мастер. Предварительный публичный режим блокирует индексацию независимо от SEO-настройки.
 
 [Telegram](telegram.md) · [Платежи](payments.md) · [Яндекс Метрика](administration.md#яндекс-метрика)
 

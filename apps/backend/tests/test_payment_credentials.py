@@ -58,6 +58,12 @@ async def test_mock_disabled_on_installed_database(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr("app.payments.credentials.read_installation", installed)
     assert (await runtime_config()).payment_mode == "disabled"
 
+    async def open_preview(*_args: object) -> InstallationState:
+        return InstallationState(id=1, public_since=datetime.now(UTC))
+
+    monkeypatch.setattr("app.payments.credentials.read_installation", open_preview)
+    assert (await runtime_config()).payment_mode == "disabled"
+
     async def fresh(*_args: object) -> InstallationState:
         return InstallationState(id=1)
 

@@ -16,9 +16,10 @@ test('desktop wizard navigation sticks within the editor and recipient tabs fill
     await expect.poll(() => toolbar.evaluate(el => Math.abs(el.getBoundingClientRect().bottom - innerHeight))).toBeLessThanOrEqual(1)
   }
   await page.evaluate(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }))
-  const toolbarBox = (await toolbar.boundingBox())!
-  const editorBox = (await editor.boundingBox())!
-  expect(toolbarBox.y + toolbarBox.height).toBeLessThanOrEqual(editorBox.y + editorBox.height)
+  await expect.poll(() => toolbar.evaluate((el) => {
+    const container = el.closest('#constructor-editor')!
+    return el.getBoundingClientRect().bottom - container.getBoundingClientRect().bottom
+  })).toBeLessThanOrEqual(0)
   await toolbar.getByRole('button', { name: 'Далее', exact: true }).click()
   await expect(editor.getByLabel('Имя получателя')).toBeVisible()
 })

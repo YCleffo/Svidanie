@@ -36,7 +36,7 @@ INVOICE_TTL = timedelta(minutes=30)
 
 def enabled() -> bool:
     return bool(
-        settings.telegram_stars_enabled
+        telegram_settings().telegram_stars_enabled
         and telegram_settings().bot_enabled
         and telegram_settings().telegram_auth_enabled
         and telegram_settings().telegram_bot_token

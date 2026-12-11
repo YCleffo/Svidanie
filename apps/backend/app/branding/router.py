@@ -9,6 +9,7 @@ from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
 from app.branding.contracts import BrandingUpdate, BrandingView, LandingVideos, PublicBranding
+from app.branding.executor import Executor
 from app.branding.models import Branding
 
 router = APIRouter(prefix="/api", tags=["branding"])
@@ -75,7 +76,11 @@ async def update_branding(
         row.primary_color = payload.primaryColor
         row.description = payload.description
         row.seo_title = payload.seoTitle
-        row.contact_email = payload.contactEmail
+        if "contactEmail" in payload.model_fields_set and row.contact_email != payload.contactEmail:
+            try:
+                row.contact_email = Executor.email_format(payload.contactEmail)
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid email") from exc
         if "supportTelegram" in payload.model_fields_set:
             row.support_telegram = payload.supportTelegram
         row.media_enabled = payload.mediaEnabled

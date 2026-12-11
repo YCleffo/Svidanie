@@ -19,7 +19,9 @@ export SVIDANIE_FRONTEND_IMAGE="${SMOKE_FRONTEND_IMAGE:-svidanie-ci-frontend:lat
 export SVIDANIE_NGINX_IMAGE="${SMOKE_NGINX_IMAGE:-svidanie-ci-nginx:latest}"
 export PUBLIC_ORIGIN=https://lovrenta.example POSTGRES_DB=svidanie_installation_ci
 export BOT_ENABLED=false TELEGRAM_AUTH_ENABLED=false PAYMENT_MODE=yookassa_live
-export TELEGRAM_STARS_ENABLED=false TELEGRAM_STARS_REFUNDS_ENABLED=false SITE_INDEX_PUBLIC=false
+export TELEGRAM_PROXY_URL=
+# Even if SEO is configured, the public review phase must stay noindex.
+export TELEGRAM_STARS_ENABLED=false TELEGRAM_STARS_REFUNDS_ENABLED=false SITE_INDEX_PUBLIC=true
 export PHOTON_REVERSE_URL=disabled
 production() {
     docker compose -p "$project" --env-file infrastructure/production.env.example \
@@ -81,6 +83,29 @@ docker start "$edge" > /dev/null
 production config | grep 'published: "8077"' > /dev/null
 compose config --quiet
 compose up -d --wait --no-build --wait-timeout 180 postgres
+legacy_db=svidanie_legacy_ci
+compose exec -T postgres createdb -U svidanie "$legacy_db"
+legacy_psql() { compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -At -U svidanie -d "$legacy_db" "$@"; }
+legacy_migrate() {
+    compose run --rm --no-deps -T -e "POSTGRES_DB=$legacy_db" --entrypoint alembic backend "$@"
+}
+legacy_migrate upgrade 0049_admin_password_reset
+legacy_psql <<'SQL'
+UPDATE platform_branding SET name = 'Existing brand', contact_email = 'existing@example.invalid',
+    support_telegram = 'existing_support', revision = 41 WHERE id = 1;
+UPDATE installation_state SET completed_at = '2024-01-01T10:00:00Z',
+    payments_approved_at = '2024-01-01T10:00:00Z' WHERE id = 1;
+SQL
+legal_source='SELECT md5(string_agg(concat_ws(chr(31), id, slug, title, notice, body, effective_on, created_at, published_at), chr(30) ORDER BY id)) FROM legal_revisions'
+legacy_fingerprint=$(legacy_psql -c "$legal_source")
+legacy_migrate upgrade head
+legacy_migrate upgrade head
+legacy_migrate check
+[[ "$legacy_fingerprint" == "$(legacy_psql -c "$legal_source")" ]]
+[[ $(legacy_psql -c "SELECT public_since = completed_at FROM installation_state WHERE id = 1") == t ]]
+[[ $(legacy_psql -c "SELECT name, contact_email, support_telegram, revision, executor->>'website' FROM platform_branding WHERE id = 1") == 'Existing brand|existing@example.invalid|existing_support|41|https://lovrenta.ru' ]]
+[[ $(legacy_psql -c "SELECT count(*) FROM legal_revisions WHERE published_html IS NOT NULL OR variable_snapshot IS NOT NULL") == 0 ]]
+compose exec -T postgres dropdb -U svidanie "$legacy_db"
 compose run --rm --no-deps -T --entrypoint sh backend -ec \
     'python -m app.core.preflight && alembic upgrade head && alembic check'
 compose up -d --no-build --wait --wait-timeout 180

@@ -60,7 +60,8 @@ async function save() {
       landingVideos[key] = videoEnabled.value[key] ? source || defaultVideos[key] : null
       if (!videoEnabled.value[key] && source) hiddenLandingVideoSources[key] = source
     }
-    const body = { ...form.value, landingVideos, hiddenLandingVideoSources }
+    const { contactEmail: _contactEmail, supportTelegram: _supportTelegram, ...appearance } = form.value
+    const body = { ...appearance, landingVideos, hiddenLandingVideoSources }
     applyBranding(await $fetch<BrandingView>('/api/admin/branding', { method: 'PUT', body }))
     await refreshNuxtData('public-branding')
     saved.value = true
@@ -86,8 +87,7 @@ async function save() {
       <label class="field"><span class="field-label">Favicon (HTTPS URL или /brand/Lovrenta-transparent.svg)</span><input v-model="form.faviconUrl" class="ui-input" type="text" maxlength="500" placeholder="https://… или /brand/…"></label>
       <label class="field"><span class="field-label">SEO-заголовок</span><input v-model="form.seoTitle" class="ui-input" maxlength="120" placeholder="Название страницы в поиске"></label>
       <label class="field"><span class="field-label">Описание</span><textarea v-model="form.description" class="ui-input" maxlength="300" required rows="3" placeholder="Краткое описание сервиса" /></label>
-      <label class="field"><span class="field-label">Контактный email</span><input v-model="form.contactEmail" class="ui-input" type="email" maxlength="254" placeholder="name@example.com"></label>
-      <label class="field"><span class="field-label">Telegram поддержки (username)</span><input v-model.trim="form.supportTelegram" class="ui-input" maxlength="33" placeholder="@username" pattern="@?[A-Za-z][A-Za-z0-9_]{4,31}"></label>
+      <p class="field-hint">Email и Telegram поддержки настраиваются в разделе <NuxtLink class="back-link" to="/admin/executor">«Реквизиты исполнителя»</NuxtLink>.</p>
       <BaseSwitch v-model="form.mediaEnabled" label="Мультимедиа в конструкторе" />
       <section class="editor-content" aria-labelledby="landing-videos-heading">
         <h2 id="landing-videos-heading">Видео на лендинге</h2>

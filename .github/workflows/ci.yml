@@ -4,6 +4,11 @@ on:
   push:
   pull_request:
   workflow_dispatch:
+    inputs:
+      deploy_production:
+        description: 'Deploy this checked main release to production'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -528,7 +533,7 @@ jobs:
   deploy:
     name: Deploy production
     needs: [publish]
-    if: vars.LOVRENTA_PRODUCTION_READY == 'true' && needs.publish.outputs.nginx != ''
+    if: github.event_name == 'workflow_dispatch' && inputs.deploy_production && vars.LOVRENTA_PRODUCTION_READY == 'true' && needs.publish.outputs.nginx != ''
     environment: production
     concurrency:
       group: lovrenta-production

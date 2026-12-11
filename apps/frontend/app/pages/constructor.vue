@@ -911,6 +911,7 @@ function confirmRecoveredMedia() {
   </main>
     <Teleport v-if="reviewComplete && !saved && offerTarget" :to="offerTarget">
       <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовая оплата без списания денег.</BaseNotice>
+      <BaseNotice v-else-if="payment?.mode === 'disabled'" kind="info">Приём платежей временно недоступен. Вы можете подготовить приглашение. <NuxtLink to="/purchase" class="back-link">Тарифы и условия покупки</NuxtLink></BaseNotice>
       <p class="publication-price constructor-final-price" aria-live="polite">
         <template v-if="paymentStatus === 'pending'">Уточняем стоимость публикации…</template>
         <template v-else-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available && !payment?.premium_available">Оплата Telegram Stars пока недоступна.</template>

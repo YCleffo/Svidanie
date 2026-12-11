@@ -100,7 +100,10 @@ async def test_production_public_api_gate(
     row = state(production())
     monkeypatch.setattr(gate, "read_installation", AsyncMock(return_value=row))
     monkeypatch.setattr(admin, "read_installation", AsyncMock(return_value=row))
-    assert (await asgi_client.get("/api/installation")).json() == {"required": True}
+    assert (await asgi_client.get("/api/installation")).json() == {
+        "required": True,
+        "preview": False,
+    }
     for path in (
         "/api/identity/status",
         "/api/payments/config",
@@ -119,9 +122,17 @@ async def test_production_public_api_gate(
         403,
     )
     assert (await asgi_client.get("/api/health")).status_code == 200
-    row.completed_at = row.payments_approved_at = datetime.now(UTC)
-    assert (await asgi_client.get("/api/installation")).json() == {"required": False}
+    row.public_since = datetime.now(UTC)
+    assert (await asgi_client.get("/api/installation")).json() == {
+        "required": False,
+        "preview": True,
+    }
     assert (await asgi_client.get("/api/identity/status")).status_code == 200
+    row.completed_at = row.payments_approved_at = datetime.now(UTC)
+    assert (await asgi_client.get("/api/installation")).json() == {
+        "required": False,
+        "preview": False,
+    }
 
 
 @pytest.mark.anyio
@@ -154,6 +165,8 @@ async def test_production_payment_activation_requires_persistent_approval(
 
     async with AsyncSession() as db:
         assert configured_mode(await credentials.runtime_config(db)) == "disabled"
+        row.public_since = datetime.now(UTC)
+        assert configured_mode(await credentials.runtime_config(db)) == "disabled"
         row.completed_at = row.payments_approved_at = datetime.now(UTC)
         assert configured_mode(await credentials.runtime_config(db)) == "yookassa_live"
         monkeypatch.setattr(
@@ -167,7 +180,7 @@ async def test_production_payment_activation_requires_persistent_approval(
 @pytest.mark.anyio
 async def test_bot_watcher_stops_outdated_polling(monkeypatch: pytest.MonkeyPatch) -> None:
     row = state(production())
-    row.completed_at = row.payments_approved_at = datetime.now(UTC)
+    row.completed_at = row.payments_approved_at = row.public_since = datetime.now(UTC)
     monkeypatch.setattr(bot_main, "read_installation", AsyncMock(return_value=row))
     monkeypatch.setattr(bot_main.asyncio, "sleep", AsyncMock())
     from aiogram import Dispatcher

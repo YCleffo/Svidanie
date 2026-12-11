@@ -29,8 +29,9 @@ for (const width of [320, 800, 1280]) {
     }
     await expect(page.locator('.admin-brand .brand-icon')).toHaveCSS('width', '88px')
 
-    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(19)
+    await expect(nav.locator('a .admin-nav-motion > svg')).toHaveCount(20)
     await expect(nav.locator('a[href="/admin/setup"]')).toBeVisible()
+    await expect(nav.locator('a[href="/admin/executor"]')).toBeVisible()
     if (width >= 800) {
       await expect(nav).toHaveCSS('scrollbar-width', 'auto')
       await expect(nav).toHaveCSS('scrollbar-color', 'auto')
@@ -181,13 +182,13 @@ for (const viewport of [{ width: 320, height: 720 }, { width: 390, height: 844 }
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.navBottom + 1)
       expect(boxes.lastBottom).toBeLessThanOrEqual(boxes.footerTop)
       expect(boxes.footerBottom).toBeLessThanOrEqual(viewport.height + 1)
-      await expect(nav.getByRole('link')).toHaveCount(19)
+      await expect(nav.getByRole('link')).toHaveCount(20)
       if (collapsed) {
         const squares = await page.locator('.admin-collapse, .admin-nav a, .admin-sidebar-actions a, .admin-sidebar-actions button').evaluateAll(elements => elements.map(el => {
           const rect = el.getBoundingClientRect()
           return { width: rect.width, height: rect.height, center: rect.left + rect.width / 2 }
         }))
-        expect(squares).toHaveLength(22)
+        expect(squares).toHaveLength(23)
         for (const square of squares) {
           expect(Math.abs(square.width - square.height)).toBeLessThanOrEqual(.1)
           expect(Math.abs(square.width - squares[0]!.width)).toBeLessThanOrEqual(.1)

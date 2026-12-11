@@ -106,11 +106,13 @@ async def merchant_config(db: AsyncSession | None = None) -> Settings:
 async def runtime_config(db: AsyncSession | None = None) -> Settings:
     if settings.deployment_mode != "production":
         if settings.payment_mode == "mock":
-            # Never simulate payments on an already installed production database,
+            # Never simulate payments on a publicly launched production database,
             # even if an operator accidentally starts it with the local Compose file.
             row = await read_installation(db)
             if row is not None and (
-                row.completed_at is not None or row.payments_approved_at is not None
+                row.public_since is not None
+                or row.completed_at is not None
+                or row.payments_approved_at is not None
             ):
                 return settings.model_copy(update={"payment_mode": "disabled"})
         return await merchant_config(db)

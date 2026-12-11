@@ -1,22 +1,34 @@
 """Versioned legal documents and administrative publishing."""
 
+import hashlib
+import json
+import re
+from collections import Counter
+from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html import escape
 from html.parser import HTMLParser
+from pathlib import Path
 from typing import Annotated, Literal
 from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from pydantic import BaseModel, Field, field_validator
 from sqlalchemy import Date, DateTime, String, Text, Uuid, func, select
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.admin.audit import record
 from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
+from app.branding.executor import TYPE_LABELS, branding_row, executor_view
 from app.db import Base
+from app.payments.addons import PRODUCTS
+from app.payments.models import Tariff
 
 Slug = Literal["offer", "privacy", "cookies", "consent"]
 Actor = Annotated[AccountView, Depends(current_account)]
@@ -36,6 +48,12 @@ class LegalRevision(Base):
         DateTime(timezone=True), default=lambda: datetime.now(UTC)
     )
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    published_html: Mapped[str | None] = mapped_column(Text)
+    published_title: Mapped[str | None] = mapped_column(Text)
+    published_notice: Mapped[str | None] = mapped_column(Text)
+    variable_snapshot: Mapped[dict[str, str | None] | None] = mapped_column(
+        JSONB(none_as_null=True)
+    )
 
 
 TAGS = frozenset(
@@ -67,6 +85,7 @@ TAGS = frozenset(
     }
 )
 VOID = frozenset({"br", "hr"})
+TEXT_BOUNDARIES = TAGS - {"a", "strong", "b", "em", "i", "u", "s"}
 DROP_CONTENT = frozenset(
     {"script", "style", "iframe", "object", "embed", "svg", "math", "template"}
 )
@@ -96,11 +115,15 @@ def safe_href(value: str) -> bool:
 
 
 class LegalHTML(HTMLParser):
-    def __init__(self) -> None:
+    def __init__(self, values: Mapping[str, str | None] | None = None) -> None:
         super().__init__(convert_charrefs=True)
         self.output: list[str] = []
         self.stack: list[str] = []
         self.skipped: list[str] = []
+        self.values = values
+        self.tokens: Counter[str] = Counter()
+        self.text_parts: list[str] = []
+        self.link_tokens: set[str] = set()
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
         if self.skipped:
@@ -112,11 +135,23 @@ class LegalHTML(HTMLParser):
             return
         if tag not in TAGS:
             return
+        if tag in TEXT_BOUNDARIES:
+            self.text_parts.append("\n")
         attributes = ""
         if tag == "a":
             href = next((value for key, value in attrs if key == "href" and value), None)
+            if href:
+                self.link_tokens.update(token_ids(href))
             if href and safe_href(href):
                 attributes = f' href="{escape(href, quote=True)}" rel="noopener noreferrer"'
+        if tag in {"h2", "h3", "h4"}:
+            anchor = next((value for key, value in attrs if key == "id" and value), None)
+            if anchor and re.fullmatch(r"legal-[a-z][a-z0-9-]{0,40}", anchor):
+                attributes = f' id="{anchor}"'
+        if tag in {"th", "td"}:
+            for key, value in attrs:
+                if key in {"colspan", "rowspan"} and value and re.fullmatch(r"[1-9][0-9]?", value):
+                    attributes += f' {key}="{value}"'
         self.output.append(f"<{tag}{attributes}>")
         if tag not in VOID:
             self.stack.append(tag)
@@ -132,6 +167,8 @@ class LegalHTML(HTMLParser):
                 self.skipped.pop()
             return
         if tag in self.stack:
+            if tag in TEXT_BOUNDARIES:
+                self.text_parts.append("\n")
             while self.stack:
                 closing = self.stack.pop()
                 self.output.append(f"</{closing}>")
@@ -140,7 +177,9 @@ class LegalHTML(HTMLParser):
 
     def handle_data(self, data: str) -> None:
         if not self.skipped:
-            self.output.append(escape(data, quote=False))
+            self.tokens.update(token_keys(data))
+            self.text_parts.append(data)
+            self.output.append(escape(replace_tokens(data, self.values), quote=False))
 
     def result(self) -> str:
         self.close()
@@ -166,14 +205,18 @@ class LegalView(LegalInput):
     slug: Slug
     created_at: datetime
     published_at: datetime | None
+    published_html: str | None = None
+    published_title: str | None = None
+    published_notice: str | None = None
+    variable_snapshot: dict[str, str | None] | None = None
 
     model_config = {"from_attributes": True}
 
-    @field_validator("body")
+    @field_validator("body", "published_html")
     @classmethod
-    def safe_body(cls, value: str) -> str:
+    def safe_body(cls, value: str | None) -> str | None:
         # Historical revisions may predate the current allowlist.
-        return sanitize_html(value)
+        return sanitize_html(value) if value is not None else None
 
 
 class LegalPage(BaseModel):
@@ -181,26 +224,297 @@ class LegalPage(BaseModel):
     total: int
 
 
-@router.get("/legal/{slug}", response_model=LegalView)
-async def public_document(slug: Slug) -> LegalView:
-    async with sessions() as db:
-        item = await db.scalar(
-            select(LegalRevision)
-            .where(
-                LegalRevision.slug == slug,
-                LegalRevision.published_at.is_not(None),
-                LegalRevision.effective_on <= datetime.now(UTC).date(),
-            )
-            .order_by(
-                LegalRevision.effective_on.desc(),
-                LegalRevision.published_at.desc(),
-                LegalRevision.id.desc(),
-            )
-            .limit(1)
+class LegalContent(BaseModel):
+    title: str
+    notice: str
+    body: str
+    effective_on: date
+    legacy: bool = False
+
+
+class PublicLegalView(LegalContent):
+    id: UUID
+    slug: Slug
+    created_at: datetime
+    published_at: datetime
+
+
+class LegalVariable(BaseModel):
+    id: str
+    label: str
+    description: str
+    category: str
+    source: str
+    required: bool
+    absent: str
+    value: str | None
+
+
+class LegalPreview(BaseModel):
+    document: LegalContent
+    unknown: list[str]
+    invalid_links: list[str]
+    split_tokens: list[str]
+    missing: list[str]
+    fingerprint: str
+
+
+class PublishInput(BaseModel):
+    fingerprint: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+class HtmlInput(BaseModel):
+    body: str = Field(max_length=200000)
+
+
+@dataclass(frozen=True)
+class Variable:
+    label: str
+    description: str
+    category: str
+    source: str
+    absent: str = "Отсутствует"
+
+
+SERVICE = "Сервис и цены"
+IDENTITY = "Исполнитель"
+CONTACT = "Контакты и адреса"
+TAX = "Налоги"
+REGISTRY = {
+    "brand": Variable("Название сервиса", "Публичное название Lovrenta.", SERVICE, "branding"),
+    "tariff": Variable(
+        "Тарифы публикации", "Включённые цены в рублях на момент публикации.", SERVICE, "tariffs"
+    ),
+    "addons": Variable(
+        "Дополнительные услуги",
+        "Включённые платные правки и продления.",
+        SERVICE,
+        "tariffs",
+        "Нет доступных услуг",
+    ),
+    "legal_name": Variable(
+        "Полное наименование", "Наименование или ФИО исполнителя.", IDENTITY, "executor"
+    ),
+    "legal_short_name": Variable(
+        "Сокращённое наименование", "Краткое имя исполнителя.", IDENTITY, "executor"
+    ),
+    "legal_type": Variable(
+        "Правовая форма", "Организационно-правовая форма исполнителя.", IDENTITY, "executor"
+    ),
+    "inn": Variable("ИНН", "Идентификационный номер налогоплательщика.", IDENTITY, "executor"),
+    "ogrn": Variable(
+        "ОГРН или ОГРНИП",
+        "Регистрационный номер организации или ИП.",
+        IDENTITY,
+        "executor",
+        "Неприменимо",
+    ),
+    "kpp": Variable(
+        "КПП", "Код постановки на учёт юридического лица.", IDENTITY, "executor", "Неприменимо"
+    ),
+    "legal_address": Variable(
+        "Адрес исполнителя", "Публичный адрес исполнителя.", CONTACT, "executor"
+    ),
+    "postal_address": Variable(
+        "Почтовый адрес", "Отдельный адрес для корреспонденции.", CONTACT, "executor"
+    ),
+    "email": Variable("Электронная почта", "Общий публичный email сервиса.", CONTACT, "branding"),
+    "phone": Variable("Телефон", "Контактный номер исполнителя.", CONTACT, "executor"),
+    "support": Variable(
+        "Контакты поддержки", "Дополнительный публичный канал поддержки.", CONTACT, "executor"
+    ),
+    "support_telegram": Variable(
+        "Telegram поддержки", "Общее публичное имя пользователя Telegram.", CONTACT, "branding"
+    ),
+    "website": Variable("Сайт", "Публичный HTTPS-адрес Lovrenta.", CONTACT, "executor"),
+    "tax_regime": Variable(
+        "Налоговый режим", "Подтверждённый владельцем налоговый режим.", TAX, "executor"
+    ),
+}
+TOKEN = re.compile(r"\[\[([^\[\]\r\n]*)\]\]")
+HISTORICAL = "Значение не зафиксировано"
+TEMPLATE_TITLES: dict[Slug, str] = {
+    "offer": "Публичная оферта",
+    "privacy": "Политика обработки персональных данных",
+    "consent": "Согласие на обработку персональных данных",
+    "cookies": "Политика использования файлов cookies",
+}
+
+
+def token_ids(text: str) -> set[str]:
+    return set(token_keys(text))
+
+
+def token_keys(text: str) -> list[str]:
+    return [match.group(1).strip() for match in TOKEN.finditer(text)]
+
+
+def replace_tokens(text: str, values: Mapping[str, str | None] | None) -> str:
+    if values is None:
+        return text
+
+    def replace(match: re.Match[str]) -> str:
+        key = match.group(1).strip()
+        variable = REGISTRY.get(key)
+        if variable is None:
+            return match.group()
+        return values.get(key) or variable.absent
+
+    return TOKEN.sub(replace, text)
+
+
+def price(row: Tariff) -> str:
+    rubles, kopecks = divmod(row.amount_minor, 100)
+    integer = f"{rubles:,}".replace(",", "\u00a0")
+    return f"{row.label} — {integer}{f',{kopecks:02d}' if kopecks else ''} ₽"
+
+
+async def current_variables(
+    db: AsyncSession, *, lock: bool = False
+) -> tuple[list[LegalVariable], list[str]]:
+    brand = await branding_row(db, lock=lock)
+    executor = executor_view(brand)
+    query = select(Tariff).order_by(Tariff.id)
+    rows = {
+        row.id: row for row in await db.scalars(query.with_for_update(read=True) if lock else query)
+    }
+    addon_ids = [data[0] for data in PRODUCTS.values()]
+    values = executor.model_dump(include=set(REGISTRY))
+    values["legal_type"] = TYPE_LABELS.get(executor.legal_type) if executor.legal_type else None
+    values["support_telegram"] = (
+        f"@{executor.support_telegram}" if executor.support_telegram else None
+    )
+    values["brand"] = brand.name or "Lovrenta"
+    values["tariff"] = (
+        "; ".join(price(rows[key]) for key in (1, 6) if key in rows and rows[key].enabled) or None
+    )
+    values["addons"] = (
+        "; ".join(price(rows[key]) for key in addon_ids if key in rows and rows[key].enabled)
+        or None
+    )
+    return [
+        LegalVariable(
+            id=key,
+            label=spec.label,
+            description=spec.description,
+            category=spec.category,
+            source=spec.source,
+            required=key in executor.required_fields,
+            absent=spec.absent,
+            value=values.get(key),
         )
-        if item is None:
+        for key, spec in REGISTRY.items()
+    ], executor.missing_fields
+
+
+def render_document(
+    payload: LegalInput, values: Mapping[str, str | None], missing: list[str]
+) -> tuple[LegalPreview, dict[str, str | None]]:
+    parser = LegalHTML(values)
+    parser.feed(payload.body)
+    body = parser.result()
+    split = set(Counter(token_keys("".join(parser.text_parts))) - parser.tokens)
+    tokens = set(parser.tokens) | token_ids(payload.notice) | token_ids(payload.title)
+    document = LegalContent(
+        body=body,
+        title=replace_tokens(payload.title.strip(), values),
+        notice=replace_tokens(payload.notice.strip(), values),
+        effective_on=payload.effective_on,
+    )
+    snapshot = {key: values[key] for key in sorted(tokens & values.keys())}
+    encoded = json.dumps([document.model_dump(mode="json"), snapshot], sort_keys=True).encode()
+    return LegalPreview(
+        document=document,
+        unknown=sorted((tokens | parser.link_tokens | split) - REGISTRY.keys()),
+        invalid_links=sorted(parser.link_tokens),
+        split_tokens=sorted(split),
+        missing=missing,
+        fingerprint=hashlib.sha256(encoded).hexdigest(),
+    ), snapshot
+
+
+def published_content(item: LegalRevision) -> LegalContent:
+    if item.published_html is not None and item.published_title is not None:
+        return LegalContent(
+            title=item.published_title,
+            body=item.published_html,
+            notice=item.published_notice or "",
+            effective_on=item.effective_on,
+        )
+    historical = {key: HISTORICAL for key in REGISTRY}
+    old, used = render_document(
+        LegalInput(
+            title=item.title, notice=item.notice, body=item.body, effective_on=item.effective_on
+        ),
+        historical,
+        [],
+    )
+    return old.document.model_copy(update={"legacy": bool(used)})
+
+
+def active_revision(slug: Slug):
+    return (
+        select(LegalRevision)
+        .where(
+            LegalRevision.slug == slug,
+            LegalRevision.published_at.is_not(None),
+            LegalRevision.effective_on <= datetime.now(UTC).date(),
+        )
+        .order_by(
+            LegalRevision.effective_on.desc(),
+            LegalRevision.published_at.desc(),
+            LegalRevision.id.desc(),
+        )
+        .limit(1)
+    )
+
+
+@router.get("/legal/{slug}")
+@router.get("/legal/{slug}/revisions/{revision_id}")
+async def public_document(slug: Slug, revision_id: UUID | None = None) -> PublicLegalView:
+    query = active_revision(slug)
+    if revision_id:
+        query = query.where(LegalRevision.id == revision_id)
+    async with sessions() as db:
+        item = await db.scalar(query)
+        if item is None or item.published_at is None:
             raise HTTPException(404, "Document not published")
-        return LegalView.model_validate(item)
+        return PublicLegalView(
+            **published_content(item).model_dump(),
+            id=item.id,
+            slug=slug,
+            created_at=item.created_at,
+            published_at=item.published_at,
+        )
+
+
+@router.get("/admin/legal-variables")
+async def variables(_: Actor, response: Response) -> list[LegalVariable]:
+    response.headers["Cache-Control"] = "no-store"
+    async with sessions() as db:
+        return (await current_variables(db))[0]
+
+
+@router.get("/admin/legal/{slug}/template")
+async def commercial_template(slug: Slug, _: Actor) -> LegalInput:
+    body = (Path(__file__).with_name("legal_templates") / f"{slug}.html").read_text(
+        encoding="utf-8"
+    )
+    return LegalInput(
+        title=TEMPLATE_TITLES[slug], body=sanitize_html(body), effective_on=datetime.now(UTC).date()
+    )
+
+
+@router.post("/admin/legal-html", dependencies=[Depends(same_origin)])
+async def clean_html(payload: HtmlInput, _: Actor) -> HtmlInput:
+    return HtmlInput(body=sanitize_html(payload.body))
+
+
+@router.post("/admin/legal/{slug}/preview", dependencies=[Depends(same_origin)])
+async def preview(slug: Slug, payload: LegalInput, _: Actor) -> LegalPreview:
+    async with sessions() as db:
+        variables, missing = await current_variables(db)
+        return render_document(payload, {item.id: item.value for item in variables}, missing)[0]
 
 
 @router.get("/admin/legal/{slug}", response_model=LegalPage | list[LegalView])
@@ -232,10 +546,14 @@ async def history(
     dependencies=[Depends(same_origin)],
 )
 async def save_draft(slug: Slug, payload: LegalInput, actor: Actor) -> LegalView:
-    body = sanitize_html(payload.body)
+    parser = LegalHTML()
+    parser.feed(payload.body)
+    body = parser.result()
     title = payload.title.strip()
     if not title or not body.strip():
         raise HTTPException(422, "Document title and body are required")
+    if parser.link_tokens:
+        raise HTTPException(422, {"invalid_links": sorted(parser.link_tokens)})
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
         item = LegalRevision(
@@ -256,7 +574,9 @@ async def save_draft(slug: Slug, payload: LegalInput, actor: Actor) -> LegalView
     response_model=LegalView,
     dependencies=[Depends(same_origin)],
 )
-async def publish(slug: Slug, revision_id: UUID, actor: Actor) -> LegalView:
+async def publish(
+    slug: Slug, revision_id: UUID, actor: Actor, payload: PublishInput | None = None
+) -> LegalView:
     async with sessions() as db, db.begin():
         await verify_actor(db, actor)
         item = await db.scalar(
@@ -267,6 +587,20 @@ async def publish(slug: Slug, revision_id: UUID, actor: Actor) -> LegalView:
         if item is None:
             raise HTTPException(404, "Revision not found")
         if item.published_at is None:
+            variables, missing = await current_variables(db, lock=True)
+            result, snapshot = render_document(
+                LegalView.model_validate(item),
+                {variable.id: variable.value for variable in variables},
+                missing,
+            )
+            if result.unknown or result.invalid_links or result.split_tokens or result.missing:
+                raise HTTPException(422, result.model_dump(exclude={"document", "fingerprint"}))
+            if payload is not None and payload.fingerprint != result.fingerprint:
+                raise HTTPException(409, "Preview is stale")
+            item.published_html = result.document.body
+            item.published_title = result.document.title
+            item.published_notice = result.document.notice
+            item.variable_snapshot = snapshot
             item.published_at = datetime.now(UTC)
             record(db, actor, "legal.publish", f"{slug}:{revision_id}")
             await db.flush()

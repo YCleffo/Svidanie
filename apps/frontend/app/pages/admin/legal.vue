@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
+import LegalArticle from '~/components/layout/LegalArticle.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
+import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import type { AdminPage } from '#shared/types/admin'
-import type { LegalInput, LegalRevision, LegalSlug } from '#shared/types/legal'
+import type { LegalInput, LegalIssues, LegalPreview, LegalRevision, LegalSlug, LegalVariable } from '#shared/types/legal'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Юридические документы' })
@@ -29,6 +31,24 @@ const listError = ref('')
 const error = ref('')
 const saved = ref('')
 const publishDialog = ref(false)
+const previewDialog = ref(false)
+const previewResult = ref<LegalPreview>()
+const publishError = ref('')
+const variables = ref<LegalVariable[]>([])
+const variablesOpen = ref(false)
+const variableQuery = ref('')
+const variablesError = ref('')
+const variablesLoading = ref(false)
+const pasteBusy = ref(false)
+const groups = computed(() => {
+  const query = variableQuery.value.trim().toLocaleLowerCase('ru')
+  const result = new Map<string, LegalVariable[]>()
+  for (const variable of variables.value) {
+    if (query && ![variable.id, variable.label, variable.description].some(text => text.toLocaleLowerCase('ru').includes(query))) continue
+    result.set(variable.category, [...(result.get(variable.category) ?? []), variable])
+  }
+  return [...result.entries()]
+})
 const baseline = ref('')
 const dirty = computed(() => loaded.value && JSON.stringify(form) !== baseline.value)
 const canLeave = useUnsavedChanges(() => dirty.value)
@@ -52,6 +72,7 @@ function restoreSelection() {
   current?.addRange(selection)
 }
 function command(name: string, value?: string) {
+  if (!editor.value) return
   restoreSelection()
   document.execCommand(name, false, value)
   captureSelection()
@@ -63,10 +84,76 @@ function insertLink() {
   command('createLink', url)
   link.value = ''
 }
-function paste(event: ClipboardEvent) {
+async function paste(event: ClipboardEvent) {
   event.preventDefault()
+  if (pasteBusy.value || busy.value) return
+  const html = event.clipboardData?.getData('text/html')
   const value = event.clipboardData?.getData('text/plain') ?? ''
-  command('insertText', value)
+  if (!html) { command('insertText', value); return }
+  captureSelection()
+  const pendingSelection = selection
+  const source = form.body
+  const target = editor.value
+  pasteBusy.value = true
+  let safe = ''
+  try { safe = (await $fetch<{ body: string }>('/api/admin/legal-html', { method: 'POST', body: { body: html } })).body }
+  catch { /* Fall back to inserting the clipboard's plain text. */ }
+  finally { pasteBusy.value = false }
+  if (target !== editor.value || source !== form.body || document.activeElement !== target) return
+  selection = pendingSelection
+  command(safe ? 'insertHTML' : 'insertText', safe || value)
+}
+async function loadVariables() {
+  if (variablesLoading.value) return
+  variablesError.value = ''; variablesLoading.value = true
+  try { variables.value = await $fetch<LegalVariable[]>('/api/admin/legal-variables') }
+  catch { variablesError.value = 'Не удалось получить переменные. Закройте список и попробуйте снова.' }
+  finally { variablesLoading.value = false }
+}
+function toggleVariables() {
+  variablesOpen.value = !variablesOpen.value
+  if (variablesOpen.value) void loadVariables()
+}
+function insertVariable(variable: LegalVariable) {
+  variablesOpen.value = false
+  command('insertText', '[[' + variable.id + ']]')
+}
+function issueText(issues: Partial<LegalIssues>) {
+  return [
+    issues.unknown?.length && 'Неизвестные переменные: ' + issues.unknown.join(', ') + '.',
+    issues.invalid_links?.length && 'Переменные можно вставлять в текст, но не в адрес ссылки.',
+    issues.split_tokens?.length && 'Форматирование разделило переменную. Вставьте её целиком: ' + issues.split_tokens.join(', ') + '.',
+    issues.missing?.length && 'Заполните или исправьте реквизиты: ' + issues.missing.map(key => variables.value.find(item => item.id === key)?.label ?? key).join(', ') + '.',
+  ].filter(Boolean).join(' ')
+}
+async function check(publishing = false) {
+  if (busy.value || !form.title || !form.body || !form.effective_on) return
+  const trigger = document.activeElement
+  let checked = false
+  busy.value = true; error.value = ''; publishError.value = ''
+  try {
+    const result = await $fetch<LegalPreview>('/api/admin/legal/' + slug.value + '/preview', { method: 'POST', body: { ...form } })
+    previewResult.value = result
+    checked = true
+  } catch { error.value = 'Не удалось проверить документ. Проверьте поля и размер текста.' }
+  finally { busy.value = false }
+  if (!checked || !previewResult.value) return
+  await nextTick()
+  if (trigger instanceof HTMLElement && trigger.isConnected) trigger.focus({ preventScroll: true })
+  if (publishing && !issueText(previewResult.value)) publishDialog.value = true
+  else previewDialog.value = true
+}
+async function useTemplate() {
+  if (busy.value || !canLeave()) return
+  busy.value = true; error.value = ''; saved.value = ''
+  try {
+    const template = await $fetch<LegalInput>('/api/admin/legal/' + slug.value + '/template')
+    selected.value = null
+    Object.assign(form, template)
+    if (editor.value) editor.value.innerHTML = template.body
+    selection = null
+  } catch { error.value = 'Не удалось загрузить шаблон.' }
+  finally { busy.value = false }
 }
 function formatDate(value: string) { return new Date(value).toLocaleString('ru-RU') }
 function chooseRevision(item: LegalRevision, force = false) {
@@ -115,6 +202,7 @@ async function changeDocument(value: LegalSlug) {
   if (busy.value || value === slug.value) return
   if (!canLeave()) return
   slug.value = value; offset.value = 0; loaded.value = false; selected.value = null; history.value = []; total.value = 0
+  variablesOpen.value = false
   saved.value = ''; error.value = ''
   await load()
 }
@@ -127,27 +215,38 @@ async function save() {
     chooseRevision(item, true)
     saved.value = 'Новая редакция сохранена как черновик.'
     await loadHistory()
-  } catch { error.value = 'Не удалось сохранить черновик. Проверьте поля и размер текста.' }
+  } catch (caught) {
+    const detail = (caught as { data?: { detail?: Partial<LegalIssues> } }).data?.detail
+    error.value = (detail && issueText(detail)) || 'Не удалось сохранить черновик. Проверьте поля и размер текста.'
+  }
   finally { busy.value = false }
 }
 async function publish() {
-  if (!selected.value || selected.value.published_at || dirty.value || busy.value) return
-  busy.value = true; error.value = ''; saved.value = ''
+  if (!selected.value || selected.value.published_at || dirty.value || busy.value || !previewResult.value) return
+  busy.value = true; error.value = ''; saved.value = ''; publishError.value = ''
   try {
-    const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value + '/' + selected.value.id + '/publish', { method: 'POST' })
+    const item = await $fetch<LegalRevision>('/api/admin/legal/' + slug.value + '/' + selected.value.id + '/publish', { method: 'POST', body: { fingerprint: previewResult.value.fingerprint } })
     history.value = history.value.map(row => row.id === item.id ? item : row)
     chooseRevision(item, true)
     publishDialog.value = false
     saved.value = 'Редакция опубликована.'
-  } catch { error.value = 'Не удалось опубликовать редакцию.' }
+  } catch (caught) {
+    const result = caught as { statusCode?: number, data?: { detail?: Partial<LegalIssues> } }
+    const detail = result.data?.detail
+    publishError.value = result.statusCode === 409
+      ? 'Значения изменились. Закройте окно и проверьте документ ещё раз.'
+      : (detail && issueText(detail)) || 'Не удалось опубликовать редакцию.'
+  }
   finally { busy.value = false }
 }
-onMounted(() => load())
+onMounted(() => { void load(); void loadVariables() })
+onMounted(() => document.addEventListener('selectionchange', captureSelection))
+onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSelection))
 </script>
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Юридические документы" :refresh="load" :refreshing="busy" refresh-label="Обновить" />
+    <AdminPageHeader title="Юридические документы" description="Готовьте черновики и публикуйте отдельные неизменяемые редакции." :refresh="load" :refreshing="busy" refresh-label="Обновить" />
     <div class="legal-tabs">
       <BaseButton v-for="item in documents" :key="item.slug" variant="secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</BaseButton>
     </div>
@@ -157,6 +256,10 @@ onMounted(() => load())
     <BaseNotice v-if="saved" kind="success">{{ saved }}</BaseNotice>
     <p v-if="busy" role="status">Обработка…</p>
     <section v-if="loaded" class="editor-panel editor-content legal-editor" :inert="busy">
+      <div class="legal-actions">
+        <BaseButton variant="secondary" @click="useTemplate">Загрузить коммерческий шаблон</BaseButton>
+        <NuxtLink class="back-link" to="/admin/executor">Реквизиты исполнителя</NuxtLink>
+      </div>
       <label class="field">Заголовок<input v-model="form.title" class="ui-input" maxlength="200" placeholder="Название документа"></label>
       <label class="field">Дата вступления в силу<input v-model="form.effective_on" class="ui-input" type="date"></label>
       <label class="field">Предупреждение / статус документа<textarea v-model="form.notice" class="ui-input" rows="3" maxlength="4000" placeholder="Дополнительная информация (необязательно)" /></label>
@@ -176,12 +279,28 @@ onMounted(() => load())
           <button type="button" @mousedown.prevent @click="command('undo')">Отменить</button>
         </div>
         <div class="legal-link"><input v-model="link" class="ui-input" placeholder="https://…" aria-label="Адрес ссылки"><button type="button" class="ui-button ui-button--secondary" @click="insertLink">Вставить ссылку</button></div>
-        <div ref="editor" class="legal-rich-editor" contenteditable="true" role="textbox" aria-label="Текст документа" aria-multiline="true" @input="updateBody" @keyup="captureSelection" @mouseup="captureSelection" @blur="captureSelection" @paste="paste" @drop.prevent />
-        <small>Доступны переменные [[brand]], [[tariff]], [[addons]] — значения подставляются из настроек сервиса.</small>
+        <BaseButton variant="secondary" :aria-expanded="variablesOpen" aria-controls="legal-variables" @mousedown.prevent @click="toggleVariables">Вставить переменную</BaseButton>
+        <div v-if="variablesOpen" id="legal-variables" class="legal-variables">
+          <BaseField v-model="variableQuery" label="Поиск переменных" placeholder="Например, ИНН" />
+          <p v-if="variablesLoading" role="status">Загружаем переменные…</p>
+          <BaseNotice v-else-if="variablesError" kind="error">{{ variablesError }}</BaseNotice>
+          <p v-else-if="!groups.length">Ничего не найдено.</p>
+          <section v-for="[category, items] in groups" :key="category">
+            <h3>{{ category }}</h3>
+            <ul>
+              <li v-for="variable in items" :key="variable.id">
+                <BaseButton variant="secondary" :title="variable.description" @mousedown.prevent @click="insertVariable(variable)">{{ variable.label }}</BaseButton>
+                <span><code>[[{{ variable.id }}]]</code> · {{ variable.value ?? (variable.required ? 'Нужно заполнить' : variable.absent) }}</span>
+              </li>
+            </ul>
+          </section>
+        </div>
+        <div ref="editor" class="legal-rich-editor" contenteditable="true" role="textbox" aria-label="Текст документа" aria-multiline="true" :aria-busy="pasteBusy" @input="updateBody" @paste="paste" @drop.prevent />
       </div>
       <div class="legal-actions ui-action-group">
         <BaseButton :disabled="busy || !form.title || !form.effective_on" @click="save">Сохранить черновик</BaseButton>
-        <BaseButton variant="secondary" :disabled="busy || dirty || !selected || !!selected.published_at" @click="publishDialog = true">Опубликовать редакцию</BaseButton>
+        <BaseButton variant="secondary" :disabled="busy || pasteBusy || !form.body" @click="check()">Предпросмотр и проверка</BaseButton>
+        <BaseButton variant="secondary" :disabled="busy || pasteBusy || dirty || !selected || !!selected.published_at" @click="check(true)">Опубликовать редакцию</BaseButton>
         <NuxtLink :to="'/' + slug" target="_blank">Публичная страница ↗</NuxtLink>
       </div>
     </section>
@@ -190,18 +309,38 @@ onMounted(() => load())
       <p v-if="!busy && !listError && !history.length">Редакций пока нет.</p>
       <article v-for="item in history" :key="item.id" class="admin-record">
         <div><strong>{{ item.title }}</strong><small>{{ formatDate(item.created_at) }} · {{ item.published_at ? 'Опубликована' : 'Черновик' }} · с {{ item.effective_on }}</small></div>
-        <BaseButton variant="secondary" :disabled="busy" @click="chooseRevision(item)">Открыть</BaseButton>
+        <div class="legal-actions">
+          <BaseButton variant="secondary" :disabled="busy" @click="chooseRevision(item)">Открыть</BaseButton>
+          <NuxtLink v-if="item.published_at && item.effective_on <= new Date().toISOString().slice(0, 10)" :to="{ path: '/' + slug, query: { revision: item.id } }" target="_blank">Опубликованный текст ↗</NuxtLink>
+        </div>
       </article>
       <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="busy || !!listError" label="Страницы редакций" @change="offset = $event.offset; pageSize = $event.limit; load()" />
     </section>
     <BaseDialog v-model="publishDialog" title="Публикация редакции" :close-disabled="busy">
       <p>Опубликовать выбранную редакцию с датой вступления в силу {{ form.effective_on }}?</p>
-      <BaseButton :loading="busy" @click="publish">Подтвердить</BaseButton>
-      <BaseButton variant="secondary" :disabled="busy" @click="publishDialog = false">Отмена</BaseButton>
+      <BaseNotice v-if="publishError" kind="error">{{ publishError }}</BaseNotice>
+      <template #footer>
+        <BaseButton :loading="busy" @click="publish">Подтвердить</BaseButton>
+        <BaseButton variant="secondary" :disabled="busy" @click="publishDialog = false">Отмена</BaseButton>
+      </template>
+    </BaseDialog>
+    <BaseDialog v-model="previewDialog" title="Предпросмотр и проверка" size="wide">
+      <template v-if="previewResult">
+        <BaseNotice v-if="issueText(previewResult)" kind="error">{{ issueText(previewResult) }} <NuxtLink v-if="previewResult.missing.length" class="back-link" to="/admin/executor">Реквизиты исполнителя</NuxtLink></BaseNotice>
+        <BaseNotice v-else kind="success">Проверка пройдена. При публикации значения будут зафиксированы.</BaseNotice>
+        <LegalArticle :document="previewResult.document" />
+      </template>
     </BaseDialog>
   </main>
 </template>
 
 <style scoped>
 .legal-tabs,.legal-tools,.legal-actions,.legal-link{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:12px}.legal-tabs button[aria-pressed=true]{border-color:var(--brand-primary);color:var(--brand-primary)}.legal-editor{margin-block:16px}.legal-tools button{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:var(--surface);cursor:pointer}.legal-link input{flex:1;min-width:160px}.legal-rich-editor{min-height:320px;max-height:65dvh;overflow:auto;border:1px solid var(--line);border-radius:12px;padding:16px;background:var(--surface);line-height:1.65;overflow-wrap:anywhere}.legal-rich-editor :deep(h2){font-size:1.3rem;font-weight:750;margin:16px 0 6px}.legal-rich-editor :deep(h3){font-size:1.1rem;font-weight:700}.legal-rich-editor :deep(ul){list-style:disc;padding-left:22px}.legal-rich-editor :deep(ol){list-style:decimal;padding-left:22px}.legal-rich-editor :deep(table){width:100%;border-collapse:collapse}.legal-rich-editor :deep(th),.legal-rich-editor :deep(td){border:1px solid var(--line);padding:6px}.legal-rich-editor :deep(a){text-decoration:underline;color:var(--brand-primary)}
+</style>
+<style scoped>
+.legal-variables{max-height:min(480px,54dvh);overflow:auto;border:1px solid var(--line);border-radius:var(--ui-control-radius);padding:12px;display:grid;gap:12px}
+.legal-variables h3{font-weight:750;margin-bottom:6px}
+.legal-variables ul{display:grid;gap:6px}
+.legal-variables li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;overflow-wrap:anywhere}
+.legal-variables li span{color:var(--muted);font-size:.875rem;min-width:0}
 </style>

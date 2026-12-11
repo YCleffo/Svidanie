@@ -12,6 +12,7 @@ from app.config import Settings, settings
 from app.core.installation import (
     installation_required,
     mark_polling_ready,
+    public_setup_required,
     read_installation,
     telegram_config,
     telegram_context,
@@ -76,7 +77,11 @@ def webapp_url(config: Settings) -> str:
 
 
 async def watch_revision(
-    dispatcher: Dispatcher, revision: int, changed: asyncio.Event | None = None
+    dispatcher: Dispatcher,
+    revision: int,
+    changed: asyncio.Event | None = None,
+    *,
+    awaiting_payments: bool = False,
 ) -> None:
     while True:
         await asyncio.sleep(5)
@@ -85,7 +90,12 @@ async def watch_revision(
         except Exception:
             logger.warning("Installation state temporarily unavailable")
             continue
-        if row is None or installation_required(row) or row.telegram_revision != revision:
+        if (
+            row is None
+            or public_setup_required(row)
+            or row.telegram_revision != revision
+            or installation_required(row) != awaiting_payments
+        ):
             if changed is not None:
                 changed.set()
             await dispatcher.stop_polling()
@@ -100,7 +110,11 @@ def create_dispatcher() -> Dispatcher:
 
 
 async def run_configured(
-    config: Settings, revision: int = 0, dispatcher: Dispatcher | None = None
+    config: Settings,
+    revision: int = 0,
+    dispatcher: Dispatcher | None = None,
+    *,
+    awaiting_payments: bool = False,
 ) -> bool:
     if not config.telegram_bot_token:
         raise RuntimeError("Telegram bot credential missing")
@@ -127,7 +141,13 @@ async def run_configured(
             asyncio.create_task(history_loop(bot)),
         ]
         if revision:
-            tasks.append(asyncio.create_task(watch_revision(dispatcher, revision, changed)))
+            tasks.append(
+                asyncio.create_task(
+                    watch_revision(
+                        dispatcher, revision, changed, awaiting_payments=awaiting_payments
+                    )
+                )
+            )
         try:
             await run_polling(dispatcher, bot, shutdown_timeout=20 if revision else None)
         finally:
@@ -166,7 +186,7 @@ async def production_loop() -> None:
         try:
             row = await read_installation()
             config = telegram_config(row)
-            required = installation_required(row)
+            required = public_setup_required(row)
             set_bot_health_mode("setup" if required else "active")
             if required:
                 pulse("setup")
@@ -179,7 +199,12 @@ async def production_loop() -> None:
                 reset(BOT)
                 context = telegram_context.set(config)
                 try:
-                    restart = await run_configured(config, row.telegram_revision, dispatcher)
+                    restart = await run_configured(
+                        config,
+                        row.telegram_revision,
+                        dispatcher,
+                        awaiting_payments=installation_required(row),
+                    )
                     if not restart:
                         return
                 finally:
