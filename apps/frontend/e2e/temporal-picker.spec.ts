@@ -1,18 +1,40 @@
 import { goToPreference, finishPreferences } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
-import { expect, test, type Locator } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 
 test.use({ timezoneId: 'UTC' })
+
+async function deferWheelResize(page: Page) {
+  await page.addInitScript(() => {
+    const Native = window.ResizeObserver
+    window.ResizeObserver = class extends Native {
+      constructor(callback: ResizeObserverCallback) {
+        super((entries, observer) => {
+          const target = entries[0]?.target
+          if (entries.length !== 1 || !target?.classList.contains('time-wheel')) {
+            callback(entries, observer)
+            return
+          }
+          target.addEventListener('release-test-wheel-resize', () => callback(entries, observer), { once: true })
+          target.setAttribute('data-test-resize-deferred', 'true')
+        })
+      }
+    }
+  })
+}
 
 async function selectWheelOption(picker: Locator, group: string, label: string) {
   const wheel = picker.getByRole('group', { name: group, exact: true })
   const option = wheel.getByRole('button', { name: label, exact: true })
-  // Select through the scroll wheel, then wait for its snap to update the value.
+  await expect(wheel).toHaveAttribute('data-test-resize-deferred', 'true')
+  // Reproduce the ordering in which the first resize reaches an already
+  // scrolled wheel, then confirm the real scroll snaps to the selected value.
   await option.evaluate(el => {
     const row = el as HTMLButtonElement
     const track = row.parentElement!
     const first = track.firstElementChild as HTMLButtonElement
     track.scrollTop = row.offsetTop - first.offsetTop
+    track.dispatchEvent(new Event('release-test-wheel-resize'))
   })
   await expect(option).toHaveAttribute('aria-pressed', 'true')
 }
@@ -21,6 +43,7 @@ for (const width of [320, 1280]) {
   test('shared calendar and time controls in recipient and opening editor at ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await page.clock.setFixedTime(new Date('2026-12-20T12:00:00Z'))
+    await deferWheelResize(page)
     await page.goto('/constructor?category=meeting')
     await page.getByRole('button', { name: 'Далее' }).click()
     const editor = page.locator('.opening-editor')

@@ -47,11 +47,19 @@ function keys(event: KeyboardEvent) {
 }
 watch(wheel, (element, _, onCleanup) => {
   if (!element) return
-  // A wheel can mount inside a hidden popover. Center once it has a layout box.
-  const observer = new ResizeObserver(center)
+  const track = element
+  let wasVisible = false
+  function centerOnReveal() {
+    const visible = track.clientHeight > 0
+    // The first resize of a popover may arrive after the wheel has already
+    // been scrolled. Align an untouched wheel, but don't undo that input.
+    if (visible && !wasVisible && track.scrollTop === 0) center()
+    wasVisible = visible
+  }
+  const observer = new ResizeObserver(centerOnReveal)
   observer.observe(element)
   onCleanup(() => observer.disconnect())
-  center()
+  centerOnReveal()
 }, { flush: 'post' })
 watch([() => props.value, () => props.values.join(',')], center, { flush: 'post' })
 onBeforeUnmount(() => { if (settle) clearTimeout(settle) })
