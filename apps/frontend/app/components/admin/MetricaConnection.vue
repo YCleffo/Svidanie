@@ -36,6 +36,7 @@ function errorMessage(caught: unknown, invalid: string) {
   if (statusCode === 409 && (detail === 'Yandex rejected the OAuth grant' || detail === 'Start a new OAuth connection')) return 'Код авторизации недействителен или истёк. Подключите Яндекс и получите новый код.'
   if (statusCode === 409 && detail === 'Metrica read permission was not granted') return 'В OAuth-приложении требуется разрешение metrika:read. Добавьте его и подключите Яндекс заново.'
   if (statusCode === 409) return 'Подключение или права счётчика требуют проверки. При необходимости подключитесь заново.'
+  if (statusCode === 422 && detail === 'Invalid OAuth client secret') return 'В Client Secret нет ключа или остались недопустимые символы. Скопируйте значение из поля Client Secret в Яндекс OAuth.'
   if (statusCode === 422) return invalid
   if (statusCode === 503) return 'Настройки OAuth или серверное хранилище недоступны.'
   if (statusCode === 401 && detail === 'Invalid credentials') return 'Введите текущий пароль администратора Lovrenta.'
@@ -64,9 +65,10 @@ async function initialize(force = false) {
 async function saveOAuth() {
   await run(async () => {
     const body = { client_id: clientId.value.trim(), client_secret: clientSecret.value.trim(), password: password.value }
-    clientSecret.value = ''; password.value = ''
+    password.value = ''
     try {
       status.value = await $fetch<MetricaStatus>(api + '/oauth', { method: 'PUT', body })
+      clientSecret.value = ''
       editing.value = false; counters.value = []; selectedCounter.value = ''; oauthUrl.value = ''; code.value = ''
       info.value = 'Ключи сохранены. Подключите Яндекс.'
     } finally { body.client_secret = ''; body.password = '' }

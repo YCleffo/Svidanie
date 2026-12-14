@@ -8,6 +8,7 @@ from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import Annotated, cast
+from unicodedata import category
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -424,7 +425,12 @@ async def save_oauth(
 ) -> Status:
     response.headers["Cache-Control"] = "no-store"
     vault()
-    secret = payload.client_secret.get_secret_value().strip()
+    # OAuth secrets are ASCII tokens. Remove whitespace and formatting marks from pasted values.
+    secret = "".join(
+        char
+        for char in payload.client_secret.get_secret_value()
+        if not char.isspace() and category(char) != "Cf"
+    )
     if not secret or not all("!" <= char <= "~" for char in secret):
         raise HTTPException(422, "Invalid OAuth client secret")
     verified = await reauthenticate(request, payload.password)

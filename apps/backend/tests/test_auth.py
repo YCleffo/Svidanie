@@ -24,6 +24,9 @@ def test_session_token() -> None:
 @pytest.mark.anyio
 async def test_anonymous_and_cross_origin(asgi_client: httpx.AsyncClient) -> None:
     assert (await asgi_client.get("/api/auth/me")).status_code == 401
+    session = await asgi_client.get("/api/auth/session")
+    assert session.status_code == 200 and session.json() is None
+    assert session.headers["Cache-Control"] == "no-store"
     assert (
         await asgi_client.post("/api/auth/login", json={"login": "test", "password": "test"})
     ).status_code == 403

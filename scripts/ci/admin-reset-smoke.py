@@ -62,6 +62,8 @@ async def main() -> None:
         issued = result.json()["temporary_password"]
         assert result.json()["delivery"] == "screen"
         assert (await target.get("/api/auth/me")).status_code == 401
+        session = await target.get("/api/auth/session")
+        assert session.status_code == 200 and session.json() is None
         assert (
             await target.post(
                 "/api/auth/login", json={"login": "recovery-target", "password": issued}
@@ -113,6 +115,8 @@ async def main() -> None:
                 "/api/auth/login", json={"login": "recovery-target", "password": issued_again}
             )
         ).is_success
+        session = await target.get("/api/auth/session")
+        assert session.status_code == 200 and session.json()["must_change_password"]
         assert (
             await target.post(
                 "/api/auth/change-password",

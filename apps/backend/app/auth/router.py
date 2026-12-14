@@ -143,6 +143,17 @@ async def me(
     return account
 
 
+@router.get("/session")
+async def login_session(request: Request, response: Response) -> AccountView | None:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await session_account(request)
+    except HTTPException as exc:
+        if exc.status_code in {401, 403}:
+            return None
+        raise
+
+
 @router.post("/change-password", dependencies=[Depends(same_origin)])
 async def change_password(
     payload: PasswordChange, request: Request, response: Response

@@ -62,6 +62,7 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/admin/community/{kind}/{item_id}",
         "/api/auth/login",
         "/api/auth/me",
+        "/api/auth/session",
         "/api/auth/logout",
         "/api/auth/change-password",
         "/api/auth/telegram",

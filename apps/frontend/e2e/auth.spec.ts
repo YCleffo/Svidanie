@@ -1,5 +1,19 @@
 import { expect, test } from '@playwright/test'
 
+test('login page checks for a session without requesting a protected endpoint', async ({ page }) => {
+  const protectedRequests: string[] = []
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === '/api/auth/me') protectedRequests.push(request.url())
+  })
+  const session = page.waitForResponse(response => new URL(response.url()).pathname === '/api/auth/session')
+  await page.goto('/admin/login')
+  const response = await session
+  expect(response.status()).toBe(200)
+  expect(await response.json()).toBeNull()
+  await expect(page.getByRole('button', { name: 'Войти' })).toBeEnabled()
+  expect(protectedRequests).toEqual([])
+})
+
 test('anonymous admin access is denied', async ({ page, request }) => {
   expect((await request.get('/api/auth/me')).status()).toBe(401)
   await page.goto('/admin')

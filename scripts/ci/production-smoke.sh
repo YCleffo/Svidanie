@@ -137,6 +137,7 @@ for origin in http://lovrenta.example https://www.lovrenta.example; do
         '308 https://lovrenta.example/path?q=a%2Bb' ]]
 done
 request --fail "$PUBLIC_ORIGIN/api/installation" | grep -q '"required":true'
+[[ $(request --fail "$PUBLIC_ORIGIN/api/auth/session") == null ]]
 [[ $(status "$PUBLIC_ORIGIN/api/payments/config") == 503 ]]
 [[ $(status "$PUBLIC_ORIGIN/constructor") == 302 ]]
 request --fail "$PUBLIC_ORIGIN/setup" | grep 'Lovrenta' > /dev/null

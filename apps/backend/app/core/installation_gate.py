@@ -20,6 +20,7 @@ PUBLIC_SETUP_PATHS = frozenset(
         "/api/ready",
         "/api/auth/login",
         "/api/auth/me",
+        "/api/auth/session",
         "/api/auth/logout",
         "/api/auth/change-password",
         "/api/branding",

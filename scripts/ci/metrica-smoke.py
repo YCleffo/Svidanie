@@ -110,7 +110,7 @@ async def main() -> None:
         assert initial.json()["vault_available"]
         payload = {
             "client_id": " synthetic-client\n",
-            "client_secret": " synthetic-secret\t",
+            "client_secret": "\ufeff synthetic\u200b- \t\n\u00a0sec\u200eret\r ",
             "password": login["password"],
         }
         assert (await client.put(prefix + "/oauth", json=payload)).status_code == 403
@@ -121,10 +121,12 @@ async def main() -> None:
                 headers=headers,
             )
         ).status_code == 401
-        rejected = await client.put(
-            prefix + "/oauth", json={**payload, "client_secret": "bad secret"}, headers=headers
-        )
-        assert rejected.status_code == 422 and "bad secret" not in rejected.text
+        for value in ("bad-секрет", " \u200b\t", "bad\x00secret"):
+            rejected = await client.put(
+                prefix + "/oauth", json={**payload, "client_secret": value}, headers=headers
+            )
+            assert rejected.status_code == 422
+            assert rejected.json() == {"detail": "Invalid OAuth client secret"}
         saved = await client.put(prefix + "/oauth", json=payload, headers=headers)
         assert saved.status_code == 200, saved.status_code
         assert saved.json()["configured"] and saved.json()["client_id"] == "synthetic-client"

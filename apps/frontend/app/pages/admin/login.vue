@@ -31,10 +31,12 @@ onMounted(async () => {
   try { setupRequired.value = (await $fetch<InstallationPublic>('/internal/installation', { retry: 0 })).required }
   catch { setupRequired.value = true }
   try {
-    const account = await $fetch<AccountView>('/api/auth/me', { retry: 0 })
-    forcedChange.value = !!account.must_change_password
-    if (forcedChange.value) login.value = account.login
-  } catch { /* no session */ }
+    const account = await $fetch<AccountView | null>('/api/auth/session', { retry: 0 })
+    if (account?.must_change_password) {
+      forcedChange.value = true
+      login.value = account.login
+    }
+  } catch { /* The login form can still submit if the session check is unavailable. */ }
   ready.value = true
 })
 

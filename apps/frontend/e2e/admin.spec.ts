@@ -144,7 +144,7 @@ test('temporary administrator login requires password change before navigation',
   const temporary = crypto.randomUUID()
   const replacement = crypto.randomUUID()
   let session = false
-  await page.route('**/api/auth/me', route => session ? route.fulfill({ json: { id: 'temp', login: 'secondary', role: 'admin', must_change_password: true } }) : route.fulfill({ status: 401, json: { detail: 'Unauthenticated' } }))
+  await page.route('**/api/auth/session', route => route.fulfill({ json: session ? { id: 'temp', login: 'secondary', role: 'admin', must_change_password: true } : null }))
   await page.route('**/api/auth/login', route => {
     session = true
     return route.fulfill({ json: { id: 'temp', login: 'secondary', role: 'admin', must_change_password: true } })
