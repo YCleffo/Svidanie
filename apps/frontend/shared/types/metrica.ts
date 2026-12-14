@@ -6,6 +6,7 @@ export interface MetricaStatus {
   pending: boolean
   counter_id: string | null
   expires_at: string | null
+  can_refresh: boolean
 }
 export interface MetricaCounter {
   id: number

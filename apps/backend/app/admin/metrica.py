@@ -8,7 +8,6 @@ from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
 from typing import Annotated, cast
-from unicodedata import category
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -110,6 +109,7 @@ class Status(BaseModel):
     pending: bool
     counter_id: str | None
     expires_at: datetime | None
+    can_refresh: bool
 
 
 class ConnectView(BaseModel):
@@ -125,7 +125,7 @@ class OAuthInput(BaseModel):
             strip_whitespace=True, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"
         ),
     ]
-    client_secret: SecretStr = Field(min_length=1, max_length=512)
+    client_secret: Annotated[SecretStr, Field(max_length=512)] | None = None
     password: SecretStr = Field(min_length=1, max_length=128)
 
 
@@ -217,8 +217,10 @@ def vault_available() -> bool:
 
 def oauth_credentials(row: MetricaIntegration) -> tuple[str, str]:
     if row.oauth_client_id is not None or row.oauth_client_secret is not None:
-        if not row.oauth_client_id or not row.oauth_client_secret:
+        if not row.oauth_client_id:
             raise HTTPException(503, "Metrica OAuth is not configured")
+        if row.oauth_client_secret is None:
+            return row.oauth_client_id, ""
         try:
             client_id, secret = decrypt(row.oauth_client_secret).split(":", 1)
         except ValueError:
@@ -232,17 +234,9 @@ def oauth_credentials(row: MetricaIntegration) -> tuple[str, str]:
 def require_config(row: MetricaIntegration) -> tuple[str, str]:
     vault()
     client_id, secret = oauth_credentials(row)
-    if not client_id or not secret:
+    if not client_id:
         raise HTTPException(503, "Metrica OAuth is not configured")
     return client_id, secret
-
-
-def configured(row: MetricaIntegration) -> bool:
-    try:
-        require_config(row)
-    except HTTPException:
-        return False
-    return True
 
 
 def encrypt(value: str) -> str:
@@ -278,7 +272,12 @@ async def integration(db: AsyncSession, lock: bool = False) -> MetricaIntegratio
 
 
 def status_of(row: MetricaIntegration, owner: str) -> Status:
-    ready = configured(row)
+    try:
+        _, secret = require_config(row)
+    except HTTPException:
+        ready, secret = False, ""
+    else:
+        ready = True
     return Status(
         configured=ready,
         vault_available=vault_available(),
@@ -292,6 +291,7 @@ def status_of(row: MetricaIntegration, owner: str) -> Status:
         ),
         counter_id=row.counter_id,
         expires_at=row.expires_at,
+        can_refresh=bool(secret and row.refresh),
     )
 
 
@@ -369,16 +369,10 @@ async def request_json[T: BaseModel](
 
 async def exchange_token(row: MetricaIntegration, form: dict[str, str]) -> TokenResponse:
     client_id, secret = require_config(row)
-    return await request_json(
-        "POST",
-        TOKEN_URL,
-        TokenResponse,
-        form={
-            **form,
-            "client_id": client_id,
-            "client_secret": secret,
-        },
-    )
+    form = {**form, "client_id": client_id}
+    if secret:
+        form["client_secret"] = secret
+    return await request_json("POST", TOKEN_URL, TokenResponse, form=form)
 
 
 def store_token(
@@ -397,16 +391,19 @@ def store_token(
 async def credentials() -> tuple[str, str | None]:
     async with sessions() as db, db.begin():
         row = await integration(db, lock=True)
-        require_config(row)
+        _, secret = require_config(row)
         if not row.access:
             raise HTTPException(409, "Metrica is not connected")
-        if row.expires_at is None or row.expires_at <= datetime.now(UTC) + timedelta(seconds=60):
-            if not row.refresh:
+        now = datetime.now(UTC)
+        expires_at = row.expires_at
+        if expires_at is None or expires_at <= now + timedelta(seconds=60):
+            if row.refresh and secret:
+                refreshed = await exchange_token(
+                    row, {"grant_type": "refresh_token", "refresh_token": decrypt(row.refresh)}
+                )
+                store_token(row, refreshed, preserve_refresh=True)
+            elif expires_at is None or expires_at <= now:
                 raise HTTPException(409, "Metrica token expired; reconnect")
-            refreshed = await exchange_token(
-                row, {"grant_type": "refresh_token", "refresh_token": decrypt(row.refresh)}
-            )
-            store_token(row, refreshed, preserve_refresh=True)
         if not row.access:
             raise HTTPException(409, "Metrica is not connected")
         return decrypt(row.access), row.counter_id
@@ -425,21 +422,18 @@ async def save_oauth(
 ) -> Status:
     response.headers["Cache-Control"] = "no-store"
     vault()
-    # OAuth secrets are ASCII tokens. Remove whitespace and formatting marks from pasted values.
-    secret = "".join(
-        char
-        for char in payload.client_secret.get_secret_value()
-        if not char.isspace() and category(char) != "Cf"
-    )
-    if not secret or not all("!" <= char <= "~" for char in secret):
-        raise HTTPException(422, "Invalid OAuth client secret")
+    secret = payload.client_secret.get_secret_value().strip() if payload.client_secret else ""
     verified = await reauthenticate(request, payload.password)
+    try:
+        encrypted_secret = encrypt(payload.client_id + ":" + secret) if secret else None
+    except UnicodeEncodeError:
+        raise HTTPException(422, "OAuth client secret cannot be encoded") from None
     async with sessions() as db, db.begin():
         await verify_account(db, request, verified)
         row = await integration(db, lock=True)
         # Changing the OAuth client invalidates the previous grant and pending PKCE exchange.
         row.oauth_client_id = payload.client_id
-        row.oauth_client_secret = encrypt(payload.client_id + ":" + secret)
+        row.oauth_client_secret = encrypted_secret
         row.access = row.refresh = row.counter_id = None
         row.expires_at = None
         clear_pending(row)

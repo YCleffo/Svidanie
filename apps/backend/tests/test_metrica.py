@@ -51,6 +51,9 @@ def test_database_oauth_credentials_and_binding(monkeypatch: pytest.MonkeyPatch)
     assert status.configured and status.client_id == "new-client"
     assert "new-secret" not in status.model_dump_json()
     row.oauth_client_id = "wrong-client"
-    assert not metrica.configured(row)
+    assert not metrica.status_of(row, "fixture").configured
     row.oauth_client_secret = "invalid-ciphertext"
-    assert not metrica.configured(row)
+    assert not metrica.status_of(row, "fixture").configured
+    row.oauth_client_secret = None
+    assert metrica.require_config(row) == ("wrong-client", "")
+    assert metrica.status_of(row, "fixture").configured

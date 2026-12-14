@@ -27,13 +27,18 @@ async def main() -> None:
     challenge = ""
     counts = {"reports": 0, "tokens": 0}
     real_client = httpx.AsyncClient
+    opaque_secret = "synthetic\u2013secret\u200b:fixture"
 
     def provider(request: httpx.Request) -> httpx.Response:
         if request.url.host == "oauth.yandex.ru":
             assert request.url.path == "/token"
             form = parse_qs(request.content.decode())
-            assert form["client_id"] == ["synthetic-client"]
-            assert form["client_secret"] == ["synthetic-secret"]
+            if form["client_id"] == ["pkce-only-client"]:
+                assert "client_secret" not in form
+                assert form["grant_type"] == ["authorization_code"]
+            else:
+                assert form["client_id"] == ["synthetic-client"]
+                assert form["client_secret"] == [opaque_secret]
             if form["grant_type"] == ["authorization_code"]:
                 if form["code"] == ["expired-code"]:
                     return httpx.Response(
@@ -110,7 +115,7 @@ async def main() -> None:
         assert initial.json()["vault_available"]
         payload = {
             "client_id": " synthetic-client\n",
-            "client_secret": "\ufeff synthetic\u200b- \t\n\u00a0sec\u200eret\r ",
+            "client_secret": " " + opaque_secret + "\t",
             "password": login["password"],
         }
         assert (await client.put(prefix + "/oauth", json=payload)).status_code == 403
@@ -121,20 +126,14 @@ async def main() -> None:
                 headers=headers,
             )
         ).status_code == 401
-        for value in ("bad-секрет", " \u200b\t", "bad\x00secret"):
-            rejected = await client.put(
-                prefix + "/oauth", json={**payload, "client_secret": value}, headers=headers
-            )
-            assert rejected.status_code == 422
-            assert rejected.json() == {"detail": "Invalid OAuth client secret"}
         saved = await client.put(prefix + "/oauth", json=payload, headers=headers)
         assert saved.status_code == 200, saved.status_code
         assert saved.json()["configured"] and saved.json()["client_id"] == "synthetic-client"
-        assert "synthetic-secret" not in saved.text
+        assert "client_secret" not in saved.json() and opaque_secret not in saved.text
         async with sessions() as db:
             row = await metrica.integration(db)
-            assert row.oauth_client_secret and "synthetic-secret" not in row.oauth_client_secret
-            assert metrica.oauth_credentials(row) == ("synthetic-client", "synthetic-secret")
+            assert row.oauth_client_secret and opaque_secret not in row.oauth_client_secret
+            assert metrica.oauth_credentials(row) == ("synthetic-client", opaque_secret)
         initial = await client.get(prefix + "/status")
         assert initial.json()["configured"]
         assert not initial.json()["connected"]
@@ -146,7 +145,7 @@ async def main() -> None:
         assert authorize.params["scope"] == "metrika:read"
         assert authorize.params["code_challenge_method"] == "S256"
         challenge = authorize.params["code_challenge"]
-        assert "synthetic-secret" not in connect.text
+        assert "client_secret" not in authorize.params
         code = {"code": "test-verification-code"}
         with patch("app.admin.metrica.httpx.AsyncClient", new=provider_client):
             assert (
@@ -159,7 +158,7 @@ async def main() -> None:
             assert expired.json() == {"detail": "Yandex rejected the OAuth grant"}
             exchanged = await client.post(prefix + "/exchange", json=code, headers=headers)
             assert exchanged.status_code == 200, exchanged.text
-            assert exchanged.json()["connected"]
+            assert exchanged.json()["connected"] and exchanged.json()["can_refresh"]
             assert (
                 "synthetic-access" not in exchanged.text
                 and "synthetic-refresh" not in exchanged.text
@@ -229,6 +228,30 @@ async def main() -> None:
             async with sessions() as db:
                 row = await metrica.integration(db)
                 assert row.access is None and row.refresh is None and row.counter_id is None
+            pkce = await client.put(
+                prefix + "/oauth",
+                json={"client_id": "pkce-only-client", "password": login["password"]},
+                headers=headers,
+            )
+            assert pkce.status_code == 200 and pkce.json()["configured"]
+            async with sessions() as db:
+                row = await metrica.integration(db)
+                assert row.oauth_client_secret is None
+            connect = await client.post(prefix + "/connect", headers=headers)
+            assert connect.status_code == 200
+            challenge = httpx.URL(connect.json()["url"]).params["code_challenge"]
+            exchanged = await client.post(prefix + "/exchange", json=code, headers=headers)
+            assert exchanged.status_code == 200 and exchanged.json()["connected"]
+            assert not exchanged.json()["can_refresh"]
+            async with sessions() as db, db.begin():
+                row = await metrica.integration(db, lock=True)
+                row.expires_at = datetime.now(UTC) + timedelta(seconds=45)
+            assert (await client.get(prefix + "/counters")).status_code == 200
+            async with sessions() as db, db.begin():
+                row = await metrica.integration(db, lock=True)
+                row.expires_at = datetime.now(UTC) - timedelta(seconds=1)
+            expired = await client.get(prefix + "/counters")
+            assert expired.status_code == 409 and counts["tokens"] == 3
         assert (await client.get("/api/legal/offer")).status_code == 200
     await engine.dispose()
     print(

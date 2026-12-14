@@ -36,7 +36,7 @@ docker compose exec backend python -m app.auth.bootstrap admin
 1. Войдите в [Яндекс Метрику](https://metrika.yandex.ru/) под аккаунтом владельца. [Создайте счётчик](https://yandex.ru/support/metrica/ru/general/creating-counter.html) для публичного домена.
 2. Откройте [Яндекс OAuth](https://oauth.yandex.ru/) и [создайте приложение для доступа к API](https://oauth.yandex.ru/client/new/). Укажите название сервиса и контактную почту. [Инструкция регистрации приложения](https://yandex.ru/dev/id/doc/ru/register-api).
 3. Выберите разрешение `metrika:read` (чтение статистики). Для приложения этого типа Redirect URI фиксированный: [https://oauth.yandex.ru/verification_code](https://oauth.yandex.ru/verification_code). [Получение кода подтверждения](https://yandex.ru/dev/id/doc/ru/codes/screen-code).
-4. Скопируйте Client ID и Client Secret одного приложения в мастер. Подтвердите сохранение текущим паролем администратора Lovrenta.
+4. Скопируйте Client ID в мастер. Подтвердите сохранение текущим паролем администратора Lovrenta. Client Secret нужен для автоматического обновления токена. Если поле пустое, подключите Яндекс снова по истечении срока токена.
 5. Нажмите «Подключить Яндекс» и «Открыть Яндекс». Войдите в аккаунт с доступом к счётчику, разрешите доступ и вставьте код подтверждения в ту же административную сессию. Если код истёк, снова нажмите «Подключить Яндекс», чтобы получить новый. Выберите счётчик и сохраните.
 6. Откройте отчёты в разделе «Яндекс Метрика». [Документация API Метрики](https://yandex.ru/dev/metrika/ru/).
 
