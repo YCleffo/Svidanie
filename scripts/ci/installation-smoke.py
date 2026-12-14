@@ -130,19 +130,36 @@ async def run() -> None:
         assert (await client.get("/api/payments/config")).json()["mode"] == "disabled"
         assert not (await client.get("/api/payments/stars/config")).json()["available"]
         assert (await client.get("/api/legal/offer")).status_code == 200
-        # Verify the actual Nitro workload, including noindex even when the owner
-        # has already supplied live-target configuration.
+        # The public storefront is indexable without payment approval when SEO is enabled.
         async with httpx.AsyncClient(base_url="http://frontend:3000", timeout=15) as web:
-            for path in ("/", "/constructor", "/purchase", "/offer", "/privacy", "/support"):
+            for path in (
+                "/",
+                "/date",
+                "/constructor",
+                "/purchase",
+                "/offer",
+                "/privacy",
+                "/support",
+            ):
                 page = await web.get(path)
                 assert page.status_code == 200, (path, page.status_code)
-                assert "noindex" in page.headers["X-Robots-Tag"]
+                if path in {"/", "/date"}:
+                    assert "X-Robots-Tag" not in page.headers
+                    assert 'name="robots" content="index, follow"' in page.text
+                    assert f'rel="canonical" href="{ORIGIN}{path}"' in page.text
+                else:
+                    assert "noindex" in page.headers["X-Robots-Tag"]
                 if path == "/offer":
                     assert "Fixture Operator" in page.text
                 if path == "/purchase":
                     assert "Приём платежей временно недоступен" in page.text
-            assert "Disallow: /" in (await web.get("/robots.txt")).text
-            assert (await web.get("/sitemap.xml")).status_code == 404
+            robots = await web.get("/robots.txt")
+            assert robots.status_code == 200 and "Disallow: /\n" not in robots.text
+            assert f"Sitemap: {ORIGIN}/sitemap.xml" in robots.text
+            sitemap = await web.get("/sitemap.xml")
+            assert sitemap.status_code == 200 and "X-Robots-Tag" not in sitemap.headers
+            assert f"<loc>{ORIGIN}/date</loc>" in sitemap.text
+            assert "/constructor" not in sitemap.text and "/invite/" not in sitemap.text
         request = {"token": TOKEN, "password": PASSWORD, "revision": 0}
         assert (await client.put(setup + "/telegram", json=request)).status_code == 403
         with patch(

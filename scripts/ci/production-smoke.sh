@@ -20,7 +20,7 @@ export SVIDANIE_NGINX_IMAGE="${SMOKE_NGINX_IMAGE:-svidanie-ci-nginx:latest}"
 export PUBLIC_ORIGIN=https://lovrenta.example POSTGRES_DB=svidanie_installation_ci
 export BOT_ENABLED=false TELEGRAM_AUTH_ENABLED=false PAYMENT_MODE=yookassa_live
 export TELEGRAM_PROXY_URL=
-# Even if SEO is configured, the public review phase must stay noindex.
+# Exercise SEO in the public review phase while keeping the unopened site closed.
 export TELEGRAM_STARS_ENABLED=false TELEGRAM_STARS_REFUNDS_ENABLED=false SITE_INDEX_PUBLIC=true
 export PHOTON_REVERSE_URL=disabled
 production() {
@@ -141,6 +141,7 @@ request --fail "$PUBLIC_ORIGIN/api/installation" | grep -q '"required":true'
 [[ $(status "$PUBLIC_ORIGIN/constructor") == 302 ]]
 request --fail "$PUBLIC_ORIGIN/setup" | grep 'Lovrenta' > /dev/null
 request --fail "$PUBLIC_ORIGIN/robots.txt" | grep -q '^Disallow: /$'
+[[ $(status "$PUBLIC_ORIGIN/sitemap.xml") == 503 ]]
 [[ $(status "$PUBLIC_ORIGIN/api/admin/installation") == 401 ]]
 [[ $(status "$PUBLIC_ORIGIN/api/admin/payments") == 401 ]]
 [[ $(status --interface 127.0.0.4 -H 'X-Forwarded-For: 127.0.0.1' "$PUBLIC_ORIGIN/setup") == 403 ]]

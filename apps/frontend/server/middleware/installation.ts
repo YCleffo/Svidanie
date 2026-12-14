@@ -1,4 +1,5 @@
 import { setupAdminPages, setupDestination, type InstallationPublic } from '#shared/types/installation'
+import { robotsText } from '#shared/utils/site-seo'
 
 export default defineEventHandler(async (event) => {
   const path = getRequestURL(event).pathname.replace(/\/+$/, '') || '/'
@@ -14,15 +15,7 @@ export default defineEventHandler(async (event) => {
     throw createError({ statusCode: 503, statusMessage: 'Installation state unavailable' })
   }
   if (!state.required) {
-    if (state.preview) {
-      setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow, noarchive')
-      setResponseHeader(event, 'Cache-Control', 'no-store')
-      if (path === '/robots.txt') {
-        setResponseHeader(event, 'Content-Type', 'text/plain; charset=utf-8')
-        return 'User-agent: *\nDisallow: /\n'
-      }
-      if (path === '/sitemap.xml') throw createError({ statusCode: 404, statusMessage: 'Not found' })
-    }
+    if (state.preview) setResponseHeader(event, 'Cache-Control', 'no-store')
     if (path === '/setup' && ['GET', 'HEAD'].includes(getMethod(event))) return sendRedirect(event, '/admin/setup', 302)
     return
   }
@@ -34,7 +27,7 @@ export default defineEventHandler(async (event) => {
   setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow, noarchive')
   if (path === '/robots.txt') {
     setResponseHeader(event, 'Content-Type', 'text/plain; charset=utf-8')
-    return 'User-agent: *\nDisallow: /\n'
+    return robotsText(null, false)
   }
   if (path === '/sitemap.xml' || path.startsWith('/internal/') || !['GET', 'HEAD'].includes(getMethod(event))) {
     throw createError({ statusCode: 503, statusMessage: 'Installation required' })

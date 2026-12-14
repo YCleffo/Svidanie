@@ -8,10 +8,13 @@ import BaseSwitch from '~/components/ui/BaseSwitch.vue'
 import MetricaConnection from '~/components/admin/MetricaConnection.vue'
 import MerchantCredentials from '~/components/admin/MerchantCredentials.vue'
 import type { InstallationStatus } from '#shared/types/installation'
+import { indexEnabled, siteOrigin } from '#shared/utils/site-seo'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Настройка сервиса' })
 const required = useState<boolean>('installation-required', () => false)
+const config = useRuntimeConfig().public
+const indexingEnabled = indexEnabled(config.indexPublic, siteOrigin(config.siteOrigin))
 const state = ref<InstallationStatus | null>(null)
 const token = ref('')
 const password = ref('')
@@ -85,7 +88,7 @@ async function openPreview() {
   try {
     state.value = await $fetch<InstallationStatus>('/api/admin/installation/public-preview', { ...options, method: 'POST', body })
     required.value = state.value.required
-    success.value = 'Сайт открыт для проверки. Приём платежей и индексация отключены.'
+    success.value = 'Сайт открыт для посетителей. Приём платежей отключён.'
   } catch { error.value = 'Не удалось открыть сайт. Проверьте пароль, реквизиты, тариф и опубликованные документы.' }
   finally { body.password = ''; busy.value = false }
 }
@@ -114,8 +117,8 @@ async function complete() {
     <template v-if="state">
       <BaseNotice v-if="!state.production">Telegram и оплата настроены через ENV.</BaseNotice>
       <BaseNotice v-else-if="state.required">Сайт закрыт. Его можно открыть для проверки до подключения ЮKассы.</BaseNotice>
-      <BaseNotice v-else-if="state.preview" kind="info">Сайт доступен для предварительной проверки. Приём платежей и индексация отключены.</BaseNotice>
-      <BaseNotice v-else kind="success">Сайт открыт. Готовность коммерческих платежей подтверждена.</BaseNotice>
+      <BaseNotice v-else-if="state.preview" kind="info">Сайт открыт без оплаты. {{ indexingEnabled ? 'Индексация разрешена.' : 'Индексация отключена настройкой сервера.' }}</BaseNotice>
+      <BaseNotice v-else kind="success">Сайт открыт. Готовность коммерческих платежей подтверждена. {{ indexingEnabled ? 'Индексация разрешена.' : 'Индексация отключена настройкой сервера.' }}</BaseNotice>
       <BaseNotice v-if="state.production && !state.vault_available" kind="error">На сервере не настроен ключ шифрования интеграций. Обратитесь к администратору сервера.</BaseNotice>
       <nav class="editor-panel editor-content" aria-label="Этапы настройки">
         <NuxtLink v-for="step in steps" :key="step.title" :to="step.to" class="setup-step">

@@ -7,13 +7,21 @@ import secrets
 from collections import OrderedDict
 from datetime import UTC, date, datetime, timedelta
 from time import monotonic
-from typing import Annotated
+from typing import Annotated, cast
 from urllib.parse import urlencode, urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field, FiniteFloat, SecretStr, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    FiniteFloat,
+    SecretStr,
+    StringConstraints,
+    ValidationError,
+)
 from sqlalchemy import DateTime, Integer, String, Text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
@@ -30,6 +38,14 @@ router = APIRouter(prefix="/api/admin/metrica", tags=["metrica"])
 API = "https://api-metrika.yandex.net"
 OAUTH = "https://oauth.yandex.ru"
 REDIRECT_URI = OAUTH + "/verification_code"
+TOKEN_URL = OAUTH + "/token"
+TOKEN_ERRORS = {
+    "invalid_client": "Yandex rejected the OAuth application credentials",
+    "unauthorized_client": "Yandex rejected the OAuth application credentials",
+    "invalid_grant": "Yandex rejected the OAuth grant",
+    "bad_verification_code": "Yandex rejected the OAuth grant",
+    "invalid_scope": "Metrica read permission was not granted",
+}
 cache: OrderedDict[str, tuple[float, bytes]] = OrderedDict()
 request_slots = asyncio.Semaphore(6)
 
@@ -102,7 +118,12 @@ class ConnectView(BaseModel):
 
 class OAuthInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    client_id: str = Field(min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
+    client_id: Annotated[
+        str,
+        StringConstraints(
+            strip_whitespace=True, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$"
+        ),
+    ]
     client_secret: SecretStr = Field(min_length=1, max_length=512)
     password: SecretStr = Field(min_length=1, max_length=128)
 
@@ -314,6 +335,19 @@ async def request_json[T: BaseModel](
             )
     except (httpx.HTTPError, TimeoutError) as exc:
         raise HTTPException(502, "Yandex API unavailable") from exc
+    if (
+        url == TOKEN_URL
+        and response.status_code in {400, 401, 403}
+        and len(response.content) <= 4096
+    ):
+        # Read only the documented error code. Never relay provider descriptions.
+        try:
+            failure: object = response.json()
+        except ValueError:
+            failure = None
+        code = cast(dict[str, object], failure).get("error") if isinstance(failure, dict) else None
+        if isinstance(code, str) and code in TOKEN_ERRORS:
+            raise HTTPException(409, TOKEN_ERRORS[code])
     if response.status_code in {401, 403}:
         raise HTTPException(409, "Yandex access denied; reconnect or check counter permissions")
     if response.status_code == 429:
@@ -336,7 +370,7 @@ async def exchange_token(row: MetricaIntegration, form: dict[str, str]) -> Token
     client_id, secret = require_config(row)
     return await request_json(
         "POST",
-        OAUTH + "/token",
+        TOKEN_URL,
         TokenResponse,
         form={
             **form,
@@ -390,13 +424,13 @@ async def save_oauth(
 ) -> Status:
     response.headers["Cache-Control"] = "no-store"
     vault()
+    secret = payload.client_secret.get_secret_value().strip()
+    if not secret or not all("!" <= char <= "~" for char in secret):
+        raise HTTPException(422, "Invalid OAuth client secret")
     verified = await reauthenticate(request, payload.password)
     async with sessions() as db, db.begin():
         await verify_account(db, request, verified)
         row = await integration(db, lock=True)
-        secret = payload.client_secret.get_secret_value()
-        if not secret.isascii() or any(c.isspace() for c in secret):
-            raise HTTPException(422, "Invalid OAuth client secret")
         # Changing the OAuth client invalidates the previous grant and pending PKCE exchange.
         row.oauth_client_id = payload.client_id
         row.oauth_client_secret = encrypt(payload.client_id + ":" + secret)

@@ -247,3 +247,21 @@ test('Metrica configuration exists only in setup and reports refresh independent
   await page.getByRole('button', { name: 'Обновить', exact: true }).click()
   await expect.poll(() => reports).toBe(4)
 })
+
+test('Metrica key form trims copied OAuth values and explains validation errors', async ({ page }) => {
+  const status = { configured: false, connected: false, pending: false, client_id: null, counter_id: null, vault_available: true, expires_at: null }
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/installation', route => route.fulfill({ json: { required: false, production: false, vault_available: true } }))
+  await page.route('**/api/admin/metrica/status', route => route.fulfill({ json: status }))
+  await page.route('**/api/admin/metrica/oauth', route => {
+    expect(route.request().postDataJSON()).toEqual({ client_id: 'fixture-id', client_secret: 'fixture-secret', password: 'fixture password' })
+    return route.fulfill({ status: 422, json: { detail: 'Invalid request' } })
+  })
+  await page.goto('/admin/setup')
+  await page.getByLabel('Client ID', { exact: true }).fill(' fixture-id ')
+  await page.getByLabel('Client Secret', { exact: true }).fill(' fixture-secret ')
+  await page.getByLabel('Пароль администратора', { exact: true }).fill('fixture password')
+  await page.getByRole('button', { name: 'Сохранить OAuth' }).click()
+  await expect(page.getByText(/Проверьте Client ID и Client Secret/)).toBeVisible()
+  await expect(page.getByLabel('Client Secret', { exact: true })).toHaveValue('')
+})

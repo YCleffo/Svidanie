@@ -37,12 +37,19 @@ test('SSR public metadata, canonical URLs and sitemap use only configured origin
     }
   }
   expect(descriptions.size).toBe(publicRoutes.length)
-  const robots = await (await request.get('/robots.txt')).text()
+  const robotsResponse = await request.get('/robots.txt')
   const sitemap = await request.get('/sitemap.xml')
+  expect(robotsResponse.ok()).toBeTruthy()
+  expect(robotsResponse.headers()['content-type']).toContain('text/plain')
+  expect(sitemap.ok()).toBeTruthy()
   expect(sitemap.headers()['content-type']).toContain('application/xml')
+  const robots = await robotsResponse.text()
   const xml = await sitemap.text()
   expect(xml.match(/<loc>/g)?.length ?? 0).toBe(enabled ? publicRoutes.length : 0)
   if (enabled) {
+    expect(robotsResponse.headers()['x-robots-tag']).toBeUndefined()
+    expect(sitemap.headers()['x-robots-tag']).toBeUndefined()
+    expect(robots).not.toContain('Disallow: /\n')
     expect(robots).toContain('Sitemap: ' + origin + '/sitemap.xml')
     for (const path of publicRoutes) expect(xml).toContain('<loc>' + origin + path + '</loc>')
   } else expect(robots).toContain('Disallow: /\n')

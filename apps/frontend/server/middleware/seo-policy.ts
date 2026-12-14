@@ -6,7 +6,8 @@ export default defineEventHandler(event => {
   if (['GET', 'HEAD'].includes(getMethod(event)) && Object.prototype.hasOwnProperty.call(legacyRoutes, path)) {
     return sendRedirect(event, legacyRoutes[path]!, 308)
   }
-  if (privatePath(path) || !indexEnabled(config.indexPublic, origin)) {
+  const discovery = path === '/robots.txt' || path === '/sitemap.xml'
+  if (!indexEnabled(config.indexPublic, origin) || (!discovery && privatePath(path))) {
     setResponseHeader(event, 'X-Robots-Tag', 'noindex, nofollow, noarchive')
   }
 })

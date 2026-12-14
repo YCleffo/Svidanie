@@ -186,4 +186,15 @@ deploy_compose ps
 
 Воссоздавайте сервисы после изменения ENV с `--no-build --pull never`. Не запускайте `down -v`, prune и очистку томов. Проверочные восстановления и синтетические интеграции запускайте только на одноразовых стендах.
 
-После допуска индексации проверьте robots.txt, sitemap, canonical и X-Robots-Tag. Не отправляйте приватные ссылки открыток в поисковые системы.
+### Открытие сайта для поисковых роботов
+
+После снятия allowlist у `https://lovrenta.ru/api/installation` должно быть `required: false`. `preview: true` означает открытую витрину без приёма платежей. В `/srv/lovrenta/production.env` задайте `PUBLIC_ORIGIN=https://lovrenta.ru` и `SITE_INDEX_PUBLIC=true`. Примените настройки при штатном обновлении релиза. Если текущий релиз уже поддерживает индексацию витрины без оплаты, достаточно пересоздать frontend через `deploy_compose up -d --no-deps --no-build --pull never --force-recreate --wait frontend` с указанными выше digest.
+
+```bash
+sudo docker exec lovrenta-frontend-1 printenv NUXT_PUBLIC_SITE_ORIGIN NUXT_PUBLIC_INDEX_PUBLIC
+curl --fail https://lovrenta.ru/robots.txt
+curl --fail https://lovrenta.ru/sitemap.xml
+curl --fail --head https://lovrenta.ru/
+```
+
+В контейнере ожидаются значения `https://lovrenta.ru` и `true`. В `robots.txt` ожидается строка `Sitemap: https://lovrenta.ru/sitemap.xml`, в карте сайта — публичные страницы, а у главной — `200` без `X-Robots-Tag: noindex` и canonical `https://lovrenta.ru/` в HTML. Добавьте карту сайта в Яндекс Вебмастер после проверки снаружи VPS. Приватные ссылки открыток в поисковые системы не отправляйте.

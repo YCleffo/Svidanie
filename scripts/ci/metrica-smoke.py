@@ -35,6 +35,11 @@ async def main() -> None:
             assert form["client_id"] == ["synthetic-client"]
             assert form["client_secret"] == ["synthetic-secret"]
             if form["grant_type"] == ["authorization_code"]:
+                if form["code"] == ["expired-code"]:
+                    return httpx.Response(
+                        400,
+                        json={"error": "invalid_grant", "error_description": "private-diagnostic"},
+                    )
                 assert form["code"] == ["test-verification-code"]
                 assert metrica.pkce_challenge(form["code_verifier"][0]) == challenge
             else:
@@ -104,8 +109,8 @@ async def main() -> None:
         assert initial.status_code == 200 and not initial.json()["configured"]
         assert initial.json()["vault_available"]
         payload = {
-            "client_id": "synthetic-client",
-            "client_secret": "synthetic-secret",
+            "client_id": " synthetic-client\n",
+            "client_secret": " synthetic-secret\t",
             "password": login["password"],
         }
         assert (await client.put(prefix + "/oauth", json=payload)).status_code == 403
@@ -116,6 +121,10 @@ async def main() -> None:
                 headers=headers,
             )
         ).status_code == 401
+        rejected = await client.put(
+            prefix + "/oauth", json={**payload, "client_secret": "bad secret"}, headers=headers
+        )
+        assert rejected.status_code == 422 and "bad secret" not in rejected.text
         saved = await client.put(prefix + "/oauth", json=payload, headers=headers)
         assert saved.status_code == 200, saved.status_code
         assert saved.json()["configured"] and saved.json()["client_id"] == "synthetic-client"
@@ -141,6 +150,11 @@ async def main() -> None:
             assert (
                 await second.post(prefix + "/exchange", json=code, headers=headers)
             ).status_code == 409
+            expired = await client.post(
+                prefix + "/exchange", json={"code": "expired-code"}, headers=headers
+            )
+            assert expired.status_code == 409
+            assert expired.json() == {"detail": "Yandex rejected the OAuth grant"}
             exchanged = await client.post(prefix + "/exchange", json=code, headers=headers)
             assert exchanged.status_code == 200, exchanged.text
             assert exchanged.json()["connected"]

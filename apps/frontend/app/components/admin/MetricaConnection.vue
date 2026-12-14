@@ -27,21 +27,26 @@ const clientId = ref('')
 const clientSecret = ref('')
 const password = ref('')
 const redirectUri = 'https://oauth.yandex.ru/verification_code'
-function errorMessage(caught: unknown) {
-  const err = caught as { statusCode?: number, status?: number }
+function errorMessage(caught: unknown, invalid: string) {
+  const err = caught as { statusCode?: number, status?: number, data?: { detail?: string } }
   const statusCode = err?.statusCode ?? err?.status
+  const detail = err?.data?.detail
   if (statusCode === 429) return 'Лимит запросов Яндекса исчерпан. Повторите позже.'
+  if (statusCode === 409 && detail === 'Yandex rejected the OAuth application credentials') return 'Яндекс отклонил OAuth-приложение. Проверьте Client ID и Client Secret в настройках приложения.'
+  if (statusCode === 409 && (detail === 'Yandex rejected the OAuth grant' || detail === 'Start a new OAuth connection')) return 'Код авторизации недействителен или истёк. Подключите Яндекс и получите новый код.'
+  if (statusCode === 409 && detail === 'Metrica read permission was not granted') return 'В OAuth-приложении требуется разрешение metrika:read. Добавьте его и подключите Яндекс заново.'
   if (statusCode === 409) return 'Подключение или права счётчика требуют проверки. При необходимости подключитесь заново.'
-  if (statusCode === 422) return 'Проверьте выбранный счётчик, код и период отчёта.'
+  if (statusCode === 422) return invalid
   if (statusCode === 503) return 'Настройки OAuth или серверное хранилище недоступны.'
+  if (statusCode === 401 && detail === 'Invalid credentials') return 'Введите текущий пароль администратора Lovrenta.'
   if (statusCode === 401 || statusCode === 403) return 'Недостаточно прав или сессия администратора завершилась.'
   return 'Не удалось получить данные Яндекс Метрики. Попробуйте ещё раз.'
 }
-async function run(action: () => Promise<void>, force = false) {
+async function run(action: () => Promise<void>, { force = false, invalid = 'Не удалось выполнить действие. Проверьте введённые данные.' } = {}) {
   if (busy.value) return
   busy.value = true; error.value = ''; info.value = ''
   try { await action() }
-  catch (caught) { error.value = errorMessage(caught) }
+  catch (caught) { error.value = errorMessage(caught, invalid) }
   finally { busy.value = false; emit('changed', status.value, force) }
 }
 async function loadCounters() {
@@ -54,18 +59,18 @@ async function initialize(force = false) {
     status.value = await $fetch<MetricaStatus>(api + '/status')
     clientId.value = status.value.client_id ?? ''
     if (status.value.connected) await loadCounters()
-  }, force)
+  }, { force })
 }
 async function saveOAuth() {
   await run(async () => {
-    const body = { client_id: clientId.value.trim(), client_secret: clientSecret.value, password: password.value }
+    const body = { client_id: clientId.value.trim(), client_secret: clientSecret.value.trim(), password: password.value }
     clientSecret.value = ''; password.value = ''
     try {
       status.value = await $fetch<MetricaStatus>(api + '/oauth', { method: 'PUT', body })
       editing.value = false; counters.value = []; selectedCounter.value = ''; oauthUrl.value = ''; code.value = ''
       info.value = 'Ключи сохранены. Подключите Яндекс.'
     } finally { body.client_secret = ''; body.password = '' }
-  })
+  }, { invalid: 'Проверьте Client ID и Client Secret. Скопируйте значения из одного приложения Яндекс OAuth.' })
 }
 onMounted(() => initialize())
 defineExpose({ refresh: initialize, busy, refreshBlocked })
@@ -86,7 +91,7 @@ async function exchange() {
     oauthUrl.value = ''
     await loadCounters()
     info.value = 'Яндекс подключён. Выберите счётчик.'
-  })
+  }, { invalid: 'Вставьте код подтверждения со страницы Яндекса.' })
 }
 async function disconnect() {
   await run(async () => {
@@ -99,7 +104,7 @@ async function disconnect() {
 async function saveCounter() {
   await run(async () => {
     status.value = await $fetch<MetricaStatus>(api + '/counter', { method: 'PUT', body: { counter_id: selectedCounter.value } })
-  })
+  }, { invalid: 'Этот счётчик недоступен подключённому аккаунту. Выберите другой счётчик.' })
 }
 </script>
 <template>
@@ -115,7 +120,7 @@ async function saveCounter() {
             <li><div><strong>Создайте счётчик</strong><p>Укажите публичный домен сайта.</p><div class="metrica-links"><a href="https://metrika.yandex.ru/" target="_blank" rel="noopener noreferrer">Яндекс Метрика <ExternalLink :size="14" aria-hidden="true" /></a><a href="https://yandex.ru/support/metrica/ru/general/creating-counter.html" target="_blank" rel="noopener noreferrer">Инструкция <ExternalLink :size="14" aria-hidden="true" /></a></div></div></li>
             <li><div><strong>Создайте OAuth-приложение</strong><p>Разрешение: <code>metrika:read</code>.</p><div class="metrica-links"><a href="https://oauth.yandex.ru/client/new/" target="_blank" rel="noopener noreferrer">Создать приложение <ExternalLink :size="14" aria-hidden="true" /></a><a href="https://yandex.ru/dev/id/doc/ru/register-api" target="_blank" rel="noopener noreferrer">Инструкция <ExternalLink :size="14" aria-hidden="true" /></a></div></div></li>
             <li><div><BaseCopyField label="Redirect URI" :value="redirectUri" /></div></li>
-            <li><div><strong>Подключите аккаунт</strong><p>Сохраните ключи, войдите в Яндекс и выберите счётчик.</p></div></li>
+            <li><div><strong>Подключите аккаунт</strong><p>Сохраните ключи с текущим паролем администратора Lovrenta. Войдите в аккаунт Яндекса, у которого есть доступ к счётчику, и вставьте полученный код.</p></div></li>
           </ol>
         </div>
       </details>
@@ -123,10 +128,10 @@ async function saveCounter() {
       <form v-if="status && (!status.configured || editing)" class="editor-content metrica-key-form" @submit.prevent="saveOAuth">
         <BaseField v-model="clientId" label="Client ID" placeholder="Client ID" :max-length="128" autocomplete="off" required :disabled="busy" />
         <BasePasswordField v-model="clientSecret" label="Client Secret" placeholder="Client Secret" maxlength="512" autocomplete="new-password" required :disabled="busy" />
-        <BasePasswordField v-model="password" label="Пароль администратора" autocomplete="current-password" required :disabled="busy" />
+        <BasePasswordField v-model="password" label="Пароль администратора" maxlength="128" autocomplete="current-password" required :disabled="busy" />
         <BaseNotice v-if="editing && status.connected">Замена OAuth-ключей сбросит текущее подключение.</BaseNotice>
-        <BaseButton type="submit" :loading="busy" :disabled="!status.vault_available || !clientId.trim() || !clientSecret || !password"><Save :size="18" aria-hidden="true" />Сохранить OAuth</BaseButton>
-        <BaseButton v-if="editing" variant="secondary" @click="editing = false; clientSecret = ''; password = ''">Отмена</BaseButton>
+        <BaseButton type="submit" :loading="busy" :disabled="!status.vault_available || !clientId.trim() || !clientSecret.trim() || !password"><Save :size="18" aria-hidden="true" />Сохранить OAuth</BaseButton>
+        <BaseButton v-if="editing" variant="secondary" :disabled="busy" @click="editing = false; clientSecret = ''; password = ''">Отмена</BaseButton>
       </form>
       <BaseButton v-else-if="status?.configured" variant="secondary" :disabled="busy" @click="editing = true"><KeyRound :size="18" aria-hidden="true" />Изменить OAuth-ключи</BaseButton>
       <template v-if="status?.configured">
