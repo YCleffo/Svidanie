@@ -66,6 +66,7 @@ async def deliver_one(bot: Bot) -> None:
         text = MESSAGES.get(row.kind)
         if (
             not creator
+            or creator.telegram_id is None
             or not creator.telegram_notifications
             or not text
             or (

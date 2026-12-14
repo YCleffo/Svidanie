@@ -373,6 +373,8 @@ async def prepare_order(
             creator = await db.get(Creator, owner_id)
             if creator is None:
                 raise HTTPException(401, "Creator not found")
+            if creator.telegram_id is None:
+                raise HTTPException(409, "Telegram account required")
             await db.flush()
             db.add(
                 StarsPayment(

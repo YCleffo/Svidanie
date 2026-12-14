@@ -31,6 +31,7 @@ import ExtraPagesEditor from './ExtraPagesEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
 import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError, keepPagePhotos, messageAttachments } from '#shared/utils/recipient-flow'
 
+const props = defineProps<{ telegramLinked: boolean }>()
 const { displayName } = useBranding()
 const telegram = useTelegram()
 const sharing = ref(false)
@@ -43,7 +44,7 @@ type ShareNoticeKind = 'info' | 'error' | 'success'
 const shareNoticeKind = ref<ShareNoticeKind>('info')
 let shareRequest: AbortController | undefined
 const webapp = () => (window as Window & { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
-const nativeTelegramShare = computed(() => telegram.active.value && !!webapp()?.isVersionAtLeast?.('8.0') && !!webapp()?.shareMessage)
+const nativeTelegramShare = computed(() => props.telegramLinked && telegram.active.value && !!webapp()?.isVersionAtLeast?.('8.0') && !!webapp()?.shareMessage)
 function invitationUrl(row: Invitation) { return origin.value + '/invite/' + row.token }
 function kindOf(row: Invitation) {
   const opening = row.content.scenario?.opening
@@ -88,7 +89,7 @@ async function shareNative(row: Invitation) {
   }
 }
 async function shareTelegram(row: Invitation, format: 'link' | 'qr' = 'link') {
-  if (!shareable(row) || sharing.value) return
+  if (!props.telegramLinked || !shareable(row) || sharing.value) return
   const sdk = webapp()
   const controller = new AbortController()
   shareRequest = controller
@@ -465,9 +466,9 @@ async function copy(row: Invitation) {
           <div class="share-compose">
             <label class="field"><span class="field-label">Текст сообщения</span><textarea v-model="shareMessage" class="ui-input" rows="4" maxlength="1000" placeholder="Напишите своё послание" /></label>
             <small class="share-count">{{ shareMessage.length }}/1000</small>
-            <p class="share-note">В Telegram ссылка будет скрыта в названии сайта.</p>
+            <p v-if="telegramLinked" class="share-note">В Telegram ссылка будет скрыта в названии сайта.</p>
             <div class="share-actions">
-              <BaseButton :loading="sharing" block @click="shareTelegram(shareRow)">{{ nativeTelegramShare ? 'Отправить в Telegram' : 'Получить в Telegram' }}</BaseButton>
+              <BaseButton v-if="telegramLinked" :loading="sharing" block @click="shareTelegram(shareRow)">{{ nativeTelegramShare ? 'Отправить в Telegram' : 'Получить в Telegram' }}</BaseButton>
               <a v-if="shareBotUrl" :href="shareBotUrl" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--secondary ui-button--block">Открыть бота</a>
               <BaseButton variant="secondary" @click="copyMessage(shareRow)">Копировать текст</BaseButton>
               <BaseButton variant="secondary" @click="shareNative(shareRow)">Поделиться</BaseButton>
@@ -555,8 +556,8 @@ async function copy(row: Invitation) {
       </template>
       <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :send-telegram="nativeTelegramShare ? () => shareTelegram(row, 'qr') : undefined" :sharing="sharing" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
       <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
-      <MeetingCalendar v-if="!row.meeting_agreement && row.response?.decision === 'accepted' && row.response.answers.date && row.response.answers.time && row.status === 'published' && !expired(row)" :details="{ date: row.response.answers.date, time: row.response.answers.time, place: row.response.answers.place ?? '', location: row.response.location ?? null }" :version="0" :reminder-endpoint="'/api/invitations/' + row.id + '/reminder'" />
-      <MeetingAgreementPanel v-if="row.meeting_agreement && row.status === 'published' && !expired(row)" :initial="row.meeting_agreement" :endpoint="'/api/invitations/' + row.id + '/meeting'" side="author" />
+      <MeetingCalendar v-if="!row.meeting_agreement && row.response?.decision === 'accepted' && row.response.answers.date && row.response.answers.time && row.status === 'published' && !expired(row)" :details="{ date: row.response.answers.date, time: row.response.answers.time, place: row.response.answers.place ?? '', location: row.response.location ?? null }" :version="0" :reminder-endpoint="telegramLinked ? '/api/invitations/' + row.id + '/reminder' : undefined" />
+      <MeetingAgreementPanel v-if="row.meeting_agreement && row.status === 'published' && !expired(row)" :initial="row.meeting_agreement" :endpoint="'/api/invitations/' + row.id + '/meeting'" side="author" :reminders-enabled="telegramLinked" />
       <ScheduledDelivery v-if="row.status === 'published' && !expired(row)" :invitation-id="row.id" :expires-at="row.expires_at" :disabled="busy || invoiceOpen || paymentSyncing" />
       <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="duplicateTarget = row; duplicateDialog = true"><Copy :size="17" aria-hidden="true" />Создать копию</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">

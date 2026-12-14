@@ -31,7 +31,9 @@
 
 ### Пользователи
 
-`GET /api/admin/creators` возвращает `id`, `display_name`, `username`, `invitations`, `orders`, `active_sessions`; поддерживает `q` (имя, @username или UUID), `creator_id`, `offset`, `limit`. Telegram ID не раскрывается. `POST /api/admin/creators/{creator_id}/revoke-sessions` отзывает сессии одного пользователя. `POST /api/admin/creators/revoke-sessions` принимает `{current_password}` и возвращает `{revoked}` — число удалённых сессий, включая истёкшие. Массовый выход не зависит от фильтров, не затрагивает админов и не запрещает новый вход. Изменения требуют Origin и записываются в аудит.
+`GET /api/admin/creators` возвращает `id`, `display_name`, `username`, `invitations`, `orders`, `active_sessions` и поля `review_login`, `review_expires_at` для проверочных учёток. Поддерживаются `q` (имя, логин проверки, @username или UUID), `creator_id`, `offset`, `limit`. Telegram ID не раскрывается. `POST /api/admin/creators/{creator_id}/revoke-sessions` отзывает сессии одного пользователя. `POST /api/admin/creators/revoke-sessions` принимает `{current_password}` и возвращает `{revoked}` — число удалённых сессий, включая истёкшие. Массовый выход не зависит от фильтров, не затрагивает админов и не запрещает новый вход. Изменения требуют Origin и записываются в аудит.
+
+`POST /api/identity/review-login` принимает `{login,password}` и при корректном Origin и действующем проверочном доступе возвращает `204` с cookie `creator_session`. Сессия действует до окончания проверочного доступа. Неверные, отозванные и истёкшие реквизиты возвращают `401`. `GET /api/identity/me` возвращает `telegram_linked`, равное `false` для проверочной учётки. Пароль выдаётся при [создании по SSH](deployment.md#доступ-покупателя-для-проверки-юkassой) и хранится в виде хеша.
 
 ### Управление администраторами
 

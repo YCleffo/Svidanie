@@ -21,6 +21,8 @@ class CreatorSummary(BaseModel):
     id: UUID
     display_name: str
     username: str | None
+    review_login: str | None
+    review_expires_at: datetime | None
     invitations: int
     orders: int
     active_sessions: int
@@ -40,7 +42,13 @@ async def creators(
     q: Annotated[str | None, Query(max_length=128)] = None,
 ) -> CreatorPage:
     async with sessions() as db:
-        query = select(Creator.id, Creator.display_name, Creator.username)
+        query = select(
+            Creator.id,
+            Creator.display_name,
+            Creator.username,
+            Creator.review_login,
+            Creator.review_expires_at,
+        )
         if creator_id is not None:
             query = query.where(Creator.id == creator_id)
         if q and (term := q.strip()):
@@ -48,6 +56,7 @@ async def creators(
             matches = [
                 Creator.display_name.icontains(term, autoescape=True),
                 Creator.username.icontains(name or term, autoescape=True),
+                Creator.review_login.icontains(term, autoescape=True),
             ]
             try:
                 matches.append(Creator.id == UUID(term))
@@ -106,11 +115,13 @@ async def creators(
                 id=id,
                 display_name=display_name,
                 username=username,
+                review_login=login,
+                review_expires_at=expires_at,
                 invitations=invites.get(id, 0),
                 orders=orders.get(id, 0),
                 active_sessions=active.get(id, 0),
             )
-            for id, display_name, username in rows
+            for id, display_name, username, login, expires_at in rows
         ],
     )
 

@@ -8,7 +8,7 @@ interface AnalyticsDay { day: string, live_minor: number, test_minor: number, li
 export interface ConversionFunnel { created: number, checkout: number, paid: number, paid_test: number, published: number, opened: number, accepted: number, declined: number, finished: number }
 export interface TemplateConversion { template_id: string, funnel: ConversionFunnel }
 export interface AdminAnalytics { start: string, end_exclusive: string, creators: number, live_minor: number, test_minor: number, live_paid: number, test_paid: number, live_refunded_minor: number, test_refunded_minor: number, stars_xtr: number, stars_paid: number, stars_refunded_xtr: number, pending: number, review: number, funnel: ConversionFunnel, daily: AnalyticsDay[], templates: TemplateConversion[], active_creators: number }
-export interface CreatorSummary { id: string, display_name: string, username: string | null, invitations: number, orders: number, active_sessions: number }
+export interface CreatorSummary { id: string, display_name: string, username: string | null, review_login: string | null, review_expires_at: string | null, invitations: number, orders: number, active_sessions: number }
 
 export interface AdminTelegramLink {
   available: boolean

@@ -248,6 +248,68 @@ test('Metrica configuration exists only in setup and reports refresh independent
   await expect.poll(() => reports).toBe(4)
 })
 
+test('Metrica reports fit narrow screens and keep the applied dates until submission', async ({ page }) => {
+  const overview = {
+    columns: ['visits', 'users', 'pageviews', 'bounceRate', 'avgVisitDurationSeconds', 'pageDepth', 'newUsers', 'percentNewVisitors'],
+    totals: [0, 0, 0, 0, 0, 0, 0, null],
+    rows: [], total_rows: 0, sampled: false, sample_share: null,
+  }
+  await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))
+  await page.route('**/api/admin/installation', route => route.fulfill({ json: { required: false, production: false, vault_available: true } }))
+  await page.route('**/api/admin/metrica/status', route => route.fulfill({ json: { connected: true, counter_id: '1' } }))
+  await page.route('**/api/admin/metrica/report/**', route => {
+    const path = new URL(route.request().url()).pathname
+    return route.fulfill({ json: path.endsWith('/overview') ? overview : { ...overview, rows: [], total_rows: 0 } })
+  })
+  await page.setViewportSize({ width: 1298, height: 900 })
+  await page.goto('/admin/metrica')
+  const metrics = page.locator('.metrica-metric')
+  await expect(page.getByText('За выбранный период посещений нет')).toBeVisible()
+  await expect(metrics).toHaveCount(8)
+  await expect.poll(async () => {
+    const cells = await metrics.evaluateAll(items => items.map(item => Math.round(item.getBoundingClientRect().top)))
+    return [...new Set(cells)].map(top => cells.filter(cell => cell === top).length)
+  }).toEqual([4, 4])
+  const audience = page.getByRole('button', { name: 'Аудитория', exact: true })
+  await expect(audience).toBeEnabled()
+  await audience.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'Страны', exact: true })).toBeVisible()
+
+  for (const width of [1920, 768]) {
+    await page.setViewportSize({ width, height: 900 })
+    expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(width)
+  }
+  await page.setViewportSize({ width: 320, height: 780 })
+  await page.locator('html').evaluate(element => { element.style.fontSize = '140%' })
+  const picker = page.getByLabel('Отчёт', { exact: true })
+  await expect(picker).toBeVisible()
+  await expect(picker).toHaveValue('countries')
+  await expect(picker).toBeEnabled()
+  await picker.focus()
+  await expect(picker).toBeFocused()
+  await picker.selectOption('overview')
+  await expect(page.getByText('За выбранный период посещений нет')).toBeVisible()
+  expect(await page.locator('html').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(320)
+
+  const start = page.getByLabel('С', { exact: true })
+  const end = page.getByLabel('По', { exact: true })
+  const dateLabel = page.locator('.metrica-heading .metrica-muted')
+  const previousPeriod = await dateLabel.textContent()
+  const oldEnd = await end.inputValue()
+  const newStart = new Date(Date.parse(oldEnd) - 2 * 86400000).toISOString().slice(0, 10)
+  await start.fill(newStart)
+  await expect(dateLabel).toHaveText(previousPeriod ?? '')
+  const request = page.waitForRequest(url => {
+    const parsed = new URL(url.url())
+    return parsed.pathname.endsWith('/report/overview') && parsed.searchParams.get('start') === newStart
+  })
+  await page.getByRole('button', { name: 'Применить' }).click()
+  await request
+  await expect(dateLabel).not.toHaveText(previousPeriod ?? '')
+  await expect(page.getByRole('button', { name: 'Скачать CSV' })).toBeEnabled()
+})
+
 test('Metrica key form accepts a Client ID without a secret', async ({ page }) => {
   const status = { configured: false, connected: false, pending: false, client_id: null, counter_id: null, vault_available: true, expires_at: null }
   await page.route('**/api/auth/me', route => route.fulfill({ json: { id: 'synthetic', login: 'test-admin', role: 'admin' } }))

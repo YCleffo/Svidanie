@@ -9,7 +9,7 @@ import LocationLinks from '~/components/ui/LocationLinks.vue'
 import MeetingCalendar from './MeetingCalendar.vue'
 import type { MeetingAgreement, MeetingDetails } from '#shared/types/invitations'
 
-const props = defineProps<{ endpoint: string, side: 'author' | 'recipient', initial?: MeetingAgreement | null }>()
+const props = withDefaults(defineProps<{ endpoint: string, side: 'author' | 'recipient', initial?: MeetingAgreement | null, remindersEnabled?: boolean }>(), { initial: null, remindersEnabled: true })
 const agreement = ref<MeetingAgreement | null>(props.initial ?? null)
 const busy = ref(false)
 const error = ref('')
@@ -93,7 +93,7 @@ onMounted(() => { if (!agreement.value) void load() })
         <BaseButton v-if="canConfirm" :disabled="busy" block @click="change('confirm')">Подтвердить детали</BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="begin">Предложить изменения</BaseButton>
       </template>
-      <MeetingCalendar v-if="agreement.status === 'confirmed'" :details="agreement.details" :version="agreement.version" :reminder-endpoint="side === 'author' ? endpoint.replace(/\/meeting$/, '/reminder') : undefined" />
+      <MeetingCalendar v-if="agreement.status === 'confirmed'" :details="agreement.details" :version="agreement.version" :reminder-endpoint="side === 'author' && remindersEnabled ? endpoint.replace(/\/meeting$/, '/reminder') : undefined" />
       <BaseButton v-if="agreement.status !== 'cancelled'" variant="ghost" :disabled="busy" block @click="cancelOpen = true">Отменить встречу</BaseButton>
     </template>
     <BaseDialog v-model="cancelOpen" title="Отменить встречу?" :close-disabled="busy">

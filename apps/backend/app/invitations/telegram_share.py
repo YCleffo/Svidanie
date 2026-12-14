@@ -218,6 +218,8 @@ async def share_context(invitation_id: UUID, owner: CreatorView) -> tuple[str, i
         creator = await db.get(Creator, owner.id)
         if not row or not row.token or not creator:
             raise HTTPException(404, "Invitation unavailable")
+        if creator.telegram_id is None:
+            raise HTTPException(409, "Telegram account required")
         token, telegram_id, kind = row.token, creator.telegram_id, preview_kind(row)
         branding = await db.get(Branding, 1)
         brand_name = ((branding.name or "").strip() if branding else "") or "Lovrenta"

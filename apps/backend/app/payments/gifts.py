@@ -237,6 +237,8 @@ async def buy_gift(payload: GiftCheckout, owner: Owner, response: Response) -> O
                 raise HTTPException(409, "Order unavailable")
             db.add(GiftCertificate(order_id=payload.order_id, test_environment=test))
             if selected == STARS_MODE:
+                if creator.telegram_id is None:
+                    raise HTTPException(409, "Telegram account required")
                 db.add(
                     StarsPayment(
                         order_id=payload.order_id,

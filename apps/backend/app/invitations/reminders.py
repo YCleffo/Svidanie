@@ -158,6 +158,7 @@ async def schedule_reminder(
             not telegram_settings().bot_enabled
             or not creator
             or not creator.telegram_notifications
+            or creator.telegram_id is None
             or not 0 < creator.telegram_id < 2**52
         ):
             raise HTTPException(409, "Enable Telegram notifications first")
@@ -254,7 +255,12 @@ async def deliver_reminder(bot: Bot) -> None:
             return
         assert invitation is not None
         creator = await db.get(Creator, invitation.creator_id)
-        if not creator or not creator.telegram_notifications or not 0 < creator.telegram_id < 2**52:
+        if (
+            not creator
+            or not creator.telegram_notifications
+            or creator.telegram_id is None
+            or not 0 < creator.telegram_id < 2**52
+        ):
             reminder.status = "cancelled"
             return
         if now > reminder.due_at + timedelta(hours=1):

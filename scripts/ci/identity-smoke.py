@@ -294,6 +294,77 @@ if project == "svidanie-ci":
     video = req_object(admin, "admin/media?include_total=true&search=video%2Fmp4")
     assert video == {"items": admin_assets[:1], "total": 1}
     read_asset(admin, assets[3], expected=401)
+
+    review_command = [
+        "docker",
+        "compose",
+        "-p",
+        project,
+        "exec",
+        "-T",
+        "backend",
+        "python",
+        "-m",
+        "app.identity.review_access",
+    ]
+    review_login = "review-smoke"
+
+    def review_password() -> str:
+        output = subprocess.check_output(
+            [*review_command, "issue", review_login, "--days", "1"], text=True
+        )
+        return next(
+            line.removeprefix("Password: ")
+            for line in output.splitlines()
+            if line.startswith("Password: ")
+        )
+
+    reviewer_jar = CookieJar()
+    reviewer = client(reviewer_jar)
+    credentials: dict[str, object] = {"login": review_login, "password": review_password()}
+    req(
+        reviewer,
+        "identity/review-login",
+        "POST",
+        credentials,
+        expected=403,
+        origin="https://foreign.invalid",
+    )
+    req(
+        reviewer,
+        "identity/review-login",
+        "POST",
+        {**credentials, "password": "wrong"},
+        expected=401,
+    )
+    req(reviewer, "identity/review-login", "POST", credentials, expected=204)
+    reviewer_id = string_field(req_object(reviewer, "identity/me"), "id")
+    assert req_object(reviewer, "identity/me")["telegram_linked"] is False
+    review_session = next(cookie for cookie in reviewer_jar if cookie.name == "creator_session")
+    assert review_session.expires is not None and 0 < review_session.expires - time.time() <= 86400
+    req(reviewer, "identity/notifications", "PUT", {"enabled": True}, expected=409)
+    req(reviewer, "auth/me", expected=401)
+    req(reviewer, "admin/creators", expected=401)
+    assert req(reviewer, "invitations") == []
+    read_asset(reviewer, assets[0], expected=404)
+    summaries = cast(
+        list[dict[str, object]], req_object(admin, "admin/creators?q=" + review_login)["items"]
+    )
+    assert len(summaries) == 1
+    summary = summaries[0]
+    assert summary["id"] == reviewer_id and summary["review_login"] == review_login
+    assert summary["active_sessions"] == 1 and "review_password_hash" not in summary
+
+    rotated: dict[str, object] = {**credentials, "password": review_password()}
+    req(reviewer, "identity/me", expected=401)
+    req(reviewer, "identity/review-login", "POST", credentials, expected=401)
+    req(reviewer, "identity/review-login", "POST", rotated, expected=204)
+    assert req_object(reviewer, "identity/me")["id"] == reviewer_id
+    subprocess.run([*review_command, "revoke", review_login], check=True, capture_output=True)
+    req(reviewer, "identity/me", expected=401)
+    req(reviewer, "identity/review-login", "POST", rotated, expected=401)
+    print("CREATOR_REVIEW_ACCESS_SMOKE_PASS")
+
 req(a, "media/" + assets[0]["id"], "DELETE", expected=204)
 read_asset(a, assets[0], expected=404)
 # Force expiry only inside this isolated database, then invoke the same cleanup routine.

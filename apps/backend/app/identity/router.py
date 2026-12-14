@@ -3,14 +3,16 @@ from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 from uuid import UUID
 
+from anyio import to_thread
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.auth.router import same_origin, sessions
-from app.auth.security import new_token, token_digest
+from app.auth.contracts import LoginRequest
+from app.auth.router import password_limiter, same_origin, sessions
+from app.auth.security import DUMMY_HASH, new_token, token_digest, verify_password
 from app.config import settings
 from app.core.installation import telegram_settings
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
@@ -28,6 +30,7 @@ class CreatorView(BaseModel):
     id: UUID
     display_name: str
     username: str | None
+    telegram_linked: bool = True
     miniapp: bool = Field(default=False, exclude=True)
 
 
@@ -76,9 +79,13 @@ def read_cookie(request: Request, name: str) -> str | None:
 
 
 async def issue(
-    db: AsyncSession, creator_id: UUID, request: Request, *, miniapp: bool = False
+    db: AsyncSession,
+    creator_id: UUID,
+    request: Request,
+    *,
+    miniapp: bool = False,
+    expires_at: datetime | None = None,
 ) -> str:
-    now = datetime.now(UTC)
     # Avoid global expiry locks while issuing a session; retention handles cleanup.
     previous = read_cookie(request, COOKIE)
     if previous:
@@ -91,7 +98,7 @@ async def issue(
             token_hash=token_digest(token),
             creator_id=creator_id,
             miniapp=miniapp,
-            expires_at=now + timedelta(days=SESSION_DAYS),
+            expires_at=expires_at or datetime.now(UTC) + timedelta(days=SESSION_DAYS),
         )
     )
     return token
@@ -103,6 +110,29 @@ async def status() -> dict[str, bool | str | None]:
         "telegram_enabled": enabled(),
         "telegram_bot_username": telegram_settings().telegram_bot_username if enabled() else None,
     }
+
+
+@router.post("/review-login", status_code=204, dependencies=[Depends(same_origin)])
+async def review_login(payload: LoginRequest, request: Request, response: Response) -> None:
+    async with sessions() as db, db.begin():
+        creator = await db.scalar(
+            select(Creator)
+            .where(
+                Creator.telegram_id.is_(None),
+                Creator.review_login == payload.login.strip().casefold(),
+            )
+            .with_for_update()
+        )
+        encoded = creator.review_password_hash if creator else None
+        valid = await to_thread.run_sync(
+            verify_password, payload.password, encoded or DUMMY_HASH, limiter=password_limiter
+        )
+        now = datetime.now(UTC)
+        expires_at = creator.review_expires_at if creator else None
+        if not valid or not encoded or creator is None or expires_at is None or expires_at <= now:
+            raise HTTPException(401, "Invalid login or password")
+        token = await issue(db, creator.id, request, expires_at=expires_at)
+    cookie(response, COOKIE, token, max(1, int((expires_at - now).total_seconds())))
 
 
 @router.post("/miniapp", status_code=204, dependencies=[Depends(same_origin)])
@@ -239,6 +269,7 @@ async def me(request: Request) -> CreatorView:
             id=creator.id,
             display_name=creator.display_name,
             username=creator.username,
+            telegram_linked=creator.telegram_id is not None,
             miniapp=miniapp,
         )
 
@@ -269,6 +300,8 @@ async def update_notification_preference(
         row = await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
         if row is None:
             raise HTTPException(401, "Authentication required")
+        if row.telegram_id is None and payload.enabled:
+            raise HTTPException(409, "Telegram account required")
         row.telegram_notifications = payload.enabled
     return payload
 

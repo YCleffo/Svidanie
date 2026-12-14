@@ -64,7 +64,7 @@ async def notify_one(bot: Bot) -> None:
         if row is None:
             return
         creator = await db.get(Creator, row.creator_id)
-        if not creator or not creator.telegram_notifications:
+        if not creator or creator.telegram_id is None or not creator.telegram_notifications:
             row.notify_attempts = 5
             return
         row.notify_attempts += 1

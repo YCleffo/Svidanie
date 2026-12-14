@@ -90,6 +90,7 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/identity/challenge",
         "/api/identity/poll",
         "/api/identity/me",
+        "/api/identity/review-login",
         "/api/identity/account",
         "/api/identity/logout",
         "/api/identity/notifications",

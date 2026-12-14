@@ -1,7 +1,17 @@
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from sqlalchemy import BigInteger, DateTime, ForeignKey, Index, String, Uuid, false, true
+from sqlalchemy import (
+    BigInteger,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Uuid,
+    false,
+    true,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -9,11 +19,20 @@ from app.db import Base
 
 class Creator(Base):
     __tablename__ = "creators"
+    __table_args__ = (
+        CheckConstraint(
+            "review_login IS NULL OR telegram_id IS NULL",
+            name="ck_creators_review_without_telegram",
+        ),
+    )
     id: Mapped[UUID] = mapped_column(Uuid, primary_key=True, default=uuid4)
-    telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True)
+    telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
     display_name: Mapped[str] = mapped_column(String(128))
     username: Mapped[str | None] = mapped_column(String(64))
     telegram_notifications: Mapped[bool] = mapped_column(default=True, server_default=true())
+    review_login: Mapped[str | None] = mapped_column(String(64), unique=True)
+    review_password_hash: Mapped[str | None] = mapped_column(String(255))
+    review_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
 
 class CreatorSession(Base):

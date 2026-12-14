@@ -22,6 +22,7 @@ const dialog = ref(false)
 const target = ref<CreatorSummary | null>(null)
 const all = ref(false)
 const password = ref('')
+const reviewDate = new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' })
 watch(dialog, open => { if (!open) { password.value = ''; target.value = null; all.value = false } })
 async function load() {
   if (busy.value) return
@@ -71,12 +72,17 @@ async function revoke() {
     </AdminPageHeader>
     <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <section class="editor-panel editor-content">
-      <form class="editor-content form-inline admin-search-form" @submit.prevent="find"><label class="field"><span class="field-label">Поиск пользователей</span><input v-model="search" class="ui-input" maxlength="128" placeholder="Имя, @username или UUID"></label><BaseButton icon-only type="submit" :loading="busy" aria-label="Найти" title="Найти"><Search :size="19" aria-hidden="true" /></BaseButton></form>
+      <form class="editor-content form-inline admin-search-form" @submit.prevent="find"><label class="field"><span class="field-label">Поиск пользователей</span><input v-model="search" class="ui-input" maxlength="128" placeholder="Имя, логин, @username или UUID"></label><BaseButton icon-only type="submit" :loading="busy" aria-label="Найти" title="Найти"><Search :size="19" aria-hidden="true" /></BaseButton></form>
       <BaseNotice v-if="listError" kind="error">{{ listError }}</BaseNotice><p v-if="!listError">Всего: {{ data.total }}</p><p v-if="busy" role="status">Загрузка…</p><p v-else-if="!listError && !data.items.length">Пользователей нет.</p>
       <article v-for="row in data.items" :key="row.id" class="admin-record creator-record">
         <div class="creator-info">
           <div class="creator-name"><strong>{{ row.display_name || row.username || 'Без имени' }}</strong><a v-if="row.username && /^[A-Za-z0-9_]{1,32}$/.test(row.username)" :href="'https://t.me/' + row.username" target="_blank" rel="noopener noreferrer" class="creator-username">@{{ row.username }}<ExternalLink :size="13" aria-hidden="true" /></a><span v-else-if="row.username" class="creator-username">@{{ row.username }}</span></div>
           <small class="creator-id">{{ row.id }}</small>
+          <small v-if="row.review_login">
+            Проверочный вход · {{ row.review_login }}
+            <template v-if="row.review_expires_at && Date.parse(row.review_expires_at) > Date.now()"> · до {{ reviewDate.format(new Date(row.review_expires_at)) }} UTC</template>
+            <template v-else> · закрыт</template>
+          </small>
           <small>Открытки: {{ row.invitations }} · Заказы: {{ row.orders }} · Активных входов: {{ row.active_sessions }}</small>
         </div>
         <BaseButton icon-only variant="ghost" :disabled="busy || !!listError || !row.active_sessions" aria-label="Выйти со всех устройств" title="Выйти со всех устройств" @click="confirm(row)"><LogOut :size="18" aria-hidden="true" /></BaseButton>
