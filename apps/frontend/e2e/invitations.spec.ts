@@ -27,7 +27,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText('Открытка сохранена.')).toBeVisible()
-  await page.getByRole('link', { name: 'Перейти к открыткам' }).click()
+  await page.getByRole('link', { name: 'Мои открытки' }).click()
   await page.getByRole('button', { name: 'Редактировать открытку' }).click()
   await page.getByLabel('Послание', { exact: true }).fill('Обновлённое послание')
   await page.getByRole('button', { name: 'Снег', exact: true }).click()
@@ -49,7 +49,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   expect((await page.request.delete('/api/media/' + asset.id, { headers: { Origin: baseURL } })).status()).toBe(409)
   await page.reload()
   await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
-  await page.getByRole('button', { name: 'Создать заказ' }).click()
+  await page.getByRole('button', { name: 'Оплатить', exact: true }).click()
   await page.getByRole('button', { name: 'Подтвердить тестовую оплату' }).click()
   await expect(page.getByText('Открытка опубликована.')).toBeVisible()
   const published = ((await (await page.request.get('/api/invitations')).json()) as Invitation[])[0]!

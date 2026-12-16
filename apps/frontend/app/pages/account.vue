@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { clearCreatorRecovery } from '#shared/utils/draft-storage'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseLoader from '~/components/ui/BaseLoader.vue'
@@ -45,19 +46,8 @@ async function toggleNotifications() {
 }
 const { branding } = useBranding()
 const enabled = ref(false)
-const link = ref('')
-const waiting = ref(false)
-const pendingKey = 'loventra:telegram-login-until'
-function rememberLogin(seconds: number) {
-  try { localStorage.setItem(pendingKey, String(Date.now() + seconds * 1000)) } catch { /* optional storage */ }
-}
-function forgetLogin() {
-  waiting.value = false; link.value = ''
-  try { localStorage.removeItem(pendingKey) } catch { /* optional storage */ }
-}
-function hasPendingLogin() {
-  try { return Number(localStorage.getItem(pendingKey)) > Date.now() } catch { return false }
-}
+const login = useTelegramLogin()
+const { link, waiting } = login
 const route = useRoute()
 const reviewMode = computed(() => route.query.review === '1' && !telegram.active.value)
 const reviewLogin = ref('')
@@ -81,10 +71,7 @@ async function deleteAccount() {
     error.value = status === 409 ? 'Сначала завершите сверку незаконченных платежей через поддержку.' : 'Не удалось удалить аккаунт. Попробуйте снова.'
   } finally { deleting.value = false }
 }
-let timer: ReturnType<typeof setInterval> | undefined
-let polling = false
 let disposed = false
-function stop() { if (timer) clearInterval(timer); timer = undefined }
 async function load() {
   try {
     creator.value = await $fetch<Creator>('/api/identity/me', identityRequest)
@@ -101,7 +88,7 @@ async function load() {
 }
 async function signInForReview() {
   if (reviewBusy.value || !reviewMode.value || !reviewLogin.value.trim() || !reviewPassword.value) return
-  stop()
+  login.stopPolling()
   reviewBusy.value = true
   error.value = ''
   try {
@@ -111,7 +98,7 @@ async function signInForReview() {
       body: { login: reviewLogin.value.trim(), password: reviewPassword.value },
     })
     await load()
-    if (creator.value) forgetLogin()
+    if (creator.value) login.forgetLogin()
     else if (!error.value) error.value = 'Не удалось подтвердить вход. Попробуйте ещё раз.'
   } catch (caught) {
     const status = statusOf(caught)
@@ -123,64 +110,57 @@ async function signInForReview() {
     reviewBusy.value = false
   }
 }
-async function poll() {
-  if (polling || disposed) return
-  polling = true
-  try {
-    const result = await $fetch<{ status: 'pending' | 'expired' | 'authenticated' }>('/api/identity/poll', { ...identityRequest, method: 'POST' })
-    if (result.status !== 'pending') {
-      stop(); forgetLogin()
-      await load()
-      if (creator.value) error.value = ''
-      else if (result.status === 'expired') error.value = 'Запрос истёк или открыт другой браузер. Вернитесь в исходный браузер или начните вход заново.'
-      else error.value = 'Не удалось проверить вход. Повторите проверку.'
-    }
-  } catch {
-    stop()
-    // A successful poll may have set the session cookie before its response was lost.
-    await load()
-    if (creator.value) { forgetLogin(); error.value = '' }
-    else error.value = 'Не удалось проверить вход. Вернитесь из Telegram и повторите проверку.'
+async function onLoginOutcome(status: TelegramLoginOutcome) {
+  await load()
+  if (creator.value) {
+    login.forgetLogin()
+    error.value = ''
+  } else if (status === 'expired') {
+    error.value = 'Запрос истёк или открыт другой браузер. Вернитесь в исходный браузер или начните вход заново.'
+  } else if (status === 'authenticated') {
+    error.value = 'Не удалось проверить вход. Повторите проверку.'
+  } else {
+    error.value = 'Не удалось проверить вход. Вернитесь из Telegram и повторите проверку.'
   }
-  finally { polling = false }
+}
+async function poll() {
+  if (disposed) return
+  await login.check(onLoginOutcome)
 }
 async function begin() {
-  if (busy.value || polling || disposed) return
-  stop(); error.value = ''; busy.value = true
-  // Open synchronously during the user gesture. If popups are blocked,
-  // the ordinary Telegram link remains available.
-  const popup = window.open('about:blank', '_blank')
-  if (popup) popup.opener = null
+  if (busy.value || disposed) return
+  error.value = ''
+  busy.value = true
   try {
-    const result = await $fetch<{ url: string, expires_in?: number }>('/api/identity/challenge', { ...identityRequest, method: 'POST' })
-    const url = new URL(result.url)
-    if (url.origin !== 'https://t.me' || !/^\/[A-Za-z0-9_]+$/.test(url.pathname)) throw new Error('Invalid bot URL')
-    link.value = url.href
-    waiting.value = true
-    rememberLogin(result.expires_in ?? 300)
-    if (disposed) { popup?.close(); return }
-    if (popup && !popup.closed) popup.location.replace(url.href)
-    timer = setInterval(poll, 2500)
-  } catch { popup?.close(); error.value = 'Не удалось начать вход.' }
-  finally { busy.value = false }
+    if (await login.begin('/account?telegram=return')) login.startPolling(onLoginOutcome)
+    else error.value = 'Не удалось начать вход.'
+  } finally {
+    busy.value = false
+  }
 }
 async function logout() {
-  try { await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' }); if (creator.value) clearCreatorRecovery(creator.value.id); creator.value = null; stop(); forgetLogin(); if (telegram.active.value) telegram.status.value = 'error' }
-  catch { error.value = 'Не удалось выйти.' }
+  try {
+    await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' })
+    if (creator.value) clearCreatorRecovery(creator.value.id)
+    creator.value = null
+    login.stopPolling()
+    login.forgetLogin()
+    if (telegram.active.value) telegram.status.value = 'error'
+  } catch { error.value = 'Не удалось выйти.' }
 }
 onMounted(async () => {
   try {
-    if (!reviewMode.value) enabled.value = (await $fetch<{ telegram_enabled: boolean }>('/api/identity/status', identityRequest)).telegram_enabled
+    if (!reviewMode.value) enabled.value = await login.loadEnabled()
     if (telegram.active.value && telegram.status.value !== 'authenticated') {
       error.value = 'Не удалось выполнить автоматический вход. Откройте приложение заново из Telegram.'
       return
     }
     await load()
-    if (creator.value) forgetLogin()
-    else if (!telegram.active.value && enabled.value && !identityUnavailable.value && (hasPendingLogin() || route.query.telegram === 'return')) {
+    if (creator.value) login.forgetLogin()
+    else if (!telegram.active.value && enabled.value && !identityUnavailable.value && (login.hasPendingLogin() || route.query.telegram === 'return')) {
       waiting.value = true
       await poll()
-      if (waiting.value && !disposed && !error.value) timer = setInterval(poll, 2500)
+      if (waiting.value && !disposed && !error.value) login.startPolling(onLoginOutcome)
     }
   } catch {
     error.value = 'Не удалось выполнить автоматический вход.'
@@ -188,7 +168,7 @@ onMounted(async () => {
     else identityUnavailable.value = true
   } finally { busy.value = false }
 })
-onBeforeUnmount(() => { disposed = true; stop() })
+onBeforeUnmount(() => { disposed = true })
 useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content: 'noindex, nofollow' }] })
 </script>
 

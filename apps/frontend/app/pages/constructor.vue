@@ -33,10 +33,11 @@ import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import PhoneMockup from '~/components/preview/PhoneMockup.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
-import { starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
+import { starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type PublicationTier } from '#shared/types/payments'
+import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { formFingerprint } from '#shared/utils/form-state'
 import { DraftHistory } from '#shared/utils/draft-history'
-import { deviceDraftKey, freshDraft, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
+import { deviceDraftKey, freshDraft, freshGuestClaim, guestClaimDraftKey, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
 definePageMeta({ themedFooter: true })
 
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
@@ -140,6 +141,16 @@ const customSettings = computed(() => ({
   scenario: { ...custom.value, options: scenario.value.mode === 'invitation' ? custom.value.options : {}, meeting: scenario.value.mode === 'invitation' ? custom.value.meeting : null, gift: gift.value },
 }))
 const telegram = useTelegram()
+const login = useTelegramLogin()
+const signInLink = login.link
+const signInWaiting = login.waiting
+const signInStarting = login.starting
+const signInOpen = ref(false)
+const signInEnabled = ref(false)
+const signInStatusLoading = ref(false)
+const signInBusy = ref(false)
+const signInError = ref('')
+const signedInNow = ref(false)
 const authenticated = ref(false)
 const assets = ref<InvitationMedia[]>([])
 const assetIds = ref<string[]>([])
@@ -235,7 +246,7 @@ onMounted(async () => {
     try {
       assets.value = await $fetch<InvitationMedia[]>('/api/media', { timeout: 5000, retry: 0 })
       mediaLoaded = true
-    } catch { /* Do not mistake a failed library request for an empty library. */ }
+    } catch { /* keep library state */ }
   } catch (caught) {
     if ((caught as { statusCode?: number }).statusCode === 401) scope = 'guest'
   } finally {
@@ -244,6 +255,7 @@ onMounted(async () => {
       hydrated.value = true
       if (draftStored.value && deviceWritable && !deviceStored.value) saveRecovery()
       if (creationKey.value && authenticated.value) void recoverCreation()
+      await resumeTelegramReturn()
     }
   }
 })
@@ -402,8 +414,183 @@ const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncD
   const base = await $fetch<PaymentConfig>('/api/payments/config')
   return telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
 }, { server: false, immediate: false })
-watch(() => hydrated.value && atPreviewStep.value && !saved.value, value => { if (value) void loadPayment() }, { immediate: true })
-const signInOpen = ref(false)
+watch(() => hydrated.value && atPreviewStep.value && (!saved.value || saved.value.status === 'draft'), value => { if (value) void loadPayment() }, { immediate: true })
+watch(saved, value => { if (value && !payment.value) void loadPayment() })
+const origin = ref('')
+const paymentRequest = { retry: 0, timeout: 15000 } as const
+const webapp = () => (window as Window & { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
+const paying = ref(false)
+const payError = ref('')
+const paymentNotice = ref('')
+const pendingOrder = ref<PaymentOrder | null>(null)
+const invoiceOpen = ref(false)
+const publicationTier = ref<PublicationTier>('standard')
+let invoiceGeneration = 0
+let invoiceTimer: ReturnType<typeof setTimeout> | undefined
+const publicationOptions = computed<{ value: PublicationTier, label: string }[]>(() => {
+  const options: { value: PublicationTier, label: string }[] = []
+  if (payment.value?.available) options.push({ value: 'standard', label: 'Стандарт' })
+  if (payment.value?.premium_available && payment.value.premium) options.push({ value: 'premium', label: 'Premium' })
+  return options
+})
+const publicationPrice = computed(() => publicationTier.value === 'premium' ? payment.value?.premium ?? null : payment.value?.tariff ?? null)
+const selectedPublicationAvailable = computed(() => publicationTier.value === 'premium' ? !!(payment.value?.premium_available && payment.value.premium) : !!payment.value?.available)
+const publicationAvailable = computed(() => !!(payment.value?.available || (payment.value?.premium_available && payment.value.premium)))
+const telegramPaymentBlocked = computed(() => telegram.active.value && (telegram.status.value !== 'authenticated' || (payment.value?.mode !== 'mock' && (payment.value?.mode !== 'telegram_stars' || !webapp()?.openInvoice))))
+const savedPublished = computed(() => saved.value?.status === 'published' && !!saved.value.token)
+const invitationLink = computed(() => saved.value?.token ? origin.value + '/invite/' + saved.value.token : '')
+const activeMockOrder = computed(() => payment.value?.mode === 'mock' && pendingOrder.value?.mode === 'mock' && pendingOrder.value.status === 'pending' ? pendingOrder.value : null)
+watch(payment, config => {
+  if (!config) return
+  if (publicationOptions.value.length && !publicationOptions.value.some(option => option.value === publicationTier.value)) {
+    publicationTier.value = publicationOptions.value[0]!.value
+  }
+}, { immediate: true })
+function selectPublicationTier(value: PublicationTier) {
+  if (paying.value || invoiceOpen.value) return
+  publicationTier.value = value
+  payError.value = ''
+  paymentNotice.value = ''
+}
+function clearInvoiceTimer() {
+  if (invoiceTimer) clearTimeout(invoiceTimer)
+  invoiceTimer = undefined
+}
+async function refreshSavedInvitation() {
+  if (!saved.value) return
+  try {
+    const rows = await $fetch<Invitation[]>('/api/invitations', paymentRequest)
+    const current = rows.find(row => row.id === saved.value?.id)
+    if (current) saved.value = current
+  } catch { /* keep last confirmed state */ }
+}
+async function copyInvitationLink() {
+  if (!invitationLink.value) return
+  try {
+    await navigator.clipboard.writeText(invitationLink.value)
+    paymentNotice.value = 'Ссылка скопирована.'
+  } catch {
+    payError.value = 'Не удалось скопировать. Выберите ссылку вручную.'
+  }
+}
+function openStarsInvoice(order: PaymentOrder) {
+  const sdk = webapp()
+  if (!telegram.active.value || !sdk?.openInvoice || !order.confirmation_url) {
+    payError.value = 'Откройте Lovrenta в актуальной версии Telegram.'
+    return
+  }
+  if (!['creating', 'pending', 'review'].includes(order.status)) return
+  const generation = ++invoiceGeneration
+  invoiceOpen.value = true
+  payError.value = ''
+  paymentNotice.value = ''
+  clearInvoiceTimer()
+  invoiceTimer = setTimeout(() => {
+    if (disposed || generation !== invoiceGeneration) return
+    invoiceOpen.value = false
+    invoiceGeneration++
+    paymentNotice.value = 'Telegram не вернул статус счёта. Нажмите «Проверить оплату».'
+  }, 90000)
+  try {
+    sdk.openInvoice(order.confirmation_url, status => {
+      if (disposed || generation !== invoiceGeneration) return
+      invoiceGeneration++
+      clearInvoiceTimer()
+      invoiceOpen.value = false
+      paymentNotice.value = status === 'cancelled' ? 'Окно оплаты закрыто. Заказ сохранён — можно проверить оплату.'
+        : status === 'failed' ? 'Telegram не подтвердил оплату. Проверьте статус заказа.'
+        : 'Ожидаем подтверждение оплаты от сервера.'
+      void refreshPayment(order)
+    })
+  } catch {
+    invoiceGeneration++
+    clearInvoiceTimer()
+    invoiceOpen.value = false
+    payError.value = 'Не удалось открыть счёт Telegram. Проверьте статус заказа.'
+  }
+}
+async function refreshPayment(order: PaymentOrder) {
+  if (!['creating', 'pending', 'review'].includes(order.status)) return
+  paying.value = true
+  payError.value = ''
+  try {
+    const updated = await $fetch<PaymentOrder>('/api/payments/orders/' + order.id + '/refresh', { ...paymentRequest, method: 'POST' })
+    pendingOrder.value = updated
+    await refreshSavedInvitation()
+    if (updated.status === 'succeeded') paymentNotice.value = ''
+    else paymentNotice.value = 'Статус оплаты проверен. Ожидаем подтверждение.'
+  } catch {
+    payError.value = 'Не удалось проверить статус оплаты. Повторите проверку позже.'
+  } finally {
+    paying.value = false
+  }
+}
+async function simulatePublicationPayment(outcome: 'succeeded' | 'canceled') {
+  const order = pendingOrder.value
+  if (!order || paying.value) return
+  paying.value = true
+  payError.value = ''
+  paymentNotice.value = ''
+  try {
+    await $fetch('/api/payments/orders/' + order.id + '/mock', { ...paymentRequest, method: 'POST', body: { outcome } })
+    if (outcome === 'canceled') {
+      pendingOrder.value = null
+      paymentNotice.value = 'Тестовый платёж отменён.'
+    } else {
+      await refreshSavedInvitation()
+      if (saved.value?.status !== 'published') paymentNotice.value = 'Оплата подтверждена. Обновляем открытку…'
+    }
+  } catch {
+    payError.value = 'Не удалось выполнить тестовый платёж. Повторите попытку.'
+  } finally {
+    paying.value = false
+  }
+}
+async function payPublication() {
+  const config = payment.value
+  const row = saved.value
+  const price = publicationPrice.value
+  if (!config || !row || !price || paying.value || invoiceOpen.value || telegramPaymentBlocked.value || !selectedPublicationAvailable.value || config.mode === 'disabled') return
+  paying.value = true
+  payError.value = ''
+  paymentNotice.value = ''
+  try {
+    const order = await $fetch<PaymentOrder>('/api/payments/checkout', {
+      ...paymentRequest,
+      method: 'POST',
+      body: {
+        invitation_id: row.id,
+        revision: row.revision,
+        tariff_revision: price.revision,
+        publication_tier: publicationTier.value,
+        currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB',
+        product: 'publication',
+      },
+    })
+    pendingOrder.value = order
+    if (order.status === 'succeeded') {
+      await refreshSavedInvitation()
+      return
+    }
+    if (order.mode === 'telegram_stars' && telegram.active.value) {
+      openStarsInvoice(order)
+      return
+    }
+    if (order.mode === 'mock') {
+      if (order.status !== 'pending') await refreshSavedInvitation()
+      return
+    }
+    if (order.confirmation_url) {
+      window.location.assign(order.confirmation_url)
+      return
+    }
+    paymentNotice.value = 'Заказ создан. Проверьте статус оплаты.'
+  } catch {
+    payError.value = 'Не удалось перейти к оплате. Проверьте соединение и нажмите ещё раз.'
+  } finally {
+    paying.value = false
+  }
+}
 async function next() {
   if (step.value < steps.length - 1) {
     step.value++
@@ -446,6 +633,97 @@ function proceed(event: MouseEvent) {
     return
   }
   void saveInvitation()
+}
+async function ensureSignInEnabled() {
+  if (signInStatusLoading.value || signInEnabled.value) return
+  signInStatusLoading.value = true
+  try { signInEnabled.value = await login.loadEnabled() }
+  catch { signInError.value = 'Не удалось проверить вход через Telegram. Попробуйте ещё раз.' }
+  finally { signInStatusLoading.value = false }
+}
+watch(signInOpen, open => { if (open) { signInError.value = ''; void ensureSignInEnabled() } })
+async function handleLoginOutcome(status: TelegramLoginOutcome) {
+  if (status === 'authenticated') {
+    signInError.value = ''
+    await completeSignIn()
+    return
+  }
+  signInError.value = status === 'expired'
+    ? 'Запрос истёк или открыт другой браузер. Начните вход заново.'
+    : 'Не удалось проверить вход. Вернитесь из Telegram и повторите проверку.'
+}
+async function checkSignIn() {
+  if (disposed) return
+  await login.check(handleLoginOutcome)
+}
+async function beginSignIn() {
+  if (signInBusy.value || login.starting.value) return
+  if (!signInEnabled.value) {
+    signInError.value = signInStatusLoading.value ? 'Проверяем вход через Telegram…' : 'Вход через Telegram временно недоступен.'
+    void ensureSignInEnabled()
+    return
+  }
+  signInError.value = ''
+  signInBusy.value = true
+  prepareSignIn()
+  try {
+    if (await login.begin('/constructor?telegram=return&checkout=1')) login.startPolling(handleLoginOutcome)
+    else signInError.value = 'Не удалось начать вход.'
+  } finally { signInBusy.value = false }
+}
+async function completeSignIn() {
+  let creatorId = ''
+  try {
+    const creator = await $fetch<{ id: string }>('/api/identity/me', { timeout: 5000, retry: 0 })
+    if (typeof creator.id === 'string') creatorId = creator.id
+  } catch { /* keep dialog retryable */ }
+  if (!creatorId) {
+    signInOpen.value = true
+    signInError.value = 'Не удалось завершить вход. Попробуйте ещё раз.'
+    return
+  }
+  login.forgetLogin()
+  authenticated.value = true
+  signInOpen.value = false
+  signInError.value = ''
+  signedInNow.value = true
+  adoptCreatorScope('creator:' + creatorId)
+  try {
+    assets.value = await $fetch<InvitationMedia[]>('/api/media', { timeout: 5000, retry: 0 })
+  } catch { /* Do not mistake a failed library request for an empty library. */ }
+  saveRecovery()
+  if (step.value === steps.length - 1 && !saved.value) {
+    await saveInvitation()
+    if (saved.value) {
+      if (!payment.value) void loadPayment()
+      await nextTick()
+      publicationPanel.value?.focus({ preventScroll: true })
+    }
+  }
+}
+async function resumeTelegramReturn() {
+  if (telegram.active.value || disposed) return
+  const returnRequested = route.query.telegram === 'return' || route.query.checkout === '1'
+  if (!returnRequested && !login.hasPendingLogin()) return
+  const target = login.takeReturnPath()
+  if (target && !target.startsWith('/constructor')) {
+    await navigateTo(target)
+    return
+  }
+  if (authenticated.value) {
+    if (returnRequested && !saved.value && atPreviewStep.value && hydrated.value && (draftStored.value || editedContent.value !== baseline.value)) {
+      signedInNow.value = true
+      await saveInvitation()
+      if (saved.value && !payment.value) void loadPayment()
+    }
+    return
+  }
+  signInOpen.value = true
+  await ensureSignInEnabled()
+  if (!signInEnabled.value) return
+  login.waiting.value = true
+  await checkSignIn()
+  if (login.waiting.value && !disposed && !signInError.value && signInOpen.value) login.startPolling(handleLoginOutcome)
 }
 function previous() {
   if (step.value > 0) step.value--
@@ -552,6 +830,7 @@ function writeDevice(raw: string | null) {
 function forgetDraft() {
   draftStored.value = false
   try { sessionStorage.removeItem(draftKey) } catch { /* optional storage */ }
+  try { localStorage.removeItem(guestClaimDraftKey) } catch { /* optional storage */ }
   if (deviceStored.value) writeDevice(null)
 }
 function saveRecovery() {
@@ -572,6 +851,9 @@ function saveRecovery() {
     sessionStorage.setItem(draftKey, raw)
     draftStored.value = true
     if (deviceWritable) writeDevice(raw)
+    if (draftScope === 'guest' && claimGuest) {
+      try { localStorage.setItem(guestClaimDraftKey, raw) } catch { /* optional storage */ }
+    }
   } catch {
     storageAvailable.value = false
     draftStored.value = false
@@ -580,6 +862,20 @@ function saveRecovery() {
 }
 function prepareSignIn() {
   if (draftScope === 'guest') { claimGuest = true; saveRecovery() }
+}
+function adoptCreatorScope(scope: string) {
+  draftScope = scope
+  claimGuest = false
+  try { localStorage.removeItem(guestClaimDraftKey) } catch { /* optional storage */ }
+  try {
+    pruneDeviceDrafts(localStorage)
+    deviceRaw = localStorage.getItem(deviceDraftKey(scope))
+    deviceWritable = true
+    deviceStored.value = deviceRaw !== null
+  } catch {
+    deviceWritable = false
+    deviceStored.value = false
+  }
 }
 async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
   draftScope = scope
@@ -594,6 +890,22 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
       return
     }
     let raw = sessionStorage.getItem(draftKey)
+    let fromGuestClaim = false
+    if (!raw) {
+      try {
+        const claim = localStorage.getItem(guestClaimDraftKey)
+        if (claim) {
+          const parsed = JSON.parse(claim) as RecoveryEnvelope
+          if (parsed?.scope === 'guest' && parsed.claimGuest === true && freshGuestClaim(parsed.updated)) {
+            raw = claim
+            fromGuestClaim = true
+            sessionStorage.setItem(draftKey, claim)
+          } else localStorage.removeItem(guestClaimDraftKey)
+        }
+      } catch {
+        try { localStorage.removeItem(guestClaimDraftKey) } catch { /* optional storage */ }
+      }
+    }
     if (scope.startsWith('creator:')) {
       try {
         pruneDeviceDrafts(localStorage)
@@ -606,7 +918,8 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
             sameScope = !!tab && freshDraft(tab.updated) && (tab.scope === scope || (tab.scope === 'guest' && tab.claimGuest))
           } catch { /* prefer valid device recovery */ }
           if (!sameScope) raw = deviceRaw
-          if (raw === deviceRaw) deviceStored.value = true
+          if (fromGuestClaim) deviceStored.value = false
+          else if (raw === deviceRaw) deviceStored.value = true
           else {
             deviceWritable = false
             draftNotice.value = 'В другой вкладке есть черновик. Этот сохранится отдельно.'
@@ -702,6 +1015,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     await nextTick()
     if (claimed) {
       sessionStorage.setItem(draftKey, JSON.stringify({ ...stored, scope, claimGuest: false }))
+      try { localStorage.removeItem(guestClaimDraftKey) } catch { /* optional storage */ }
     }
   } catch {
     forgetDraft()
@@ -790,6 +1104,7 @@ onBeforeRouteLeave(() => {
   return window.confirm('PIN-код, локальные файлы или несохранённые изменения могут быть потеряны. Покинуть конструктор?')
 })
 onMounted(() => {
+  origin.value = window.location.origin
   previewReduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)')
   previewReduceMotion.addEventListener('change', onPreviewMotionPreference)
   window.addEventListener('keydown', onHistoryKey)
@@ -798,6 +1113,8 @@ onMounted(() => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  invoiceGeneration++
+  clearInvoiceTimer()
   if (previewGuideTimer !== undefined) clearTimeout(previewGuideTimer)
   previewReduceMotion?.removeEventListener('change', onPreviewMotionPreference)
   stopPreviewPulse()
@@ -893,7 +1210,58 @@ function confirmRecoveredMedia() {
             <BaseNotice v-if="lostMedia" kind="info">Вернитесь к посланию и подтвердите состав вложений.</BaseNotice>
             <BaseButton v-if="creationKey && !saved" variant="secondary" :loading="checkingCreation" :disabled="saving" block @click="recoverCreation">Проверить сохранение</BaseButton>
           </template>
-          <template v-else-if="saved"><BaseNotice kind="success">Открытка сохранена.</BaseNotice><NuxtLink to="/account" class="ui-button ui-button--primary">Перейти к открыткам</NuxtLink></template>
+          <template v-else-if="saved">
+            <BaseNotice v-if="signedInNow" kind="success">Авторизация прошла успешно.</BaseNotice>
+            <BaseNotice kind="success">Открытка сохранена.</BaseNotice>
+            <template v-if="savedPublished">
+              <BaseNotice kind="success">Открытка опубликована.</BaseNotice>
+              <template v-if="invitationLink">
+                <p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p>
+                <NuxtLink :to="'/invite/' + saved.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink>
+                <input class="ui-input" aria-label="Ссылка на открытку" :value="invitationLink" readonly>
+                <BaseButton block @click="copyInvitationLink">Копировать ссылку</BaseButton>
+              </template>
+              <NuxtLink to="/account" class="ui-button ui-button--primary ui-button--block">Мои открытки</NuxtLink>
+            </template>
+            <template v-else>
+              <div class="publication-checkout">
+                <p class="publication-checkout-lead">Остался один шаг — оплата публикации.</p>
+                <BaseNotice v-if="payError" kind="error">{{ payError }}</BaseNotice>
+                <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
+                <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовая оплата без списания денег.</BaseNotice>
+                <template v-if="paymentStatus === 'pending'">
+                  <p aria-live="polite">Уточняем стоимость публикации…</p>
+                </template>
+                <template v-else-if="publicationAvailable && payment">
+                  <BaseSegmented v-if="publicationOptions.length > 1" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen" @update:model-value="selectPublicationTier" />
+                  <p v-if="publicationTier === 'premium'" class="demo-note">90 дней публикации · 3 платные правки уже включены</p>
+                  <p v-else-if="payment.premium_available" class="demo-note">30 дней публикации · правки приобретаются отдельно</p>
+                  <p v-if="publicationPrice" class="publication-price constructor-final-price">
+                    <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" strong />
+                  </p>
+                  <p v-if="telegramPaymentBlocked" class="demo-note">Оплата Telegram Stars пока недоступна.</p>
+                  <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
+                  <BaseButton v-if="!activeMockOrder" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
+                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}</span>
+                    <span v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></span>
+                  </BaseButton>
+                  <template v-if="activeMockOrder">
+                    <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
+                    <BaseButton block :loading="paying" :disabled="paying" @click="simulatePublicationPayment('succeeded')">Подтвердить тестовую оплату</BaseButton>
+                    <BaseButton variant="secondary" block :disabled="paying" @click="simulatePublicationPayment('canceled')">Отменить тестовую оплату</BaseButton>
+                  </template>
+                  <template v-else-if="pendingOrder && pendingOrder.status !== 'succeeded' && pendingOrder.mode !== 'mock'">
+                    <BaseButton :loading="paying" :disabled="paying || invoiceOpen" block @click="refreshPayment(pendingOrder)">Проверить оплату</BaseButton>
+                    <a v-if="pendingOrder.confirmation_url && pendingOrder.mode !== 'telegram_stars'" :href="pendingOrder.confirmation_url" class="ui-button ui-button--secondary ui-button--block" rel="noreferrer">Перейти к оплате</a>
+                    <BaseButton v-else-if="pendingOrder.confirmation_url && pendingOrder.mode === 'telegram_stars' && telegram.active.value" variant="secondary" block :disabled="paying || invoiceOpen" @click="openStarsInvoice(pendingOrder)">Оплатить Stars</BaseButton>
+                  </template>
+                </template>
+                <BaseNotice v-else-if="paymentStatus === 'error' || payment?.mode === 'disabled'" kind="info">Оплата временно недоступна. Открытка сохранена в «Мои открытки» — к ней можно вернуться позже.</BaseNotice>
+                <BaseNotice v-else kind="info">Актуальная стоимость будет показана перед оплатой.</BaseNotice>
+              </div>
+              <NuxtLink to="/account" class="ui-button ui-button--secondary ui-button--block">Мои открытки</NuxtLink>
+            </template>
+          </template>
         </div>
         <div class="constructor-navigation" role="group" aria-label="Навигация конструктора">
           <BaseButton variant="secondary" :disabled="step === 0" @click="previous"><ArrowLeft :size="16" aria-hidden="true" /><span>Назад</span></BaseButton>
@@ -952,9 +1320,16 @@ function confirmRecoveredMedia() {
       </p>
     </Teleport>
     <BaseDialog v-model="signInOpen" title="Войти через Telegram">
-      <p v-if="hasVolatile">PIN и незагруженные файлы могут потребоваться повторно.</p>
-      <NuxtLink to="/account" class="ui-button ui-button--primary" @click="prepareSignIn">Войти через Telegram</NuxtLink>
-      <BaseButton variant="secondary" block @click="continueEditing">Продолжить редактирование</BaseButton>
+      <div class="editor-content">
+        <p>Войдите через Telegram, чтобы сохранить открытку и сразу перейти к оплате. Нажмите «Войти через Telegram», затем Start и «Подтвердить вход» в боте.</p>
+        <BaseNotice v-if="signInError" kind="error">{{ signInError }}</BaseNotice>
+        <a v-if="signInLink" :href="signInLink" target="_blank" rel="noopener noreferrer" class="ui-button ui-button--primary ui-button--block">Открыть бота</a>
+        <p v-if="signInWaiting" role="status">Ожидаем подтверждения в Telegram…</p>
+        <BaseButton v-if="signInWaiting" variant="secondary" block :disabled="signInBusy || signInStatusLoading" @click="checkSignIn">Проверить вход</BaseButton>
+        <BaseButton block :loading="signInBusy || signInStarting || signInStatusLoading" :disabled="signInBusy || signInStarting || signInStatusLoading || !signInEnabled" @click="beginSignIn">{{ signInWaiting ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
+        <p v-if="!signInEnabled && !signInStatusLoading && !signInError" class="demo-note">Вход через Telegram пока не настроен. Конструктор доступен без регистрации.</p>
+        <BaseButton variant="secondary" block @click="continueEditing">Продолжить редактирование</BaseButton>
+      </div>
     </BaseDialog>
     <LegalFooter compact />
   </div>
@@ -1002,9 +1377,14 @@ function confirmRecoveredMedia() {
 .constructor-shell{
   --constructor-top:calc(var(--constructor-safe-top) + var(--constructor-header-height));
   --constructor-shell-shift:calc(var(--constructor-header-height) - var(--constructor-header-expanded));
+  width:100%;
+  max-width:none;
+  padding-inline:clamp(12px,2.4vw,36px);
   inset-block-start:var(--constructor-shell-shift);
   padding-block-start:var(--constructor-header-expanded)
 }
+.publication-checkout{display:grid;gap:12px}
+.publication-checkout-lead{margin:0;color:var(--muted)}
 #constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
 .constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-progress-height,64px) + 10px)}
 .constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline-start:var(--constructor-stage-indent);transition:padding-inline-start var(--constructor-header-motion)}

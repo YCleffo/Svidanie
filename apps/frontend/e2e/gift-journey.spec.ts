@@ -56,9 +56,8 @@ test('a published birthday gift keeps media on the chosen pages and receives a w
   await page.getByRole('button', { name: 'Далее' }).click()
   await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
-  await page.getByRole('link', { name: 'Перейти к открыткам' }).click()
+  await expect(page.getByText('Открытка сохранена.', { exact: true })).toBeVisible()
   await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
-  await page.getByRole('button', { name: 'Создать заказ' }).click()
   await page.getByRole('button', { name: 'Подтвердить тестовую оплату' }).click()
   const publishedLink = page.getByLabel('Ссылка на открытку')
   await expect(publishedLink).toHaveValue(/\/invite\/[A-Za-z0-9_-]{43}$/)
@@ -66,6 +65,8 @@ test('a published birthday gift keeps media on the chosen pages and receives a w
   await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
   await page.getByRole('button', { name: 'Копировать ссылку', exact: true }).click()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url)
+  await page.getByRole('link', { name: 'Мои открытки' }).click()
+  await expect(page).toHaveURL(/\/account$/)
 
   const guest = await browser.newContext({ baseURL })
   try {

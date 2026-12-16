@@ -80,7 +80,7 @@ test('lost checkout response restores existing order without another checkout', 
   await page.route('**/api/payments/checkout', async route => { posts++; created = true; await route.abort('failed') })
   await page.goto('/account')
   await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
-  await page.getByRole('button', { name: 'Создать заказ', exact: true }).click()
+  await page.getByRole('button', { name: 'Оплатить', exact: true }).click()
   await expect(page.getByText(/Не удалось подтвердить создание заказа/)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Оплатить Stars', exact: true })).toBeVisible()
   await expect(page.getByRole('button', { name: /Оплатить публикацию/ })).toHaveCount(0)

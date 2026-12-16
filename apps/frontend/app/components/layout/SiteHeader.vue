@@ -11,7 +11,7 @@ const { branding, displayName } = useBranding()
         <img v-if="branding.logoUrl" :src="branding.logoUrl" :alt="displayName" class="brand-icon" width="108" height="108">
         <span v-else class="brand-icon brand-mark"><Heart :size="20" aria-hidden="true" /></span>
       </NuxtLink>
-      <div v-if="!minimal" class="header-links"><NuxtLink to="/account" class="header-action">Кабинет</NuxtLink><NuxtLink to="/constructor" class="header-action">Создать <ArrowRight :size="16" aria-hidden="true" /></NuxtLink></div>
+      <div v-if="!minimal" class="header-links"><NuxtLink to="/account" class="header-action">Мои открытки</NuxtLink><NuxtLink to="/constructor" class="header-action">Создать <ArrowRight :size="16" aria-hidden="true" /></NuxtLink></div>
     </div>
   </header>
 </template>

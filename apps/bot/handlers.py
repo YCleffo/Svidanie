@@ -227,15 +227,15 @@ async def confirm(query: CallbackQuery) -> None:
         await query.answer("Запрос истёк или уже использован.", show_alert=True)
         return
     await query.answer("Вход подтверждён.")
-    url = app_url(base_url(), "/account", "telegram=return")
+    url = app_url(base_url(), "/constructor", "telegram=return&checkout=1")
     miniapp = app_url(base_url(), "/account")
     if url and miniapp:
         await query.message.answer(
-            "✅ Вход подтверждён! Вернитесь в браузер, из которого начали вход. "
-            "Если Telegram открыл другой браузер, откройте кабинет внутри Telegram.",
+            "✅ Вход подтверждён! Вернитесь на сайт — открытка сохранится, и сразу откроется оплата. "
+            "Если Telegram открыл другой браузер, вернитесь в исходный браузер или откройте кабинет внутри Telegram.",
             reply_markup=InlineKeyboardMarkup(
                 inline_keyboard=[
-                    [InlineKeyboardButton(text="🌐 Перейти на сайт", url=url)],
+                    [InlineKeyboardButton(text="🌐 Вернуться на сайт", url=url)],
                     [app_button("Открыть кабинет в Telegram", miniapp)],
                 ]
             ),
