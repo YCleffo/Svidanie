@@ -13,7 +13,7 @@ describe('preview draft', () => {
   it('uses published content and trims the recipient', () => {
     const draft = createPreviewDraft(template)
     expect(draft.version).toBe(3)
-    expect(draft.theme).toBe('sage')
+    expect(draft.theme).toBe('sage-vivid')
     draft.recipient = ' Саша '
     expect(previewTitle(draft)).toBe('Саша, с днём рождения!')
   })

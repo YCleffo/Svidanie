@@ -54,7 +54,7 @@ for (const width of [320, 390, 1280]) {
     await openMobilePreview(page)
     await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
     const card = page.locator('.invitation-card')
-    await expect(card).toHaveAttribute('data-theme', 'midnight')
+    await expect(card).toHaveAttribute('data-theme', 'midnight-vivid')
     await expect(card).toHaveAttribute('data-animation', 'unfold')
     await expect(card).toHaveCSS('animation-name', 'none')
     expect(await card.locator('.envelope-paper').evaluate(node => getComputedStyle(node).animationName)).toBe('none')

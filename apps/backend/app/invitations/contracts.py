@@ -60,7 +60,7 @@ class Opening(Contract):
     timing: Literal["absolute", "on_open"] = "absolute"
     delay_seconds: int = Field(default=60, ge=60, le=86400)
     hint: str = Field(default="", max_length=240)
-    scratch_color: str = Field(default="#D9A7B8", pattern=r"^#[0-9a-fA-F]{6}$")
+    scratch_color: str = Field(default="#FF3D7F", pattern=r"^#[0-9a-fA-F]{6}$")
     pin_question: str = Field(default="", max_length=240)
     pin_digits: int = Field(default=6, ge=1, le=8)
 

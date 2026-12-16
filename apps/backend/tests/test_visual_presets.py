@@ -45,8 +45,10 @@ def test_preset_respects_published_policy() -> None:
         "opening_effect": "hearts",
     }
     validate_design(PresetSettings.model_validate(raw), template)
+    validate_design(PresetSettings.model_validate({**raw, "theme": "rose-vivid"}), template)
     for invalid in (
         {**raw, "theme": "navy"},
+        {**raw, "theme": "sage-vivid"},
         {**raw, "background": {"effect": "snow"}},
         {**raw, "background": {"effect": "hearts", "density": 3}},
     ):

@@ -20,7 +20,7 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole('button', { name: '8 Марта', exact: true })).toHaveCount(0)
     await openMobilePreview(page)
     await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
-    await expect(page.locator('.invitation-card')).toHaveAttribute('data-theme', 'navy')
+    await expect(page.locator('.invitation-card')).toHaveAttribute('data-theme', 'navy-vivid')
     await page.goto('/valentine')
     await expect(root).toHaveAttribute('data-mood', 'valentine')
     for (const audience of ['her', 'him']) {

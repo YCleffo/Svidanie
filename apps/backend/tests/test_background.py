@@ -29,6 +29,14 @@ def test_background_policy_and_snapshot() -> None:
         recipient="A", message="Hello", theme="rose", background=Background(effect="none")
     )
     assert InvitationContent.from_template(changed, template).background.effect == "none"
+    vivid = InvitationPersonalization(recipient="A", message="Hello", theme="rose-vivid")
+    assert InvitationContent.from_template(vivid, template).theme == "rose-vivid"
+    validate_content(vivid, snapshot)
+    with pytest.raises(HTTPException) as exc:
+        validate_content(
+            InvitationPersonalization(recipient="A", message="Hello", theme="sage-vivid"), snapshot
+        )
+    assert exc.value.status_code == 422
     for background in (Background(effect="hearts"), Background(effect="snow", density=3)):
         with pytest.raises(HTTPException) as exc:
             validate_content(
@@ -50,6 +58,8 @@ def test_background_bounds() -> None:
     ):
         with pytest.raises(ValidationError):
             Background.model_validate(value)
+    for palette in ("pastel-vivid", "warm-vivid", "cool-vivid", "gold-vivid", "rainbow-vivid"):
+        assert Background.model_validate({"palette": palette}).palette == palette
     with pytest.raises(ValidationError):
         BackgroundPolicy(effects=["snow"])
     with pytest.raises(ValidationError):

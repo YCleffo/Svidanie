@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.auth.router import same_origin, sessions
-from app.catalog.contracts import Background, Contract, Slug, TemplateContent, Theme
+from app.catalog.contracts import Background, Contract, Slug, TemplateContent, Theme, theme_allowed
 from app.catalog.models import Category, Template, TemplateVersion
 from app.db import Base
 from app.identity.models import Creator
@@ -55,7 +55,9 @@ def preset_view(row: VisualPreset) -> PresetView:
 
 
 def validate_design(payload: PresetSettings, template: TemplateContent) -> None:
-    if payload.theme not in template.themes or not template.background.allows(payload.background):
+    if not theme_allowed(payload.theme, template.themes) or not template.background.allows(
+        payload.background
+    ):
         raise HTTPException(422, "Design is not available for this template")
 
 

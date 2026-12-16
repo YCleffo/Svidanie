@@ -50,6 +50,8 @@ for (const width of [1280]) {
     const scratch = experience.locator('.scratch-surface')
     await expect(scratch).toBeVisible()
     await expect(picker.locator('input[type=color]')).toHaveCount(0)
+    await picker.getByRole('button', { name: 'Фуксия', exact: true }).click()
+    await expect(scratch).toHaveCSS('--scratch-color', '#FF3D7F')
     await picker.getByRole('button', { name: 'Голубой' }).click()
     await expect(scratch).toHaveCSS('--scratch-color', '#A8C9E1')
     await picker.getByRole('button', { name: /Свой цвет/ }).click()

@@ -3,7 +3,46 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 Slug = Annotated[str, Field(min_length=1, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$")]
-Theme = Literal["rose", "sage", "cream", "midnight", "lavender", "peach", "navy", "olive", "berry"]
+BaseTheme = Literal[
+    "rose", "sage", "cream", "midnight", "lavender", "peach", "navy", "olive", "berry"
+]
+VividTheme = Literal[
+    "rose-vivid",
+    "sage-vivid",
+    "cream-vivid",
+    "midnight-vivid",
+    "lavender-vivid",
+    "peach-vivid",
+    "navy-vivid",
+    "olive-vivid",
+    "berry-vivid",
+]
+Theme = Literal[
+    "rose",
+    "sage",
+    "cream",
+    "midnight",
+    "lavender",
+    "peach",
+    "navy",
+    "olive",
+    "berry",
+    "rose-vivid",
+    "sage-vivid",
+    "cream-vivid",
+    "midnight-vivid",
+    "lavender-vivid",
+    "peach-vivid",
+    "navy-vivid",
+    "olive-vivid",
+    "berry-vivid",
+]
+
+
+def theme_allowed(theme: Theme, available: list[BaseTheme]) -> bool:
+    return theme.removesuffix("-vivid") in available
+
+
 Choice = Literal["date", "time", "place", "food", "drinks", "activity"]
 Icon = Literal["heart", "gift", "flower"]
 Animation = Literal["none", "fade", "unfold", "celebrate", "bloom"]
@@ -21,7 +60,19 @@ Effect = Literal[
     "autumn",
     "fireflies",
 ]
-Palette = Literal["auto", "pastel", "warm", "cool", "gold", "rainbow"]
+Palette = Literal[
+    "auto",
+    "pastel",
+    "warm",
+    "cool",
+    "gold",
+    "rainbow",
+    "pastel-vivid",
+    "warm-vivid",
+    "cool-vivid",
+    "gold-vivid",
+    "rainbow-vivid",
+]
 
 
 class Contract(BaseModel):
@@ -86,8 +137,8 @@ class TemplateContent(Contract):
     label: str = Field(min_length=1, max_length=80)
     title: str = Field(min_length=1, max_length=120)
     message: str = Field(min_length=1, max_length=240)
-    themes: list[Theme] = Field(min_length=1, max_length=9)
-    default_theme: Theme
+    themes: list[BaseTheme] = Field(min_length=1, max_length=9)
+    default_theme: BaseTheme
     mode: Literal["greeting", "invitation"]
     animation: Animation = "none"
     background: BackgroundPolicy = Field(default_factory=BackgroundPolicy)

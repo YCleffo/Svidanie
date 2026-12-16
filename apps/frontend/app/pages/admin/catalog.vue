@@ -10,7 +10,7 @@ import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import { defaultPolicy, effects, effectLabels, type Effect } from '#shared/types/background'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
-import { allAnimations, allThemes, animationLabels, themeLabels, type AdminCatalog, type AdminTemplate, type Category, type TemplateContent, type TemplateVersion, type Theme } from '#shared/types/catalog'
+import { allAnimations, animationLabels, baseThemes, themeLabels, type AdminCatalog, type AdminTemplate, type BaseTheme, type Category, type TemplateContent, type TemplateVersion } from '#shared/types/catalog'
 import { createPreviewDraft } from '#shared/utils/invitation-preview'
 import { formFingerprint } from '#shared/utils/form-state'
 
@@ -216,7 +216,7 @@ function clampPolicy() {
   policy.default.speed = Math.min(policy.default.speed, policy.max_speed)
   policy.default.opacity = Math.min(policy.default.opacity, policy.max_opacity)
 }
-function toggleTheme(theme: Theme) {
+function toggleTheme(theme: BaseTheme) {
   const content = template.value?.content
   if (!content) return
   if (content.themes.includes(theme)) {
@@ -283,7 +283,7 @@ function toggleTheme(theme: Theme) {
             <label class="field">Название шаблона<input v-model="template.content.label" class="ui-input" required maxlength="80" placeholder="Название для каталога"></label>
             <label class="field">Заголовок открытки<input v-model="template.content.title" class="ui-input" required maxlength="120" placeholder="Например, С днём рождения!"></label>
             <label class="field">Текст по умолчанию<textarea v-model="template.content.message" class="ui-input" required maxlength="240" rows="3" placeholder="Напишите текст открытки" /></label>
-            <fieldset class="scenario-options"><legend>Доступные темы</legend><BaseSwitch v-for="theme in allThemes" :key="theme" :model-value="template.content.themes.includes(theme)" :label="themeLabels[theme]" :disabled="busy || (template.content.themes.length === 1 && template.content.themes.includes(theme))" @update:model-value="toggleTheme(theme)" /></fieldset>
+            <fieldset class="scenario-options"><legend>Доступные темы</legend><BaseSwitch v-for="theme in baseThemes" :key="theme" :model-value="template.content.themes.includes(theme)" :label="themeLabels[theme]" :disabled="busy || (template.content.themes.length === 1 && template.content.themes.includes(theme))" @update:model-value="toggleTheme(theme)" /></fieldset>
             <label class="field">Тема по умолчанию<select v-model="template.content.default_theme" class="ui-input"><option v-for="theme in template.content.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
             <label class="field">Анимация<select v-model="template.content.animation" class="ui-input"><option v-for="animation in allAnimations" :key="animation" :value="animation">{{ animationLabels[animation] }}</option></select></label>
             <fieldset v-if="template.content.background" class="editor-content">

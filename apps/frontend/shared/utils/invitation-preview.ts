@@ -1,5 +1,5 @@
 import { defaultBackground, type Background } from '../types/background'
-import type { Animation, Category, CategoryIcon, PublishedTemplate, Theme } from '../types/catalog'
+import { vividTheme, type Animation, type Category, type CategoryIcon, type PublishedTemplate, type Theme } from '../types/catalog'
 
 export interface PreviewDraft {
   category: string
@@ -16,7 +16,7 @@ export interface PreviewDraft {
 }
 
 export function createPreviewDraft(template?: PublishedTemplate, category?: Category): PreviewDraft {
-  return { category: category?.id ?? '', templateId: template?.id ?? '', version: template?.version ?? 0, theme: template?.content.default_theme ?? 'rose', icon: category?.icon ?? 'heart', title: template?.content.title ?? 'Личное послание', defaultMessage: template?.content.message ?? '', animation: template?.content.animation ?? 'none', background: { ...(template?.content.background?.default ?? defaultBackground()) }, recipient: '', message: '' }
+  return { category: category?.id ?? '', templateId: template?.id ?? '', version: template?.version ?? 0, theme: vividTheme(template?.content.default_theme ?? 'rose'), icon: category?.icon ?? 'heart', title: template?.content.title ?? 'Личное послание', defaultMessage: template?.content.message ?? '', animation: template?.content.animation ?? 'none', background: { ...(template?.content.background?.default ?? defaultBackground()) }, recipient: '', message: '' }
 }
 
 export function previewTitle(draft: PreviewDraft): string {

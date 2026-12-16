@@ -1,4 +1,4 @@
-import type { CategoryIcon, Theme } from '../types/catalog'
+import type { BaseTheme, CategoryIcon } from '../types/catalog'
 
 export type Audience = 'her' | 'him'
 export type Occasion = 'date' | 'birthday' | 'spring' | 'winter' | 'defender' | 'valentine'
@@ -51,8 +51,8 @@ export function occasionPalette(occasion: Occasion, audience: Audience) {
     '--page': surface, '--line': soft, '--muted': ink,
   }
 }
-export function preferredTheme(occasion: Occasion, audience: Audience, themes: Theme[]) {
-  const preferences: Record<Occasion, Record<Audience, Theme[]>> = {
+export function preferredTheme(occasion: Occasion, audience: Audience, themes: BaseTheme[]) {
+  const preferences: Record<Occasion, Record<Audience, BaseTheme[]>> = {
     date: { her: ['rose', 'peach', 'lavender'], him: ['sage', 'midnight', 'cream'] },
     birthday: { her: ['lavender', 'peach', 'rose'], him: ['cream', 'peach', 'midnight'] },
     spring: { her: ['rose', 'lavender', 'peach'], him: ['rose', 'lavender', 'cream'] },

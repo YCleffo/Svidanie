@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { BatteryFull, SignalHigh, Wifi } from '@lucide/vue'
 
+const props = withDefaults(defineProps<{ immersive?: boolean }>(), { immersive: false })
 const screen = useTemplateRef<HTMLElement>('screen')
 const scale = ref(1)
 let observer: ResizeObserver | undefined
@@ -25,7 +26,7 @@ onBeforeUnmount(() => observer?.disconnect())
     <div class="phone-frame">
       <div ref="screen" class="phone-screen">
         <div class="phone-viewport" :style="{ '--phone-scale': scale }">
-          <div class="phone-status" aria-hidden="true">
+          <div v-if="!props.immersive" class="phone-status" aria-hidden="true">
             <span>9:41</span>
             <span class="phone-island" />
             <span class="phone-status-icons"><SignalHigh :size="13" :stroke-width="2.4" /><Wifi :size="13" :stroke-width="2.4" /><BatteryFull :size="15" :stroke-width="2.2" /></span>

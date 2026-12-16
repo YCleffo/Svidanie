@@ -24,7 +24,7 @@ export interface Opening {
   pin_digits: number
 }
 export function defaultOpening(mode: OpeningMode = 'scratch'): Opening {
-  return { mode, effect: 'confetti', timing: 'absolute', delay_seconds: 60, hint: '', scratch_color: '#D9A7B8', pin_question: '', pin_digits: 6 }
+  return { mode, effect: 'confetti', timing: 'absolute', delay_seconds: 60, hint: '', scratch_color: '#FF3D7F', pin_question: '', pin_digits: 6 }
 }
 export function openingError(opening: Opening, opensAt: string, pin: string, existingPin = false): string {
   if (opening.mode === 'pin' && !(existingPin && !pin) && !/^[0-9]{1,8}$/.test(pin)) return 'Введите цифровой ответ длиной от 1 до 8 цифр.'

@@ -13,7 +13,7 @@ from app.admin.audit import record
 from app.admin.router import verify_actor
 from app.auth.contracts import AccountView
 from app.auth.router import current_account, same_origin, sessions
-from app.catalog.contracts import Revision
+from app.catalog.contracts import Revision, theme_allowed
 from app.catalog.models import Category, Template, TemplateVersion
 from app.config import settings
 from app.identity.models import Creator
@@ -61,7 +61,7 @@ Token = Annotated[str, Path(pattern=r"^[A-Za-z0-9_-]{43}$")]
 
 
 def validate_content(content: InvitationPersonalization, snapshot: Snapshot) -> None:
-    if content.theme not in snapshot.template.themes:
+    if not theme_allowed(content.theme, snapshot.template.themes):
         raise HTTPException(422, "Theme unavailable")
     if "background" in content.model_fields_set and not snapshot.template.background.allows(
         content.background

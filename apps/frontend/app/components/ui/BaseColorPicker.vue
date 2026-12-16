@@ -30,6 +30,12 @@ const presets = [
   { name: 'Персиковый', color: '#E8B39C' }, { name: 'Золотой', color: '#DFC28A' },
   { name: 'Серебристый', color: '#BFC5CF' }, { name: 'Полуночный', color: '#505875' },
 ]
+const vividPresets = [
+  { name: 'Фуксия', color: '#FF3D7F' }, { name: 'Фиолетовый', color: '#8B5CF6' },
+  { name: 'Небесный', color: '#0EA5E9' }, { name: 'Изумруд', color: '#10B981' },
+  { name: 'Коралловый', color: '#FF6B35' }, { name: 'Янтарный', color: '#FFB000' },
+  { name: 'Электрик', color: '#4F6DF5' }, { name: 'Индиго', color: '#4338CA' },
+]
 function readColor(color: string) {
   if (!/^#[0-9a-f]{6}$/i.test(color)) return
   const [r, g, b] = [1, 3, 5].map(offset => parseInt(color.slice(offset, offset + 2), 16) / 255) as [number, number, number]
@@ -84,8 +90,11 @@ function arrows(event: KeyboardEvent) {
 <template>
   <div ref="root" class="color-picker" role="group" :aria-label="label" @keydown.esc.stop.prevent="close(true)">
     <p class="color-picker-label">{{ label }}</p>
-    <div class="color-swatches">
+    <div class="color-swatches" role="group" aria-label="Спокойные цвета">
       <button v-for="item in presets" :key="item.color" type="button" class="color-swatch" :aria-label="item.name" :aria-pressed="model.toUpperCase() === item.color" :style="{ '--swatch': item.color }" @click="choose(item.color)"><Check v-if="model.toUpperCase() === item.color" :size="17" :stroke-width="2.5" aria-hidden="true" /></button>
+    </div>
+    <div class="color-swatches" role="group" aria-label="Яркие цвета">
+      <button v-for="item in vividPresets" :key="item.color" type="button" class="color-swatch" :aria-label="item.name" :aria-pressed="model.toUpperCase() === item.color" :style="{ '--swatch': item.color }" data-vivid @click="choose(item.color)"><Check v-if="model.toUpperCase() === item.color" :size="17" :stroke-width="2.5" aria-hidden="true" /></button>
     </div>
     <button ref="trigger" type="button" class="color-custom" :aria-expanded="expanded" :aria-controls="id" @click="expanded = !expanded">
       <span class="color-current" :style="{ background: model }" aria-hidden="true"/><span>Свой цвет</span><span class="color-value">{{ model.toUpperCase() }}</span><ChevronDown :size="18" :class="{ 'color-open': expanded }" aria-hidden="true"/>
@@ -106,6 +115,8 @@ function arrows(event: KeyboardEvent) {
 .color-swatch{aspect-ratio:1;max-width:44px;min-width:0;display:grid;place-items:center;border:1px solid color-mix(in srgb,var(--swatch) 72%,#403040);border-radius:50%;background:var(--swatch);color:#26333b;cursor:pointer}
 .color-swatch[aria-pressed=true]{outline:2px solid var(--brand-primary);outline-offset:2px}
 .color-swatch svg{filter:drop-shadow(0 0 2px white)}
+.color-swatch[data-vivid]{color:#fff}
+.color-swatch[data-vivid] svg{filter:drop-shadow(0 0 2px #0009)}
 .color-custom{display:flex;align-items:center;gap:10px;padding:8px 12px;min-height:var(--ui-control-height);border:1px solid var(--line);border-radius:var(--ui-control-radius);background:var(--surface);text-align:left;cursor:pointer;font-size:.88rem}
 .color-current{width:27px;height:27px;flex:none;border:1px solid #0002;border-radius:50%}
 .color-value{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--muted);font-size:.78rem}

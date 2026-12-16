@@ -5,11 +5,11 @@ import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import { effectLabels, type Background, type BackgroundPolicy } from '#shared/types/background'
-import { themeLabels, type Theme } from '#shared/types/catalog'
+import { themeAllowed, themeLabels, type BaseTheme, type Theme } from '#shared/types/catalog'
 import type { OpeningEffect } from '#shared/utils/recipient-flow'
 import type { PresetSettings, VisualPreset } from '#shared/types/visual-presets'
 
-const props = defineProps<{ templateId: string, theme: Theme, background: Background, openingEffect: OpeningEffect, policy: BackgroundPolicy, themes: Theme[], disabled?: boolean }>()
+const props = defineProps<{ templateId: string, theme: Theme, background: Background, openingEffect: OpeningEffect, policy: BackgroundPolicy, themes: BaseTheme[], disabled?: boolean }>()
 const emit = defineEmits<{ apply: [value: VisualPreset] }>()
 const open = ref(false)
 const rows = ref<VisualPreset[]>([])
@@ -22,7 +22,7 @@ const loaded = ref(false)
 const error = ref('')
 const notice = ref('')
 const request = { retry: 0, timeout: 10000 } as const
-const compatible = (value: VisualPreset) => value.template_id === props.templateId && props.themes.includes(value.theme) && props.policy.effects.includes(value.background.effect) && value.background.density <= props.policy.max_density && value.background.speed <= props.policy.max_speed && value.background.opacity <= props.policy.max_opacity
+const compatible = (value: VisualPreset) => value.template_id === props.templateId && themeAllowed(props.themes, value.theme) && props.policy.effects.includes(value.background.effect) && value.background.density <= props.policy.max_density && value.background.speed <= props.policy.max_speed && value.background.opacity <= props.policy.max_opacity
 async function load() {
   if (busy.value) return
   busy.value = true; error.value = ''; loaded.value = false

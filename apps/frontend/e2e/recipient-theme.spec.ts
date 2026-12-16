@@ -9,6 +9,11 @@ const accents = {
   rose: 'rgb(128, 54, 74)', sage: 'rgb(56, 87, 64)',
   cream: 'rgb(117, 80, 34)', midnight: 'rgb(73, 65, 106)',
   lavender: 'rgb(89, 64, 120)', peach: 'rgb(129, 63, 48)',
+  navy: 'rgb(41, 77, 118)', olive: 'rgb(72, 91, 53)', berry: 'rgb(146, 38, 79)',
+  'rose-vivid': 'rgb(74, 13, 38)', 'sage-vivid': 'rgb(11, 59, 36)',
+  'cream-vivid': 'rgb(77, 51, 0)', 'midnight-vivid': 'rgb(67, 56, 202)',
+  'lavender-vivid': 'rgb(46, 16, 101)', 'peach-vivid': 'rgb(84, 22, 0)',
+  'navy-vivid': 'rgb(7, 28, 68)', 'olive-vivid': 'rgb(36, 50, 0)', 'berry-vivid': 'rgb(61, 0, 24)',
 } as const
 
 async function checkAccent(preview: Locator, color: string) {

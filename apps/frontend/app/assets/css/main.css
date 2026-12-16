@@ -68,8 +68,18 @@
 [data-theme="midnight"] { --card-bg: #252a48; --card-ink: #f7e6ba; --paper: #fff4d7; }
 [data-theme="lavender"] { --card-bg: #eae3f6; --card-ink: #594078; --paper: #fbf7ff; }
 [data-theme="peach"] { --card-bg: #fbe4d8; --card-ink: #813f30; --paper: #fff7ef; }
-.invitation-card[data-theme="midnight"] { background: var(--card-bg); }
+[data-theme="rose-vivid"] { --card-bg: #ff5c8d; --card-ink: #4a0d26; --paper: #ffe1ea; }
+[data-theme="sage-vivid"] { --card-bg: #4fd39a; --card-ink: #0b3b24; --paper: #dcfff0; }
+[data-theme="cream-vivid"] { --card-bg: #ffc94d; --card-ink: #4d3300; --paper: #fff0c2; }
+[data-theme="midnight-vivid"] { --card-bg: #2d2a85; --card-ink: #ffe66d; --paper: #fff4c2; }
+[data-theme="lavender-vivid"] { --card-bg: #a78bfa; --card-ink: #2e1065; --paper: #ede5ff; }
+[data-theme="peach-vivid"] { --card-bg: #ff8e5e; --card-ink: #541600; --paper: #ffe4d5; }
+[data-theme="navy-vivid"] { --card-bg: #4c8df6; --card-ink: #071c44; --paper: #dbeaff; }
+[data-theme="olive-vivid"] { --card-bg: #a6c93a; --card-ink: #243200; --paper: #f0ffc2; }
+[data-theme="berry-vivid"] { --card-bg: #e64980; --card-ink: #3d0018; --paper: #ffe0eb; }
+.invitation-card[data-theme="midnight"], .invitation-card[data-theme="midnight-vivid"] { background: var(--card-bg); }
 [data-theme="midnight"] .envelope-paper { color: #49416a; }
+[data-theme="midnight-vivid"] .envelope-paper { color: #312e81; }
 
 .recipient-progress-track > span[data-complete="true"] { background: var(--brand-primary); }
 .card-ornaments { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
@@ -319,6 +329,14 @@ html:has(.constructor-grid) { overflow-anchor: none; }
 :is(html[data-theme], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme="midnight"] {
   --theme-ui-accent: #49416a;
   --theme-ui-soft: #e6e4ef;
+}
+:is(html[data-theme], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme="midnight-vivid"] {
+  --theme-ui-accent: #4338ca;
+  --theme-ui-soft: #c7d2fe;
+}
+:is(html[data-theme], .occasion-constructor, .live-preview-panel, .recipient-experience):is([data-theme$="-vivid"]) {
+  --line: color-mix(in srgb, var(--theme-ui-soft) 55%, white);
+  --page: color-mix(in srgb, var(--theme-ui-soft) 38%, white);
 }
 html:has(.recipient-page) { background-color: var(--theme-page-bg, var(--page)); }
 .recipient-experience .ui-input { background-color: var(--page); }

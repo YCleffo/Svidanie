@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { defaultBackground, effects } from '../shared/types/background'
-import { particles, spaceTwinkles } from '../shared/utils/background-particles'
+import { defaultBackground, effects, paletteLabels } from '../shared/types/background'
+import { backgroundColors, particles, spaceTwinkles } from '../shared/utils/background-particles'
 
 describe('ambient particles', () => {
   it('implements every declared effect with deterministic bounded data', () => {
@@ -20,6 +20,15 @@ describe('ambient particles', () => {
     expect(particles({ ...config, speed: 3 })[0]?.style['--duration']).not.toBe(particles(config)[0]?.style['--duration'])
     expect(particles({ ...config, palette: 'gold' })[0]?.style['--particle-color']).not.toBe(particles(config)[0]?.style['--particle-color'])
     expect(particles({ ...config, density: 1 })).toHaveLength(10)
+  })
+  it('keeps every base palette and adds a saturated variant with distinct colors', () => {
+    for (const [base, vivid] of [['pastel', 'pastel-vivid'], ['warm', 'warm-vivid'], ['cool', 'cool-vivid'], ['gold', 'gold-vivid'], ['rainbow', 'rainbow-vivid']] as const) {
+      expect(paletteLabels[base]).toBeTruthy()
+      expect(paletteLabels[vivid]).toBeTruthy()
+      expect(paletteLabels[vivid]).not.toBe(paletteLabels[base])
+      expect(backgroundColors({ effect: 'snow', palette: vivid })).not.toEqual(backgroundColors({ effect: 'snow', palette: base }))
+    }
+    expect(backgroundColors({ effect: 'snow', palette: 'auto' })).toEqual(backgroundColors({ effect: 'snow', palette: 'cool-vivid' }))
   })
 })
 

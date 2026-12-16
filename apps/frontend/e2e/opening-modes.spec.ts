@@ -52,6 +52,8 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   const phoneContent = (await page.locator('.phone-content').boundingBox())!
   expect(box.width).toBeCloseTo(phoneContent.width, 0)
   expect(box.height).toBeCloseTo(phoneContent.height, 0)
+  await expect(page.locator('.phone-status')).toHaveCount(0)
+  await expect(experience.locator('.recipient-progress')).toBeHidden()
   await expect(experience.getByRole('button', { name: 'Открыть без жеста' })).toHaveCount(0)
   const y = box.y + box.height / 2
   await scratch.click()
@@ -77,6 +79,8 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await expect(scratch).toHaveAttribute('data-finishing', 'false')
   await page.mouse.up()
   await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
+  await expect(page.locator('.phone-status')).toBeVisible()
+  await expect(experience.locator('.recipient-progress')).toBeVisible()
   await edit()
   await editor.getByRole('button', { name: 'Код из цифр' }).click()
   await editor.getByLabel('Вопрос').fill('Какой код?')

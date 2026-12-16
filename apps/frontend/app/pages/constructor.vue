@@ -32,7 +32,7 @@ import { defaultOpening, emptyCustomization, normalizeCustomization, openingErro
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import PhoneMockup from '~/components/preview/PhoneMockup.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
-import { animationLabels, themeLabels } from '#shared/types/catalog'
+import { animationLabels, themeAllowed, themeLabels, themeOptions, vividTheme } from '#shared/types/catalog'
 import { starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type PublicationTier } from '#shared/types/payments'
 import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { formFingerprint } from '#shared/utils/form-state'
@@ -49,12 +49,13 @@ const audience = ref<'her' | 'him'>(requestedAudience === 'him' || (requestedAud
 const mood = computed(() => occasionKind(draft.category, draft.icon))
 useHead(() => ({ htmlAttrs: { 'data-theme': draft.theme, 'data-constructor-palette': '' } }))
 const visibleCategories = computed(() => categories.value.filter(item => categoryVisible(item.id, audience.value)))
+const themeChoices = computed(() => themeOptions(selected.value?.content.themes ?? []))
 function applyAudience() {
   const category = occasionForAudience(draft.category, audience.value)
   if (category !== draft.category) selectCategory(category)
 
   const theme = preferredTheme(mood.value, audience.value, selected.value?.content.themes ?? [])
-  if (theme) draft.theme = theme
+  if (theme) draft.theme = vividTheme(theme)
 }
 if (typeof route.query.category === 'string') selectCategory(route.query.category)
 const requestedTemplate = route.query.template
@@ -111,6 +112,7 @@ const {
   previewTransitionEnd,
 } = useConstructorPreview(previewDialog, previewPanel)
 const previewMode = ref<'scenario' | 'card'>('card')
+const previewScratch = ref(false)
 const autoScenario = ref(false)
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
@@ -226,7 +228,7 @@ const pin = ref('')
 const opening = ref(defaultOpening())
 function applyPreset(value: VisualPreset) {
   const policy = selected.value?.content.background
-  if (value.template_id !== draft.templateId || saving.value || saved.value || creationKey.value || !policy || !selected.value?.content.themes.includes(value.theme) || !policy.effects.includes(value.background.effect) || value.background.density > policy.max_density || value.background.speed > policy.max_speed || value.background.opacity > policy.max_opacity) return
+  if (value.template_id !== draft.templateId || saving.value || saved.value || creationKey.value || !policy || !themeAllowed(selected.value?.content.themes ?? [], value.theme) || !policy.effects.includes(value.background.effect) || value.background.density > policy.max_density || value.background.speed > policy.max_speed || value.background.opacity > policy.max_opacity) return
   draft.theme = value.theme
   draft.background = { ...value.background }
   opening.value = { ...opening.value, effect: value.opening_effect }
@@ -989,7 +991,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     audience.value = v.audience === 'him' ? 'him' : 'her'
     await nextTick()
     if (disposed) return
-    if (template.content.themes.includes(v.theme)) draft.theme = v.theme
+    if (themeAllowed(template.content.themes, v.theme)) draft.theme = v.theme
     draft.background = v.background
     backgroundView.value = v.backgroundView === 'palette' && v.background.effect !== 'none' ? 'palette' : 'effects'
     draft.recipient = v.recipient.slice(0, 40)
@@ -999,7 +1001,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     lostMedia.value = v.needsFiles || unverifiedMedia.value || assetIds.value.length !== v.assetIds.length
     custom.value = { ...v.custom, pages: keepPagePhotos(v.custom.pages, assetIds.value), media_layout: persistMediaLayout(v.custom.media_layout ?? {}, assetIds.value) }
     if (v.gift && giftKind.value === v.gift.kind) gift.value = v.gift
-    opening.value = v.opening
+    opening.value = v.opening.scratch_color === '#D9A7B8' ? { ...v.opening, scratch_color: defaultOpening().scratch_color } : v.opening
     opensAt.value = typeof v.opensAt === 'string' ? v.opensAt : ''
     pin.value = ''
     previewMode.value = 'card'
@@ -1166,14 +1168,14 @@ function confirmRecoveredMedia() {
           </div>
             <div v-if="matching.length > 1" class="template-style-grid" role="group" aria-label="Шаблон">
               <button v-for="item in matching" :key="item.id" type="button" class="template-style" :disabled="!hydrated" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
-                <span class="template-style-art" :data-theme="item.content.default_theme" :data-style-effect="item.content.background?.default.effect" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
+                <span class="template-style-art" :data-theme="vividTheme(item.content.default_theme)" :data-style-effect="item.content.background?.default.effect" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
                 <strong>{{ item.content.label }}</strong>
                 <small>{{ animationLabels[item.content.animation] }}</small>
                 <Check v-if="draft.templateId === item.id" class="template-style-check" :size="17" aria-hidden="true" />
               </button>
             </div>
           <div class="theme-list" role="group" aria-label="Цветовая тема">
-            <button v-for="theme in selected?.content.themes ?? []" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
+            <button v-for="theme in themeChoices" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
           </div>
           <PersonalPresets v-if="authenticated" :template-id="draft.templateId" :theme="draft.theme" :background="draft.background" :opening-effect="opening.effect ?? 'confetti'" :policy="selected?.content.background ?? defaultPolicy()" :themes="selected?.content.themes ?? []" :disabled="saving || !!saved || !!creationKey" @apply="applyPreset" />
           <BackgroundEditor v-model="draft.background" v-model:view="backgroundView" :policy="selected?.content.background ?? defaultPolicy()" />
@@ -1290,8 +1292,8 @@ function confirmRecoveredMedia() {
         </div>
         <div ref="previewBody" class="live-preview-body" tabindex="0" role="region" aria-label="Содержимое предпросмотра">
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
-        <PhoneMockup class="constructor-phone">
-          <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="null" :attachments="visiblePreviews" :active="previewAvailable && previewMode === 'scenario'" embedded />
+        <PhoneMockup class="constructor-phone" :immersive="previewScratch">
+          <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="null" :attachments="visiblePreviews" :active="previewAvailable && previewMode === 'scenario'" embedded @scratch="previewScratch = $event" />
           <section v-if="previewMode === 'card'" class="constructor-final-preview" aria-label="Готовая открытка">
             <MessageMedia :draft="draft" :items="mainPreviews" :layout="mediaLayout" :active="previewAvailable" show-separate show-audio />
             <ExtraPagesSummary :pages="custom.pages" :items="visiblePreviews" />

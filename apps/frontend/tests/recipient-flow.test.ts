@@ -4,8 +4,9 @@ import { collectAnswers, defaultOpening, emptyCustomization, messageAttachments,
 const invitation: ScenarioSettings = { mode: 'invitation' }
 
 describe('recipient flow', () => {
-  it('starts new cards with a scratch layer and preserves an explicitly chosen envelope', () => {
+  it('starts new cards with a saturated scratch layer and preserves an explicitly chosen envelope', () => {
     expect(defaultOpening().mode).toBe('scratch')
+    expect(defaultOpening().scratch_color).toBe('#FF3D7F')
     const opening = defaultOpening('envelope')
     expect(normalizeCustomization({ ...emptyCustomization(), opening }, []).opening?.mode).toBe('envelope')
   })

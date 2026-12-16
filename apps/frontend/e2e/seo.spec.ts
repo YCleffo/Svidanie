@@ -80,7 +80,7 @@ test('legacy routes redirect to canonical destinations, without forwarding arbit
   }
   await page.goto('/meeting/originalnoe')
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Открытка', exact: true }).check()
-  await expect(page.locator('.invitation-card')).toHaveAttribute('data-theme', 'midnight')
+  await expect(page.locator('.invitation-card')).toHaveAttribute('data-theme', 'midnight-vivid')
   await page.goto('/meeting#checkout')
   await expect(page.locator('#checkout')).toBeVisible()
 })

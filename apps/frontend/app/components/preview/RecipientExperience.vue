@@ -21,6 +21,7 @@ import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
 import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, visibleExtraPages, extraPagePhoto, messageAttachments, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
+const emit = defineEmits<{ scratch: [active: boolean] }>()
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
 type ExperienceStep = RecipientStep | 'media' | 'extra-page'
 const viewingPhases = ['Открытие', 'Просмотр', 'Финал'] as const
@@ -261,7 +262,8 @@ const {
   clearBurst: () => { burst.value = 0 },
 })
 const viewingPhase = computed(() => phaseByStep[demoVisible.value ? 'opening' : step.value])
-const scratchOpening = computed(() => step.value === 'opening' && opening.value?.mode === 'scratch' && !demoVisible.value)
+const scratchOpening = computed(() => props.active && step.value === 'opening' && opening.value?.mode === 'scratch' && !demoVisible.value)
+watch(scratchOpening, value => emit('scratch', value), { immediate: true })
 function reset() {
   cancelOpeningDemo()
   burst.value = 0
@@ -444,15 +446,9 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 <style scoped>
 .recipient-experience[data-scratch]{overflow:hidden}
 .recipient-experience[data-scratch]:not([data-embedded="true"]){min-height:calc(100dvh - 96px)}
-.recipient-experience[data-scratch][data-embedded="true"]{border-radius:0}
-.recipient-experience[data-scratch] .recipient-progress,
+.recipient-experience[data-scratch][data-embedded="true"]{border-radius:0;padding-top:22px}
+.recipient-experience[data-scratch] .recipient-progress{display:none}
 .recipient-experience[data-scratch] .recipient-stage > :not(.scratch-reveal){position:relative;z-index:2}
-.recipient-experience[data-scratch] .recipient-progress{pointer-events:none}
-.recipient-experience[data-scratch] .recipient-progress button{pointer-events:auto}
-.recipient-experience[data-scratch] .recipient-progress-label{color:#fff;text-shadow:0 1px 4px #0009}
-.recipient-experience[data-scratch] .recipient-reset{color:#fff}
-.recipient-experience[data-scratch] .recipient-progress-track > span{background:color-mix(in srgb,#fff 38%,transparent)}
-.recipient-experience[data-scratch] .recipient-progress-track > span[data-complete=true]{background:#fff}
 .recipient-experience[data-scratch] .recipient-stage > h2{color:#fff;text-shadow:0 1px 5px #0009;pointer-events:none}
 @media(max-width:480px){.recipient-experience[data-scratch]:not([data-embedded="true"]){min-height:calc(100dvh - 56px)}}
 .recipient-decline-button{justify-self:center;inline-size:100%;transition:inline-size .24s ease}

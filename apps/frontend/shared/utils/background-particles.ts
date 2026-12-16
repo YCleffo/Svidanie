@@ -4,15 +4,18 @@ const palettes: Record<Exclude<Palette, 'auto'>, string[]> = {
   pastel: ['#e5a4bb', '#c6b5e9', '#efc3a3', '#a8cfbd'],
   warm: ['#e98795', '#f0b37d', '#dd8c6e'], cool: ['#83bde1', '#b5d8ec', '#a4b9e8'],
   gold: ['#dbb45b', '#f2d89a', '#bca06e'], rainbow: ['#e986a4', '#91bde5', '#e7bf61', '#95c5a7', '#b29add'],
+  'pastel-vivid': ['#ff4d8d', '#8b5cf6', '#ff8a3d', '#10b981'],
+  'warm-vivid': ['#ff2e63', '#ff8a00', '#ff4d2e'],
+  'cool-vivid': ['#009dff', '#38bdf8', '#2563eb'],
+  'gold-vivid': ['#ffb703', '#ffd60a', '#f59e0b'],
+  'rainbow-vivid': ['#ff2d87', '#0ea5e9', '#ffc300', '#00c875', '#8b5cf6'],
 }
 const auto: Record<Effect, Exclude<Palette, 'auto'>> = {
-  none: 'pastel', snow: 'cool', hearts: 'warm', petals: 'pastel', flowers: 'pastel', confetti: 'rainbow',
-  balloons: 'rainbow', stars: 'gold', sparkles: 'gold', bubbles: 'cool', autumn: 'warm', fireflies: 'gold',
+  none: 'pastel-vivid', snow: 'cool-vivid', hearts: 'warm-vivid', petals: 'pastel-vivid', flowers: 'pastel-vivid', confetti: 'rainbow-vivid',
+  balloons: 'rainbow-vivid', stars: 'gold-vivid', sparkles: 'gold-vivid', bubbles: 'cool-vivid', autumn: 'warm-vivid', fireflies: 'gold-vivid',
 }
 export function backgroundColors(config: Pick<Background, 'effect' | 'palette'>): readonly string[] {
-  return config.effect === 'sparkles' && config.palette === 'auto'
-    ? ['#bd872c', '#d1a64d', '#c39242']
-    : palettes[config.palette === 'auto' ? auto[config.effect] : config.palette]
+  return palettes[config.palette === 'auto' ? auto[config.effect] : config.palette]
 }
 // Each effect has its own size and timing; snow uses three depth bands.
 const large = new Set<Effect>(['hearts', 'flowers', 'petals', 'autumn', 'balloons'])

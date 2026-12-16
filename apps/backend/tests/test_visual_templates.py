@@ -22,7 +22,9 @@ def test_visual_options_are_typed_and_independent_of_scenario() -> None:
     for invalid in (
         {"animation": "custom-js"},
         {"default_theme": "unknown"},
+        {"default_theme": "rose-vivid"},
         {"themes": ["rose", "rose"]},
+        {"themes": ["rose-vivid"], "default_theme": "rose-vivid"},
         {"fields": ["place"]},
     ):
         with pytest.raises(ValidationError):
