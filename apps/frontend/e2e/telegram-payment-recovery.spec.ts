@@ -170,6 +170,7 @@ test('browser login returns from Telegram after a full page reload', async ({ pa
   confirmed = true
   await page.goto('/account?telegram=return')
   await expect(page.getByText('Здравствуйте, Тест!')).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Выйти из аккаунта' })).toBeVisible()
   expect(polls).toBeGreaterThan(0)
   await expect.poll(() => page.evaluate(() => localStorage.getItem('loventra:telegram-login-until'))).toBeNull()
 })

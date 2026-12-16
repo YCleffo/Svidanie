@@ -184,7 +184,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
         <template v-else-if="creator">
           <p>Здравствуйте, {{ creator.display_name }}!</p>
           <NuxtLink to="/constructor" class="ui-button ui-button--primary">Создать открытку</NuxtLink>
-          <BaseButton variant="secondary" @click="logout">Выйти</BaseButton>
+          <BaseButton variant="secondary" @click="logout">Выйти из аккаунта</BaseButton>
         </template>
         <form v-else-if="reviewMode" class="editor-content" @submit.prevent="signInForReview">
           <label class="field">

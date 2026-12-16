@@ -1,5 +1,20 @@
 import { expect, test } from '@playwright/test'
 
+test('minimal header opens the account from landing and constructor', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 844 })
+  await page.goto('/')
+  const landingAccount = page.locator('.site-header').getByRole('link', { name: /кабинет/i })
+  await expect(landingAccount).toBeVisible()
+  await expect(landingAccount).toHaveAttribute('href', '/account')
+  await page.goto('/constructor')
+  const constructorAccount = page.locator('.constructor-header').getByRole('link', { name: /кабинет/i })
+  await expect(constructorAccount).toBeVisible()
+  await expect(constructorAccount).toHaveAttribute('href', '/account')
+  await constructorAccount.click()
+  await expect(page).toHaveURL(/\/account$/)
+  await expect(page.getByRole('heading', { name: 'Личный кабинет' })).toBeVisible()
+})
+
 test('Lovrenta name, bundled logo and metadata are served', async ({ page, request }) => {
   const branding = await (await request.get('/api/branding')).json()
   expect(branding).toMatchObject({ name: 'Lovrenta', logoUrl: '/brand/Lovrenta-transparent.svg', faviconUrl: '/brand/Lovrenta-transparent.svg', seoTitle: 'Lovrenta' })
