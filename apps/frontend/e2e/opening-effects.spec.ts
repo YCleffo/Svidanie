@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 import { closeMobilePreview } from './helpers/mobile-preview'
 import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
@@ -8,6 +8,7 @@ test('opening effect cards select, preview, persist and respect reduced motion',
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/constructor?category=meeting')
   await page.getByRole('button', { name: 'Далее' }).click()
+  await openScenarioPreview(page)
   const grid = page.locator('.opening-effect-grid')
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   const stage = preview.locator('.recipient-stage:not(.opening-effect-demo)')
@@ -70,6 +71,7 @@ test('opening demonstration returns to the exact preference and final summary wi
   await page.goto('/constructor?category=meeting')
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   await page.getByRole('button', { name: 'Далее', exact: true }).first().click()
+  await openScenarioPreview(page)
   const grid = page.locator('.opening-effect-grid')
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   const stage = preview.locator('.recipient-stage:not(.opening-effect-demo)')

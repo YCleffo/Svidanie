@@ -14,6 +14,10 @@ class StarsTariff(Base):
     __table_args__ = (
         CheckConstraint("amount_xtr BETWEEN 1 AND 10000", name="ck_stars_amount"),
         CheckConstraint(
+            "old_amount_xtr IS NULL OR (old_amount_xtr > amount_xtr AND old_amount_xtr <= 10000)",
+            name="ck_stars_old_amount",
+        ),
+        CheckConstraint(
             "product IN ('publication','edit','extend30','extend90','extend365','premium')",
             name="ck_stars_product",
         ),
@@ -22,6 +26,7 @@ class StarsTariff(Base):
     product: Mapped[str] = mapped_column(String(20), primary_key=True)
     label: Mapped[str] = mapped_column(String(100))
     amount_xtr: Mapped[int]
+    old_amount_xtr: Mapped[int | None]
     enabled: Mapped[bool]
     revision: Mapped[int]
 

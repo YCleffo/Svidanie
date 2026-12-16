@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { goToPreference } from './meeting-time'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
@@ -18,6 +18,7 @@ for (const width of [390, 1280]) {
     await page.route(/https:\/\/(tile\.openstreetmap\.org|maps\.geoapify\.com)\//, route => route.fulfill({ status: 200, contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX1cAAAAASUVORK5CYII=', 'base64') }))
     await page.goto('/constructor?category=meeting')
     await openMobilePreview(page)
+    await openScenarioPreview(page)
     const preview = page.getByRole('region', { name: 'Сценарий получателя' })
     await openRecipientOpening(preview)
     await preview.getByRole('button', { name: 'Продолжить' }).click()

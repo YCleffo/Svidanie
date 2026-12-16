@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { goToPreference } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import { openMobilePreview } from './helpers/mobile-preview'
@@ -10,10 +10,12 @@ test.describe('mobile preview sheet header and drag', () => {
     await openMobilePreview(page)
     const sheet = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
     const header = sheet.locator('.live-preview-heading')
-    const body = sheet.locator('.live-preview-body')
+    const body = sheet.locator('.phone-content')
     await expect(header).toHaveCSS('height', '53px')
     await expect(header).toHaveCSS('border-bottom-width', '1px')
     await expect(sheet.locator('.mobile-preview-handle')).toBeVisible()
+    await expect(sheet.getByRole('region', { name: 'Готовая открытка' })).toBeVisible()
+    await openScenarioPreview(page)
     await openRecipientOpening(sheet)
     await sheet.getByRole('button', { name: 'Продолжить' }).tap()
     await sheet.getByRole('button', { name: 'Да, с удовольствием' }).tap()
@@ -89,6 +91,8 @@ test.describe('mobile preview sheet header and drag', () => {
     expect(await dialog.evaluate((el: HTMLDialogElement) => el.open)).toBe(false)
     await expect(page.getByRole('button', { name: 'Предпросмотр', exact: true })).toBeFocused()
     await openMobilePreview(page)
+    await expect(sheet.getByRole('region', { name: 'Готовая открытка' })).toBeVisible()
+    await openScenarioPreview(page)
     await expect(sheet.locator('.recipient-stage')).toHaveAttribute('data-step', 'preferences')
     await session.detach()
   })

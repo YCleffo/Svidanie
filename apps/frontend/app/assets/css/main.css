@@ -69,7 +69,7 @@
 [data-theme="lavender"] { --card-bg: #eae3f6; --card-ink: #594078; --paper: #fbf7ff; }
 [data-theme="peach"] { --card-bg: #fbe4d8; --card-ink: #813f30; --paper: #fff7ef; }
 .invitation-card[data-theme="midnight"] { background: var(--card-bg); }
-[data-theme="midnight"] .envelope-paper, [data-theme="midnight"] .preview-pill { color: #49416a; }
+[data-theme="midnight"] .envelope-paper { color: #49416a; }
 
 .recipient-progress-track > span[data-complete="true"] { background: var(--brand-primary); }
 .card-ornaments { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
@@ -301,9 +301,10 @@ html[data-telegram="true"] #__nuxt > .min-h-dvh {
 html:has(.constructor-grid) { overflow-anchor: none; }
 /* The selected card theme is shared by the editor, dialogs and recipient view.
    Midnight uses a dark violet accent on white controls. */
-:is(html[data-constructor-palette], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme] {
+:is(html[data-theme], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme] {
   --theme-ui-accent: var(--card-ink);
   --theme-ui-soft: var(--card-bg);
+  --theme-page-bg: color-mix(in srgb, var(--card-bg) 86%, var(--card-ink));
   --brand-primary: var(--theme-ui-accent);
   --brand-ink: var(--theme-ui-accent);
   --brand-foreground: #fff;
@@ -315,10 +316,11 @@ html:has(.constructor-grid) { overflow-anchor: none; }
   --muted: var(--theme-ui-accent);
   --page: color-mix(in srgb, var(--theme-ui-soft) 25%, white);
 }
-:is(html[data-constructor-palette], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme="midnight"] {
+:is(html[data-theme], .occasion-constructor, .live-preview-panel, .recipient-experience)[data-theme="midnight"] {
   --theme-ui-accent: #49416a;
   --theme-ui-soft: #e6e4ef;
 }
+html:has(.recipient-page) { background-color: var(--theme-page-bg, var(--page)); }
 .recipient-experience .ui-input { background-color: var(--page); }
 .recipient-experience .ui-button--secondary {
   color: var(--brand-primary);

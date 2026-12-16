@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { finishPreferences } from './meeting-time'
@@ -27,6 +27,9 @@ test('all occasions share one layout and the same three viewing phases', async (
     const preview = page.locator('#recipient-preview')
     await expect(page.getByRole('main', { name: 'Конструктор открыток' })).toHaveCount(1)
     await expect(preview).toBeVisible()
+    await expect(preview.getByRole('region', { name: 'Готовая открытка' })).toBeVisible()
+    await expect(preview.locator('.phone-mockup')).toBeVisible()
+    await openScenarioPreview(page)
     const stage = preview.locator('.recipient-stage')
     const track = preview.locator('.recipient-progress-track')
     const assertPhase = async (phase: number) => {
@@ -89,6 +92,8 @@ test('mobile preview and navigation use the same borderless layout for contrasti
     await expect(page.locator('.constructor-navigation')).toHaveCSS('border-top-width', '0px')
     await openMobilePreview(page)
     const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+    await expect(dialog.getByRole('region', { name: 'Готовая открытка' })).toBeVisible()
+    await dialog.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Сценарий', exact: true }).check()
     const stage = dialog.locator('.recipient-stage[data-step=opening]')
     await expect(dialog.locator('.recipient-progress-label')).toContainText('Этап 1 из 3')
     await expect(dialog.locator('.recipient-progress-track span')).toHaveCount(3)

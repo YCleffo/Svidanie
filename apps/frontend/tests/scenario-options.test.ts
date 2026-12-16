@@ -18,6 +18,7 @@ describe('recipient-owned planning', () => {
 describe('mixed meeting planning', () => {
   it('starts with independent copies of all presets and preserves explicit empty lists', () => {
     const options = defaultMeetingOptions()
+    expect(options.place).toEqual(meetingOptions.place)
     expect(options.food).toEqual(meetingOptions.food)
     expect(options.drinks).toEqual(meetingOptions.drinks)
     expect(options.activity).toEqual(meetingOptions.activity)

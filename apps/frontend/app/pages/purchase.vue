@@ -22,13 +22,13 @@ const addons = computed(() => config.value?.addons.filter(item => item.enabled) 
         <BaseNotice v-if="config.mode === 'disabled'" kind="info">Приём платежей временно недоступен. Можно ознакомиться с тарифами и подготовить приглашение. Средства не списываются.</BaseNotice>
         <section class="editor-panel editor-content" aria-labelledby="publication-prices">
           <h2 id="publication-prices">Публикация</h2>
-          <p v-if="config.tariff.enabled">{{ config.tariff.label }} — {{ rubles(config.tariff.amount_minor) }} за {{ config.validity_days }} дней.</p>
-          <p v-if="config.premium?.enabled">{{ config.premium.label }} — {{ rubles(config.premium.amount_minor) }} за 90 дней, 3 правки включены.</p>
+          <p v-if="config.tariff.enabled">{{ config.tariff.label }} — <s v-if="config.tariff.old_amount_minor && config.tariff.old_amount_minor > config.tariff.amount_minor" class="price-old">{{ rubles(config.tariff.old_amount_minor) }}</s> {{ rubles(config.tariff.amount_minor) }} за {{ config.validity_days }} дней.</p>
+          <p v-if="config.premium?.enabled">{{ config.premium.label }} — <s v-if="config.premium.old_amount_minor && config.premium.old_amount_minor > config.premium.amount_minor" class="price-old">{{ rubles(config.premium.old_amount_minor) }}</s> {{ rubles(config.premium.amount_minor) }} за 90 дней, 3 правки включены.</p>
           <p v-if="!config.tariff.enabled && !config.premium?.enabled">Нет доступных тарифов публикации.</p>
           <template v-if="addons.length">
             <h2>Правки и продления</h2>
             <ul>
-              <li v-for="addon in addons" :key="addon.product">{{ addon.label }} — {{ rubles(addon.amount_minor) }}. Правок: {{ addon.edit_credits }}<template v-if="addon.extension_days">, продление на {{ addon.extension_days }} дней</template>.</li>
+              <li v-for="addon in addons" :key="addon.product">{{ addon.label }} — <s v-if="addon.old_amount_minor && addon.old_amount_minor > addon.amount_minor" class="price-old">{{ rubles(addon.old_amount_minor) }}</s> {{ rubles(addon.amount_minor) }}. Правок: {{ addon.edit_credits }}<template v-if="addon.extension_days">, продление на {{ addon.extension_days }} дней</template>.</li>
             </ul>
           </template>
         </section>
@@ -56,4 +56,5 @@ const addons = computed(() => config.value?.addons.filter(item => item.enabled) 
 .purchase-page section{width:100%;min-width:0}
 .purchase-links{display:flex;flex-wrap:wrap;gap:8px 16px}
 .purchase-links a{color:var(--brand-ink);text-decoration:underline}
+.price-old{color:var(--muted);font-weight:500;margin-inline-end:4px}
 </style>

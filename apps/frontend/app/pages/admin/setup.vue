@@ -79,7 +79,24 @@ const steps = computed(() => [
   { title: '7. Коммерческие платежи', ready: state.value?.payments_approved, to: '#setup-commercial' },
 ])
 const publicReady = computed(() => !!state.value?.executor_ready && state.value.branding_ready && state.value.tariffs_ready && state.value.legal_ready)
-const canFinish = computed(() => !!state.value && !state.value.required && publicReady.value && state.value.telegram_ready && state.value.payment_policy_ready && confirmLive.value && confirmFiscal.value && !!finalPassword.value)
+const canFinish = computed(() => !!state.value && !state.value.required && publicReady.value && state.value.telegram_ready && state.value.payments_configured && state.value.payment_policy_ready && confirmLive.value && confirmFiscal.value && !!finalPassword.value)
+const blockers = computed(() => {
+  const value = state.value
+  if (!value || !value.production || value.payments_approved) return []
+  const list: { text: string, to?: string }[] = []
+  if (value.required) list.push({ text: 'Откройте сайт для публичной проверки без оплаты.', to: '#setup-preview' })
+  if (!value.executor_ready) list.push({ text: 'Заполните реквизиты исполнителя.', to: '/admin/executor' })
+  if (!value.branding_ready) list.push({ text: 'Заполните брендинг.', to: '/admin/branding' })
+  if (!value.tariffs_ready) list.push({ text: 'Настройте тариф публикации.', to: '/admin/payments' })
+  if (!value.legal_ready) list.push({ text: 'Опубликуйте действующие редакции юридических документов.', to: '/admin/legal' })
+  if (!value.telegram_ready) list.push({ text: 'Дождитесь проверки Telegram: бот должен быть запущен и получать polling.', to: '#setup-telegram' })
+  if (!value.payments_configured) list.push({ text: 'Сохраните ключ рабочего магазина ЮKassa.', to: '#setup-yookassa' })
+  else if (!value.payment_policy_ready) list.push({ text: 'Не выполнены серверные условия приёма платежей: проверьте PAYMENT_MODE=yookassa_live, AUTH_ORIGINS, PAYMENT_RETURN_ORIGIN и AUTH_COOKIE_SECURE.', to: '#setup-yookassa' })
+  if (!confirmLive.value) list.push({ text: 'Подтвердите готовность рабочего магазина.', to: '#setup-commercial' })
+  if (!confirmFiscal.value) list.push({ text: 'Подтвердите настройку фискализации.', to: '#setup-commercial' })
+  if (!finalPassword.value) list.push({ text: 'Введите пароль администратора.', to: '#setup-commercial' })
+  return list
+})
 async function openPreview() {
   if (!publicReady.value || !previewPassword.value || busy.value) return
   busy.value = true; error.value = ''; success.value = ''
@@ -139,7 +156,7 @@ async function complete() {
         <BaseButton v-else variant="secondary" :disabled="busy || !state.vault_available" @click="editing = true">Обновить токен</BaseButton>
         <small v-if="!state.required">После запуска можно обновить токен того же бота без пересборки контейнеров.</small>
       </section>
-      <section v-if="state.production && state.required" class="editor-panel editor-content">
+      <section v-if="state.production && state.required" id="setup-preview" class="editor-panel editor-content">
         <h2>Предварительный публичный запуск</h2>
         <p>Откройте конструктор, тарифы, документы и контакты для посетителей. Для этого нужны реквизиты, брендинг, тариф и четыре действующие редакции. ЮKассу можно подключить позже.</p>
         <form class="editor-content" @submit.prevent="openPreview">
@@ -154,6 +171,12 @@ async function complete() {
         <BaseSwitch v-model="confirmLive" label="Подтверждаю готовность рабочего магазина" description="Договор, способы оплаты и webhook настроены." :disabled="busy" />
         <BaseSwitch v-model="confirmFiscal" label="Подтверждаю настройку фискализации" description="Чеки и возвраты настроены и проверены." :disabled="busy" />
         <BasePasswordField v-model="finalPassword" label="Пароль для подтверждения платежей" autocomplete="current-password" required :disabled="busy" />
+        <BaseNotice v-if="blockers.length" kind="info">
+          <p>Чтобы кнопка стала доступна:</p>
+          <ul class="setup-blockers">
+            <li v-for="blocker in blockers" :key="blocker.text"><NuxtLink v-if="blocker.to" :to="blocker.to" class="setup-link">{{ blocker.text }}</NuxtLink><span v-else>{{ blocker.text }}</span></li>
+          </ul>
+        </BaseNotice>
         <BaseButton :loading="busy" :disabled="!canFinish" @click="complete">Подтвердить готовность платежей</BaseButton>
       </section>
       <MetricaConnection ref="metrica" title="Яндекс Метрика" />
@@ -173,4 +196,5 @@ async function complete() {
 .setup-step small { color: var(--muted); text-align: end; }
 .setup-link { display: inline-flex; align-items: center; gap: 5px; color: var(--brand-primary); font-weight: 650; text-decoration: underline; text-underline-offset: 3px; width: fit-content; max-width: 100%; }
 .setup-link svg { color: currentColor; flex: none; }
+.setup-blockers { margin: 6px 0 0; padding-inline-start: 18px; display: grid; gap: 4px; }
 </style>

@@ -3,7 +3,7 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 from sqlalchemy import select
 
 from app.admin.audit import record
@@ -21,8 +21,15 @@ class StarsPriceInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     label: Annotated[str, Field(min_length=1, max_length=100)]
     amount_xtr: Annotated[int, Field(strict=True, ge=1, le=10000)]
+    old_amount_xtr: Annotated[int | None, Field(strict=True, ge=1, le=10000)] = None
     enabled: bool
     revision: Annotated[int, Field(ge=1)]
+
+    @model_validator(mode="after")
+    def valid_old_amount(self) -> "StarsPriceInput":
+        if self.old_amount_xtr is not None and self.old_amount_xtr <= self.amount_xtr:
+            raise ValueError("Old price must be greater than the current price")
+        return self
 
 
 class StarsPrice(StarsPriceInput):
@@ -74,6 +81,7 @@ async def update_tariff(
             raise HTTPException(409, "Stale Stars tariff")
         row.label = payload.label.strip()
         row.amount_xtr = payload.amount_xtr
+        row.old_amount_xtr = payload.old_amount_xtr
         row.enabled = payload.enabled
         row.revision += 1
         record(db, actor, "stars.tariff.updated", product, f"revision={row.revision}")

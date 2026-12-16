@@ -7,9 +7,18 @@ const id = useId()
 const dialog = useTemplateRef<HTMLDialogElement>('dialog')
 let previousFocus: HTMLElement | null = null
 let previousScroll: { left: number, top: number } | null = null
+let restoreFrame: number | undefined
 
-function restorePosition() {
-  if (previousScroll) window.scrollTo({ ...previousScroll, behavior: 'instant' })
+function restorePosition(position = previousScroll) {
+  if (position) window.scrollTo({ ...position, behavior: 'instant' })
+}
+function restoreAfterLayout(position: { left: number, top: number } | null) {
+  if (restoreFrame !== undefined) cancelAnimationFrame(restoreFrame)
+  if (!position) return
+  restoreFrame = requestAnimationFrame(() => {
+    restoreFrame = undefined
+    restorePosition(position)
+  })
 }
 
 function sync(value: boolean) {
@@ -27,16 +36,18 @@ function sync(value: boolean) {
 }
 
 function closed() {
+  const position = previousScroll
   open.value = false
   if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true })
-  restorePosition()
+  restorePosition(position)
+  restoreAfterLayout(position)
   previousFocus = null
   previousScroll = null
 }
 
 watch(open, sync, { flush: 'post' })
 onMounted(() => sync(open.value))
-onBeforeUnmount(() => { previousFocus = null; previousScroll = null; if (dialog.value?.open) dialog.value.close() })
+onBeforeUnmount(() => { if (restoreFrame !== undefined) cancelAnimationFrame(restoreFrame); restoreFrame = undefined; previousFocus = null; previousScroll = null; if (dialog.value?.open) dialog.value.close() })
 </script>
 
 <template>

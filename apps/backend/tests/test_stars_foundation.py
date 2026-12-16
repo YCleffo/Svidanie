@@ -71,3 +71,27 @@ def test_stars_prices_require_integer_units(value: object) -> None:
         StarsPriceInput.model_validate(
             {"label": "Publication", "amount_xtr": value, "enabled": False, "revision": 1}
         )
+
+
+def test_stars_old_price_must_exceed_current() -> None:
+    valid = StarsPriceInput.model_validate(
+        {
+            "label": "Publication",
+            "amount_xtr": 100,
+            "old_amount_xtr": 200,
+            "enabled": True,
+            "revision": 1,
+        }
+    )
+    assert valid.old_amount_xtr == 200
+    for old in (100, 99, 0, 10001):
+        with pytest.raises(ValidationError):
+            StarsPriceInput.model_validate(
+                {
+                    "label": "Publication",
+                    "amount_xtr": 100,
+                    "old_amount_xtr": old,
+                    "enabled": True,
+                    "revision": 1,
+                }
+            )

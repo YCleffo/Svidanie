@@ -29,6 +29,7 @@ for (const width of [320, 1280]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/constructor?category=new-year')
     await openMobilePreview(page)
+    await openScenarioPreview(page)
     const preview = page.locator('#recipient-preview')
     await openRecipientOpening(preview)
     const scenarioCard = preview.locator('.recipient-stage .invitation-card')

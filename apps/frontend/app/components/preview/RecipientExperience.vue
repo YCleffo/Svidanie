@@ -21,7 +21,6 @@ import { splitMedia, type LocalMedia } from '#shared/utils/media-preview'
 import { choiceFields, giftProfiles, meetingAnswers, transition, buttonLabels, visibleExtraPages, extraPagePhoto, messageAttachments, type ChoiceKey, type OpeningEffect, type FlowEvent, type RecipientAnswer, type RecipientStep, type ScenarioSettings } from '#shared/utils/recipient-flow'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, settings: ScenarioSettings, media: LocalMedia | null, attachments?: LocalMedia[], previewPin?: string, previewOpensAt?: string, embedded?: boolean, active?: boolean, live?: boolean, answered?: boolean, openRequest?: () => Promise<void>, replyRequest?: (reply: RecipientReply) => Promise<void> }>(), { active: true, attachments: undefined, previewPin: undefined, previewOpensAt: undefined, openRequest: undefined, replyRequest: undefined })
-const emit = defineEmits<{ reviewStarted: [], reviewFinished: [], reviewReset: [] }>()
 const mood = computed(() => occasionKind(props.draft.category, props.draft.icon))
 type ExperienceStep = RecipientStep | 'media' | 'extra-page'
 const viewingPhases = ['Открытие', 'Просмотр', 'Финал'] as const
@@ -210,9 +209,7 @@ async function go(event: FlowEvent) {
     if (!props.live) {
       focusNext = !!root.value?.contains(document.activeElement)
       stopOpeningTimers()
-      if (step.value === 'opening') emit('reviewStarted')
       step.value = next
-      if (next === 'accepted' || next === 'declined' || next === 'finished') emit('reviewFinished')
       return
     }
     if (event === 'open') await props.openRequest?.()
@@ -265,7 +262,6 @@ const {
 })
 const viewingPhase = computed(() => phaseByStep[demoVisible.value ? 'opening' : step.value])
 function reset() {
-  if (!props.live) emit('reviewReset')
   cancelOpeningDemo()
   burst.value = 0
   envelopeBurst.value = false

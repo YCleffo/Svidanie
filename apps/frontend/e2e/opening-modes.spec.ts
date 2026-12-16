@@ -10,19 +10,34 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await expect(editor.locator('.option-button')).toHaveCount(5)
   await expect(editor.locator('.option-button').first()).toHaveText('Стереть фон')
   await expect(editor.getByRole('button', { name: 'Стереть фон', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+  async function closeDialog() {
+    if (!(await dialog.isVisible())) return
+    await dialog.getByRole('button', { name: 'Вернуться к редактированию' }).click()
+    await expect(dialog).toBeHidden()
+  }
   async function preview() {
+    await closeDialog()
     await page.getByRole('button', { name: 'Далее' }).click()
     await openScenarioPreview(page)
   }
   async function edit() {
-    await page.getByRole('button', { name: 'Вернуться к редактированию' }).click()
+    await closeDialog()
     await page.getByRole('button', { name: 'Назад' }).click()
   }
   await editor.getByRole('button', { name: 'Сразу к приглашению' }).click()
+  await expect(dialog).toBeVisible()
+  await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
   await preview()
   await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
   await edit()
   await editor.getByRole('button', { name: 'Конверт', exact: true }).click()
+  await expect(dialog).toBeVisible()
+  await expect(experience.locator('.opening-envelope')).toBeVisible()
+  await closeDialog()
+  await page.getByRole('button', { name: 'Предпросмотр', exact: true }).click()
+  await expect(dialog.getByRole('region', { name: 'Готовая открытка' })).toBeVisible()
+  await closeDialog()
   await editor.getByLabel('Текст под конвертом').fill('Мой конверт')
   await preview()
   await expect(experience.getByText('Мой конверт')).toBeVisible()

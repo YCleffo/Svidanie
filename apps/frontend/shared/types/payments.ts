@@ -3,7 +3,7 @@ export const paymentModeLabels: Record<PaymentMode, string> = { disabled: 'От�
 export interface MerchantCredentialStatus { mode: "yookassa_live", shop_id: string | null, configured: boolean, source: string, revision: number }
 export interface MerchantCredentialConfig { editable: boolean, active_mode: PaymentMode, deployment_target: MerchantCredentialStatus["mode"] | null, telegram_configured: boolean, shops: MerchantCredentialStatus[] }
 type PaymentStatus = 'creating' | 'pending' | 'succeeded' | 'canceled' | 'review'
-export interface Tariff { label: string, amount_minor: number, enabled: boolean, revision: number }
+export interface Tariff { label: string, amount_minor: number, old_amount_minor?: number | null, enabled: boolean, revision: number }
 export type AddonProduct = "edit" | "extend30" | "extend90" | "extend365"
 export interface AddonTariff extends Tariff { product: AddonProduct, extension_days: number, edit_credits: number }
 export type PublicationTier = 'standard' | 'premium'
@@ -17,13 +17,13 @@ export function rubles(minor: number): string { return new Intl.NumberFormat('ru
 export function paymentAmount(amount: number, mode: string): string { return mode === 'telegram_stars' ? amount.toLocaleString('ru-RU') + ' Stars' : rubles(amount) }
 
 export interface GiftCertificate { order_id: string, order: PaymentOrder, status: 'awaiting_payment' | 'available' | 'redeemed' | 'revoked' | 'cancelled' | 'review', issued: boolean, redeemed_at: string | null }
-export interface StarsTariff { product: 'publication' | 'premium' | AddonProduct, label: string, amount_xtr: number, enabled: boolean, revision: number }
+export interface StarsTariff { product: 'publication' | 'premium' | AddonProduct, label: string, amount_xtr: number, old_amount_xtr?: number | null, enabled: boolean, revision: number }
 export interface StarsConfig { currency: 'XTR', available: boolean, refunds_available: boolean, tariffs: StarsTariff[] }
 export function starsPaymentConfig(config: StarsConfig): PaymentConfig {
   const publication = config.tariffs.find(row => row.product === 'publication')
   const premium = config.tariffs.find(row => row.product === 'premium')
   const terms: Record<AddonProduct, [number, number]> = { edit: [0, 1], extend30: [30, 1], extend90: [90, 2], extend365: [365, 4] }
-  const tariff = (row: StarsTariff): Tariff => ({ label: row.label, amount_minor: row.amount_xtr, enabled: row.enabled, revision: row.revision })
+  const tariff = (row: StarsTariff): Tariff => ({ label: row.label, amount_minor: row.amount_xtr, old_amount_minor: row.old_amount_xtr ?? null, enabled: row.enabled, revision: row.revision })
   return {
     mode: 'telegram_stars', available: config.available && !!publication?.enabled,
     tariff: publication ? tariff(publication) : { label: 'Telegram Stars', amount_minor: 0, enabled: false, revision: 1 },

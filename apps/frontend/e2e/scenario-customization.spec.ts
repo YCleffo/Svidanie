@@ -1,5 +1,5 @@
 import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
-import { goToPreference, finishPreferences } from './meeting-time'
+import { goToPreference, finishPreferences, fillMeetingTime } from './meeting-time'
 import { expect, test } from '@playwright/test'
 
 test('custom meeting choices are edited beside each field and the final constructor step stays simple', async ({ page }) => {
@@ -35,4 +35,30 @@ test('custom meeting choices are edited beside each field and the final construc
   await meal.getByRole('button', { name: 'Суши', exact: true }).click()
   await finishPreferences(experience)
   await expect(experience.getByText('Суши', { exact: true })).toBeVisible()
+})
+
+test('place presets are shown, editable and removable in the constructor', async ({ page }) => {
+  await page.goto('/constructor?category=meeting')
+  await page.getByRole('button', { name: 'Далее' }).click()
+  const place = page.locator('.meeting-list').filter({ hasText: 'Место — свои варианты' })
+  await place.locator('summary').click()
+  await expect(place.locator('input')).toHaveCount(5)
+  await expect(place.getByLabel('Место — вариант 1', { exact: true })).toHaveValue('Кафе')
+  await expect(place.getByLabel('Место — вариант 5', { exact: true })).toHaveValue('Дома')
+  await place.getByLabel('Место — вариант 1', { exact: true }).fill('Кофейня')
+  await place.getByRole('button', { name: 'Удалить вариант 2' }).click()
+  await expect(place.locator('input')).toHaveCount(4)
+  await expect(place.getByRole('button', { name: 'Ресторан', exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Далее' }).click()
+  await openScenarioPreview(page)
+  const experience = page.getByRole('region', { name: 'Сценарий получателя' })
+  await openRecipientOpening(experience)
+  await experience.getByRole('button', { name: 'Продолжить' }).click()
+  await experience.getByRole('button', { name: 'Да, с удовольствием' }).click()
+  await fillMeetingTime(experience)
+  await goToPreference(experience, 'place')
+  const tiles = experience.getByRole('group', { name: 'Выбор: Место', exact: true })
+  await expect(tiles.getByRole('button', { name: 'Кофейня', exact: true })).toBeVisible()
+  await expect(tiles.getByRole('button', { name: 'Кафе', exact: true })).toHaveCount(0)
+  await expect(tiles.getByRole('button', { name: 'Ресторан', exact: true })).toHaveCount(0)
 })

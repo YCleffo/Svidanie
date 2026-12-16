@@ -28,10 +28,12 @@ import GiftPlanEditor from '~/components/preview/GiftPlanEditor.vue'
 import MeetingPlanEditor from '~/components/preview/MeetingPlanEditor.vue'
 import ExtraPagesEditor from '~/components/preview/ExtraPagesEditor.vue'
 import ExtraPagesSummary from '~/components/preview/ExtraPagesSummary.vue'
-import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, keepPagePhotos, messageAttachments, type GiftPlan, type OpeningEffect } from '#shared/utils/recipient-flow'
+import { defaultOpening, emptyCustomization, normalizeCustomization, openingError, defaultMeetingPlan, defaultMeetingOptions, giftKinds, meetingPlanError, keepPagePhotos, messageAttachments, type GiftPlan, type OpeningEffect, type OpeningMode } from '#shared/utils/recipient-flow'
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
+import PhoneMockup from '~/components/preview/PhoneMockup.vue'
+import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { animationLabels, themeLabels } from '#shared/types/catalog'
-import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
+import { starsPaymentConfig, type StarsConfig, type PaymentConfig } from '#shared/types/payments'
 import { formFingerprint } from '#shared/utils/form-state'
 import { DraftHistory } from '#shared/utils/draft-history'
 import { deviceDraftKey, freshDraft, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
@@ -107,17 +109,27 @@ const {
   previewClosed,
   previewTransitionEnd,
 } = useConstructorPreview(previewDialog, previewPanel)
-const previewMode = ref<'scenario' | 'card'>('scenario')
+const previewMode = ref<'scenario' | 'card'>('card')
+const autoScenario = ref(false)
 const previewModes = [{ value: 'scenario' as const, label: 'Сценарий' }, { value: 'card' as const, label: 'Открытка' }]
 const experience = useTemplateRef<InstanceType<typeof RecipientExperience>>('experience')
 let effectPreviewRequest = 0
 async function previewOpeningEffect(effect: OpeningEffect) {
   const request = ++effectPreviewRequest
+  autoScenario.value = previewMode.value === 'card'
   previewMode.value = 'scenario'
   await nextTick()
   if (mobile.value) await openPreview()
   await nextTick()
   if (request === effectPreviewRequest) experience.value?.previewOpeningEffect(effect)
+}
+async function previewOpeningMode(mode: OpeningMode) {
+  autoScenario.value = previewMode.value === 'card'
+  previewMode.value = 'scenario'
+  await nextTick()
+  if (mobile.value && ['scratch', 'envelope', 'none'].includes(mode)) await openPreview()
+  await nextTick()
+  experience.value?.reset()
 }
 const custom = ref({ ...emptyCustomization(), meeting: defaultMeetingPlan(), options: defaultMeetingOptions(), media_layout: {} as MediaLayout } as ReturnType<typeof emptyCustomization>)
 const giftKind = computed(() => scenario.value.mode === 'greeting' ? giftKinds.get(draft.category) : undefined)
@@ -283,10 +295,8 @@ async function saveInvitation() {
 }
 const steps = ['Оформление', 'Послание', 'Предпросмотр'] as const
 const step = ref(0)
-const reviewState = ref<'idle' | 'in-progress' | 'complete'>('idle')
-const reviewComplete = computed(() => reviewState.value === 'complete')
-const offerInPreview = computed(() => reviewComplete.value && !saved.value &&
-  previewAvailable.value && previewMode.value === 'scenario' && (mobile.value || step.value < steps.length - 1))
+const atPreviewStep = computed(() => step.value === steps.length - 1)
+const offerInPreview = computed(() => atPreviewStep.value && hydrated.value && !saved.value && mobile.value && previewOpen.value)
 const offerTarget = computed(() => offerInPreview.value ? previewOffer.value : editorOffer.value)
 const stageProgress = computed(() => (100 * step.value / (steps.length - 1)) + '%')
 const previewGuide = ref<'ready' | 'shown' | 'done'>('ready')
@@ -360,7 +370,13 @@ function pulsePreviewButton() {
 function onPreviewMotionPreference() {
   if (previewReduceMotion?.matches) stopPreviewPulse()
 }
-watch(previewOpen, opened => { if (opened) dismissPreviewGuide() })
+watch(previewOpen, opened => {
+  if (opened) dismissPreviewGuide()
+  else if (mobile.value) {
+    autoScenario.value = false
+    previewMode.value = 'card'
+  }
+})
 watch([mobile, previewOpen, step, motionPaused], ([smallScreen, opened, current, paused]) => {
   if (!smallScreen || opened || current === steps.length - 1 || paused) stopPreviewPulse()
 })
@@ -368,29 +384,40 @@ watch(step, () => {
   if (!import.meta.client) return
   stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
 }, { flush: 'post' })
-watch(previewMode, () => { if (previewBody.value) previewBody.value.scrollTop = 0 }, { flush: 'post' })
+watch(previewMode, value => {
+  if (value === 'card') autoScenario.value = false
+  if (previewBody.value) previewBody.value.scrollTop = 0
+}, { flush: 'post' })
+watch(() => JSON.stringify([
+  draft.recipient, draft.message, draft.theme, draft.category, draft.templateId, draft.version, draft.background,
+  custom.value.titles, custom.value.buttons, custom.value.options, custom.value.pages, custom.value.photos, custom.value.media_layout,
+  gift.value, assetIds.value,
+]), () => {
+  if (previewMode.value === 'scenario' && autoScenario.value) {
+    autoScenario.value = false
+    previewMode.value = 'card'
+  }
+})
 const { data: payment, execute: loadPayment, status: paymentStatus } = useAsyncData<PaymentConfig>('constructor-payment', async () => {
   const base = await $fetch<PaymentConfig>('/api/payments/config')
   return telegram.active.value && base.mode !== 'mock' ? starsPaymentConfig(await $fetch<StarsConfig>('/api/payments/stars/config')) : base
 }, { server: false, immediate: false })
+watch(() => hydrated.value && atPreviewStep.value && !saved.value, value => { if (value) void loadPayment() }, { immediate: true })
 const signInOpen = ref(false)
-function next() {
+async function next() {
   if (step.value < steps.length - 1) {
     step.value++
-    if (step.value === steps.length - 1) previewMode.value = 'card'
+    if (step.value === steps.length - 1) {
+      autoScenario.value = false
+      previewMode.value = 'scenario'
+      await nextTick()
+      experience.value?.reset()
+      if (mobile.value) await openPreview()
+    }
   }
 }
-async function reviewScenario(event: MouseEvent) {
-  if (reviewState.value === 'idle') experience.value?.reset()
-  previewMode.value = 'scenario'
-  await openPreview(event)
-}
-function resetReview() { reviewState.value = 'idle' }
-function finishReview() {
-  if (hydrated.value && reviewState.value === 'in-progress' && !saved.value) reviewState.value = 'complete'
-}
 async function goToPublication() {
-  if (!reviewComplete.value || saved.value) return
+  if (saved.value) return
   step.value = steps.length - 1
   if (previewOpen.value) {
     focusPublicationAfterClose = true
@@ -403,13 +430,15 @@ async function goToPublication() {
 }
 async function onPreviewClosed() {
   previewClosed()
+  autoScenario.value = false
+  previewMode.value = 'card'
   if (!focusPublicationAfterClose) return
   focusPublicationAfterClose = false
   await nextTick()
   publicationPanel.value?.focus({ preventScroll: true })
 }
 function proceed(event: MouseEvent) {
-  if (!hydrated.value || !reviewComplete.value || saving.value || checkingCreation.value || saved.value) return
+  if (!hydrated.value || saving.value || checkingCreation.value || saved.value) return
   if (!authenticated.value) {
     // Let BaseDialog capture the trigger even in Safari, where a click may not focus it.
     if (event.currentTarget instanceof HTMLElement) event.currentTarget.focus({ preventScroll: true })
@@ -418,7 +447,16 @@ function proceed(event: MouseEvent) {
   }
   void saveInvitation()
 }
-function previous() { if (step.value > 0) step.value-- }
+function previous() {
+  if (step.value > 0) step.value--
+  autoScenario.value = false
+  previewMode.value = 'card'
+}
+function continueEditing() {
+  signInOpen.value = false
+  autoScenario.value = false
+  previewMode.value = 'card'
+}
 
 // Guests recover in the same tab. Verified creators also keep a device draft.
 // Never serialize PIN answers, credentials, Blob URLs or local file contents.
@@ -443,12 +481,6 @@ const activePreviewGuide = computed(() =>
   previewGuide.value === 'shown' && step.value < steps.length - 1 && mobile.value && editedContent.value !== baseline.value,
 )
 watch(activePreviewGuide, active => { if (!active && previewGuide.value === 'shown') dismissPreviewGuide() })
-watch([() => historySnapshot(), pin, pending, () => formFingerprint([mediaLayout.value, custom.value.pages])], () => {
-  if (!saving.value) resetReview()
-})
-watch(() => reviewComplete.value && !saved.value, value => {
-  if (value) void loadPayment()
-})
 interface RecoveryDraft {
   templateId: string
   version: number
@@ -657,7 +689,7 @@ async function initializeDraft(scope: string | null, mediaLoaded: boolean) {
     opening.value = v.opening
     opensAt.value = typeof v.opensAt === 'string' ? v.opensAt : ''
     pin.value = ''
-    previewMode.value = v.previewMode === 'card' ? 'card' : 'scenario'
+    previewMode.value = 'card'
     step.value = lostMedia.value || v.opening.mode === 'pin' ? 1 : v.step
     draftStored.value = true
     const hints: string[] = []
@@ -835,7 +867,7 @@ function confirmRecoveredMedia() {
             <p>Проверьте вложения: некоторые файлы не удалось восстановить. Добавьте их заново или подтвердите текущий список.</p>
             <BaseButton variant="secondary" @click="confirmRecoveredMedia">Подтвердить текущие вложения</BaseButton>
           </BaseNotice>
-          <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" preview-on-select @preview-effect="previewOpeningEffect" />
+          <OpeningEditor v-model="opening" v-model:opens-at="opensAt" v-model:pin="pin" preview-on-select @preview-mode="previewOpeningMode" @preview-effect="previewOpeningEffect" />
           <BaseField v-model="draft.recipient" label="Имя получателя" placeholder="Например, Саша" :max-length="40" />
           <BaseField v-model="draft.message" label="Послание" placeholder="Напишите что-нибудь тёплое…" multiline :max-length="240" />
           <section v-if="branding.mediaEnabled" class="editor-content message-attachments" aria-labelledby="message-attachments-title">
@@ -851,10 +883,10 @@ function confirmRecoveredMedia() {
           <MeetingPlanEditor v-if="scenario.mode === 'invitation'" v-model="custom" :disabled="saving || !!saved" />
           <GiftPlanEditor v-else-if="gift" v-model="gift" :disabled="saving || !!saved" />
         </div>
-        <div v-else ref="publicationPanel" class="editor-content" role="group" tabindex="-1" :aria-label="reviewComplete || saved ? 'Публикация' : 'Предпросмотр'">
+        <div v-else ref="publicationPanel" class="editor-content" role="group" tabindex="-1" aria-label="Публикация">
           <BaseNotice v-if="openingIssue" kind="error">{{ openingIssue }}</BaseNotice>
 
-          <div v-if="reviewComplete && !saved && !offerInPreview" ref="editorOffer" class="editor-content" />
+          <div v-if="atPreviewStep && hydrated && !saved && !offerInPreview" ref="editorOffer" class="editor-content" />
                     <template v-if="authenticated && !saved">
 
             <BaseNotice v-if="saveError" kind="error">{{ saveError }}</BaseNotice>
@@ -878,8 +910,7 @@ function confirmRecoveredMedia() {
             </BaseButton>
           </div>
           <BaseButton v-if="step < steps.length - 1" @click="next"><span>Далее</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
-          <BaseButton v-else-if="!saved && !reviewComplete" class="constructor-finish-button" @click="reviewScenario"><span>Пройти сценарий</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
-          <BaseButton v-else-if="!saved" class="constructor-finish-button" :loading="saving" :disabled="!!openingIssue || lostMedia || checkingCreation" @click="proceed"><span>{{ authenticated ? 'Сохранить открытку' : 'Далее к оформлению' }}</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
+          <BaseButton v-else-if="!saved" class="constructor-finish-button" :loading="saving" :disabled="!hydrated || !!openingIssue || lostMedia || checkingCreation" @click="proceed"><span>{{ authenticated ? 'Сохранить открытку' : 'Далее к оформлению' }}</span><ArrowRight :size="16" aria-hidden="true" /></BaseButton>
         </div>
       </section>
       <dialog id="mobile-preview-dialog" ref="previewDialog" class="mobile-preview-dialog" :data-dragging="dragging" :data-dragged="hasDragged" :data-closing="previewClosing" :style="{ '--preview-drag': dragOffset + 'px', '--preview-backdrop': backdropOpacity }" aria-label="Предпросмотр открытки" @close="onPreviewClosed" @cancel.prevent="closePreview" @transitionend="previewTransitionEnd" />
@@ -891,11 +922,9 @@ function confirmRecoveredMedia() {
         </div>
         <div ref="previewBody" class="live-preview-body" tabindex="0" role="region" aria-label="Содержимое предпросмотра">
         <BaseSegmented v-model="previewMode" :options="previewModes" label="Режим предпросмотра" compact />
-        <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="null" :attachments="visiblePreviews" :active="previewAvailable && previewMode === 'scenario'" embedded @review-started="reviewState = 'in-progress'" @review-finished="finishReview" @review-reset="resetReview" />
-        <div v-if="offerInPreview" ref="previewOffer" class="editor-content" />
-        <BaseButton v-if="reviewComplete && !saved && previewMode === 'scenario' && (previewOpen || step < steps.length - 1)" block @click="goToPublication">К оформлению</BaseButton>
-        <template v-if="previewMode === 'card'">
-          <section class="constructor-final-preview" aria-label="Готовая открытка">
+        <PhoneMockup class="constructor-phone">
+          <RecipientExperience v-show="previewMode === 'scenario'" ref="experience" :draft="draft" :settings="customSettings" :preview-pin="pin" :preview-opens-at="opensAt" :media="null" :attachments="visiblePreviews" :active="previewAvailable && previewMode === 'scenario'" embedded />
+          <section v-if="previewMode === 'card'" class="constructor-final-preview" aria-label="Готовая открытка">
             <MessageMedia :draft="draft" :items="mainPreviews" :layout="mediaLayout" :active="previewAvailable" show-separate show-audio />
             <ExtraPagesSummary :pages="custom.pages" :items="visiblePreviews" />
             <dl v-if="gift && (gift.surprise || gift.handover)" class="constructor-final-details">
@@ -903,27 +932,29 @@ function confirmRecoveredMedia() {
               <div v-if="gift.handover"><dt>Вручение</dt><dd>{{ gift.handover }}</dd></div>
             </dl>
           </section>
-        </template>
+        </PhoneMockup>
+        <div v-if="offerInPreview" ref="previewOffer" class="editor-content preview-offer" />
+        <BaseButton v-if="atPreviewStep && hydrated && !saved && previewOpen" block @click="goToPublication">К оформлению</BaseButton>
         </div>
       </aside>
       </Teleport>
     </div>
   </main>
-    <Teleport v-if="reviewComplete && !saved && offerTarget" :to="offerTarget">
+    <Teleport v-if="atPreviewStep && hydrated && !saved && offerTarget" :to="offerTarget">
       <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовая оплата без списания денег.</BaseNotice>
       <BaseNotice v-else-if="payment?.mode === 'disabled'" kind="info">Приём платежей временно недоступен. Вы можете подготовить приглашение. <NuxtLink to="/purchase" class="back-link">Тарифы и условия покупки</NuxtLink></BaseNotice>
       <p class="publication-price constructor-final-price" aria-live="polite">
         <template v-if="paymentStatus === 'pending'">Уточняем стоимость публикации…</template>
         <template v-else-if="telegram.active.value && payment?.mode !== 'mock' && !payment?.available && !payment?.premium_available">Оплата Telegram Stars пока недоступна.</template>
-        <template v-else-if="payment && (payment.available || !payment.premium_available)">Публикация — {{ paymentAmount(payment.tariff.amount_minor, payment.mode) }}, ссылка на {{ payment.validity_days }} дней.<template v-if="payment.premium_available && payment.premium"> Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template></template>
-        <template v-else-if="payment?.premium_available && payment.premium">Premium — {{ paymentAmount(payment.premium.amount_minor, payment.mode) }}, 90 дней и 3 правки.</template>
+        <template v-else-if="payment && (payment.available || !payment.premium_available)">Публикация — <PriceAmount :amount="payment.tariff.amount_minor" :old-amount="payment.tariff.old_amount_minor" :mode="payment.mode" />, ссылка на {{ payment.validity_days }} дней.<template v-if="payment.premium_available && payment.premium"> Premium — <PriceAmount :amount="payment.premium.amount_minor" :old-amount="payment.premium.old_amount_minor" :mode="payment.mode" />, 90 дней и 3 правки.</template></template>
+        <template v-else-if="payment?.premium_available && payment.premium">Premium — <PriceAmount :amount="payment.premium.amount_minor" :old-amount="payment.premium.old_amount_minor" :mode="payment.mode" />, 90 дней и 3 правки.</template>
         <template v-else>Актуальная стоимость будет показана перед оплатой.</template>
       </p>
     </Teleport>
     <BaseDialog v-model="signInOpen" title="Войти через Telegram">
       <p v-if="hasVolatile">PIN и незагруженные файлы могут потребоваться повторно.</p>
       <NuxtLink to="/account" class="ui-button ui-button--primary" @click="prepareSignIn">Войти через Telegram</NuxtLink>
-      <BaseButton variant="secondary" block @click="signInOpen = false">Продолжить редактирование</BaseButton>
+      <BaseButton variant="secondary" block @click="continueEditing">Продолжить редактирование</BaseButton>
     </BaseDialog>
     <LegalFooter compact />
   </div>
@@ -1033,7 +1064,7 @@ function confirmRecoveredMedia() {
     grid-template-columns:minmax(var(--ui-target-size),1fr) minmax(var(--ui-target-size),1.65fr) minmax(var(--ui-target-size),1fr);gap:6px;
     padding:8px max(12px,env(safe-area-inset-right,0px),var(--lovrenta-tg-right,0px)) var(--constructor-nav-bottom) max(12px,env(safe-area-inset-left,0px),var(--lovrenta-tg-left,0px));
   }
-  .constructor-navigation:has(.constructor-finish-button){grid-template-columns:minmax(var(--ui-target-size),1fr) minmax(var(--ui-target-size),1.6fr) minmax(var(--ui-target-size),1.35fr)}
+  .constructor-navigation:has(.constructor-finish-button){grid-template-columns:minmax(var(--ui-target-size),.9fr) minmax(var(--ui-target-size),1.35fr) minmax(var(--ui-target-size),1.85fr)}
   .constructor-navigation :deep(.ui-button){min-height:max(3.25rem,var(--ui-target-size));padding:6px;gap:5px;font-size:.9rem;line-height:1.2}
   .constructor-navigation :deep(.ui-button-content){flex-wrap:wrap;row-gap:2px}
   .constructor-navigation :deep(.ui-button-content > span){min-width:0}
@@ -1095,10 +1126,15 @@ function confirmRecoveredMedia() {
 <style scoped>
 .message-attachments { padding-block: 14px; border-block: 1px solid var(--line); }
 .constructor-final-preview { display: grid; gap: 12px; min-width: 0; }
+.constructor-phone{justify-self:center}
+.preview-offer{display:grid;gap:8px}
+@media(min-width:760px){
+  .live-preview-body > .constructor-phone{width:min(100%,300px,max(230px,calc((100dvh - 230px) * .44)))}
+}
 .constructor-final-details { display: grid; gap: 0; margin: 0; min-width: 0; }
 .constructor-final-details > div { display: grid; gap: 4px; padding: 10px 0; min-width: 0; }
 .constructor-final-details > div:not(:last-child) { border-bottom: 1px solid color-mix(in srgb, currentColor 12%, transparent); }
 .constructor-final-details dt { font-weight: 700; }
 .constructor-final-details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.constructor-final-price { margin: 0; padding-block: 12px; border-block-start: 1px solid color-mix(in srgb, currentColor 12%, transparent); font-weight: 650; }
+.constructor-final-price { margin: 0; padding: 0; border: 0; font-weight: 650; }
 </style>

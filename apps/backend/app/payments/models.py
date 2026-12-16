@@ -9,9 +9,16 @@ from app.db import Base
 
 class Tariff(Base):
     __tablename__ = "payment_tariffs"
+    __table_args__ = (
+        CheckConstraint(
+            "old_amount_minor IS NULL OR old_amount_minor > amount_minor",
+            name="ck_tariff_old_amount",
+        ),
+    )
     id: Mapped[int] = mapped_column(primary_key=True)
     label: Mapped[str] = mapped_column(String(100))
     amount_minor: Mapped[int]
+    old_amount_minor: Mapped[int | None]
     enabled: Mapped[bool]
     revision: Mapped[int]
 

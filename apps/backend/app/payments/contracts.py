@@ -20,8 +20,15 @@ OrderStatus = Literal["creating", "pending", "succeeded", "canceled", "review"]
 class TariffView(Contract):
     label: str = Field(min_length=1, max_length=100)
     amount_minor: int = Field(ge=100, le=70000000)
+    old_amount_minor: int | None = Field(default=None, ge=100, le=70000000)
     enabled: bool
     revision: int = Field(ge=1)
+
+    @model_validator(mode="after")
+    def valid_old_amount(self) -> "TariffView":
+        if self.old_amount_minor is not None and self.old_amount_minor <= self.amount_minor:
+            raise ValueError("Old price must be greater than the current price")
+        return self
 
 
 class AddonTariff(TariffView):

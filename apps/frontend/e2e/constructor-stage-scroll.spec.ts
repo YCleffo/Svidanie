@@ -1,4 +1,5 @@
 import { finishConstructorReview } from './constructor-preview'
+import { closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test } from '@playwright/test'
 
 for (const width of [320, 1280]) {
@@ -161,12 +162,17 @@ for (const width of [320, 390, 1280, 1920]) {
     if (width < 760) await editor.evaluate(el => window.scrollTo(0, el.getBoundingClientRect().bottom + window.scrollY - window.innerHeight + 100))
     const oldScroll = await page.evaluate(() => window.scrollY)
     await next.click()
+    if (width < 760) await expect(page.getByRole('dialog', { name: 'Предпросмотр открытки' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Сценарий', exact: true })).toBeChecked()
     await verifyStage(2)
     expect(await page.evaluate(() => window.scrollY)).toBeLessThan(oldScroll)
+    if (width < 760) await closeMobilePreview(page)
     await back.click()
     await verifyStage(1)
     await expect(editor.getByLabel('Имя получателя')).toHaveValue('Саша')
     await next.click()
+    if (width < 760) await expect(page.getByRole('dialog', { name: 'Предпросмотр открытки' })).toBeVisible()
+    await expect(page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Сценарий', exact: true })).toBeChecked()
     await verifyStage(2)
     await finishConstructorReview(page)
     const proceed = editor.getByRole('button', { name: 'Далее к оформлению' })

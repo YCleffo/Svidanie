@@ -54,10 +54,12 @@ let clock: ReturnType<typeof setInterval> | undefined
 const { data: sharePreview } = await useFetch<{ kind: ShareKind }>('/internal/share-preview/' + encodeURIComponent(token), { key: 'share-preview:' + token, retry: 0, timeout: 5000 })
 const shareMeta = computed(() => sharePreview.value && isShareKind(sharePreview.value.kind) ? invitationShare[sharePreview.value.kind] : null)
 const shareOrigin = siteOrigin(useRuntimeConfig().public.siteOrigin)
+const pageTheme = computed(() => data.value?.content.theme ?? '')
 useHead(() => {
   const meta = shareMeta.value
   const image = meta && shareOrigin ? shareOrigin + '/og/' + meta.image + '.png' : null
   return {
+    htmlAttrs: pageTheme.value ? { 'data-theme': pageTheme.value } : {},
     title: 'Личное послание',
     meta: [
       { name: 'robots', content: 'noindex, nofollow, noarchive' },
@@ -156,7 +158,7 @@ async function reply(payload: RecipientReply) {
 }
 </script>
 <template>
-  <div class="ambient-page">
+  <div class="ambient-page recipient-page">
   <DecorativeBackground v-if="draft" :config="draft.background" page />
   <main class="site-shell auth-shell">
     <p v-if="loading" role="status">Загрузка открытки…</p>

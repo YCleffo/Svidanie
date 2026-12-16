@@ -72,7 +72,8 @@ for (const width of [320, 1920]) {
     const positions = await Promise.all([date, dates, time, times].map(item => item.boundingBox()))
     const edges = positions.map(box => ({ top: box!.y, bottom: box!.y + box!.height }))
     for (const [index, edge] of edges.slice(1).entries()) expect(edges[index]!.bottom).toBeLessThan(edge.top)
-    await expect(preview.locator('.recipient-temporal').nth(1)).toHaveCSS('border-block-start-width', '1px')
+    const temporalDivider = await preview.locator('.recipient-temporal').nth(1).evaluate(el => parseFloat(getComputedStyle(el).borderBlockStartWidth))
+    expect(temporalDivider).toBeGreaterThan(0.5)
 
     const dateChoice = dates.getByRole('button', { name: '2026-12-17' })
     const timeChoice = times.getByRole('button', { name: '19:00' })

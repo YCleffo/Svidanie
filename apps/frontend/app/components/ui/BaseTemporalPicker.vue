@@ -28,6 +28,8 @@ watch(expanded, async (open, _, onCleanup) => {
     const anchor = input.value
     if (cancelled || !popup || !anchor || !popup.matches(':popover-open')) return
     const rect = anchor.getBoundingClientRect()
+    const scale = anchor.offsetWidth > 0 ? rect.width / anchor.offsetWidth : 1
+    popup.style.zoom = scale === 1 ? '' : String(1 / scale)
     const margin = 8
     const gap = 6
     const top = viewport?.offsetTop ?? 0

@@ -45,6 +45,8 @@ for (const [width, height] of [[320, 568], [360, 360], [390, 300]] as const) {
     const sheet = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
     const header = sheet.locator('.live-preview-heading')
     const body = sheet.locator('.live-preview-body')
+    const scroller = sheet.locator('.phone-content')
+    await expect(sheet.getByRole('radio', { name: 'Сценарий', exact: true })).toBeChecked()
     await sheet.getByRole('radio', { name: 'Открытка', exact: true }).check()
     const card = sheet.locator('.invitation-card')
     await expect(card).toBeVisible()
@@ -57,7 +59,7 @@ for (const [width, height] of [[320, 568], [360, 360], [390, 300]] as const) {
         return r.top >= outer.top - 1 && r.bottom <= outer.bottom + 1
       })
     })).toBe(true)
-    await expect(card.locator('.envelope')).toHaveCSS('height', '128px')
+    await expect.poll(() => card.locator('.envelope').evaluate(el => parseFloat(getComputedStyle(el).height))).toBeCloseTo(128, 0)
     const initial = (await header.boundingBox())!
     expect(initial.height).toBe(53)
     const close = sheet.getByRole('button', { name: 'Вернуться к редактированию' })
@@ -65,13 +67,23 @@ for (const [width, height] of [[320, 568], [360, 360], [390, 300]] as const) {
     await expect(header.getByRole('button')).toHaveCount(1)
     await expect(header.getByRole('button', { name: 'Отключить эффекты' })).toHaveCount(0)
     expect(await header.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    const phoneScroll = await scroller.evaluate(el => ({
+      overflow: el.scrollHeight - el.clientHeight,
+      fits: el.querySelector('.preview-message')!.getBoundingClientRect().bottom <= el.getBoundingClientRect().bottom + 1,
+    }))
+    if (phoneScroll.overflow > 1) {
+      await scroller.evaluate(el => { el.scrollTop = el.scrollHeight })
+      await expect.poll(() => scroller.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
+      await expect.poll(() => scroller.evaluate(el => {
+        const text = el.querySelector('.preview-message')!.getBoundingClientRect()
+        return text.bottom <= el.getBoundingClientRect().bottom + 1
+      })).toBe(true)
+    } else {
+      expect(phoneScroll.fits).toBe(true)
+    }
+    expect((await header.boundingBox())!.y).toBeCloseTo(initial.y, 1)
     await body.evaluate(el => { el.scrollTop = el.scrollHeight })
     await expect.poll(() => body.evaluate(el => el.scrollTop)).toBeGreaterThan(0)
-    expect((await header.boundingBox())!.y).toBeCloseTo(initial.y, 1)
-    expect(await body.evaluate(el => {
-      const text = el.querySelector('.preview-message')!.getBoundingClientRect()
-      return text.bottom <= el.getBoundingClientRect().bottom + 1
-    })).toBe(true)
     await close.click()
     await expect(sheet).toBeHidden()
   })

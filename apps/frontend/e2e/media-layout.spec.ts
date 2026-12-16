@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { openMobilePreview, closeMobilePreview } from './helpers/mobile-preview'
 import { expect, test, type Page } from '@playwright/test'
 import { defaultBackground } from '../shared/types/background'
@@ -53,6 +53,7 @@ test('photo placement is shared with the card and separate scenario step', async
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   const stage = page.locator('.recipient-stage')
   await openMobilePreview(page)
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await page.getByLabel('Медиафайл').setInputFiles({ name: 'photo.png', mimeType: 'image/png', buffer: png })
   const settings = page.getByRole('group', { name: 'Расположение: photo.png' })
@@ -132,16 +133,19 @@ for (const kind of ['audio', 'video'] as const) {
     await expect(layout.getByRole('radio', { name: 'Фон', exact: true })).toHaveCount(0)
     await expect(layout.getByRole('radio', { name: 'Ниже' })).toBeChecked()
     await openMobilePreview(page)
+    await openScenarioPreview(page)
     const scenario = page.getByRole('region', { name: 'Сценарий получателя' })
     await openRecipientOpening(scenario)
     await expect(scenario.locator('[data-media-placement=below][data-kind="' + kind + '"]')).toBeVisible()
     await closeMobilePreview(page)
     await layout.getByRole('radio', { name: 'Выше' }).check()
     await openMobilePreview(page)
+    await openScenarioPreview(page)
     await expect(scenario.locator('[data-media-placement=above][data-kind="' + kind + '"]')).toBeVisible()
     await closeMobilePreview(page)
     await layout.getByRole('radio', { name: 'Отдельно' }).check()
     await openMobilePreview(page)
+    await openScenarioPreview(page)
     await expect(scenario.locator('.recipient-stage ' + kind)).toHaveCount(0)
     await scenario.getByRole('button', { name: 'Продолжить', exact: true }).click()
     await expect(scenario.locator('.recipient-stage')).toHaveAttribute('data-step', 'media')
@@ -157,6 +161,7 @@ test('player timeline uses a slim themed rail and animated stationary controls',
   await page.getByRole('group', { name: 'Тип медиа' }).getByRole('radio', { name: 'Аудио' }).check()
   await page.getByLabel('Медиафайл').setInputFiles({ name: 'music.wav', mimeType: 'audio/wav', buffer: wave() })
   await openMobilePreview(page)
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await openRecipientOpening(preview)
   const player = preview.locator('.lovrenta-player[data-media-placement=below][data-kind=audio]')
@@ -166,10 +171,10 @@ test('player timeline uses a slim themed rail and animated stationary controls',
   const audio = player.locator('audio')
   await expect(seek).toBeEnabled()
   await page.mouse.move(0, 0)
-  await expect(rail).toHaveCSS('height', '4px')
+  await expect.poll(() => rail.evaluate(el => parseFloat(getComputedStyle(el).height))).toBeCloseTo(4, 1)
   await expect(thumb).toHaveCSS('opacity', '0')
   await seek.hover()
-  await expect(rail).toHaveCSS('height', '6px')
+  await expect.poll(() => rail.evaluate(el => parseFloat(getComputedStyle(el).height))).toBeCloseTo(6, 1)
   await expect(thumb).toHaveCSS('opacity', '1')
   const bounds = (await seek.boundingBox())!
   await seek.click({ position: { x: bounds.width / 2, y: bounds.height / 2 } })

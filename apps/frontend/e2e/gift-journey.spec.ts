@@ -1,4 +1,4 @@
-import { openRecipientOpening, finishConstructorReview } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview, finishConstructorReview } from './constructor-preview'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
@@ -136,6 +136,7 @@ test('a New Year preview keeps the seasonal choice within the common viewing pha
   await page.setViewportSize({ width: 390, height: 844 })
   await page.goto('/constructor?category=new-year')
   await openMobilePreview(page)
+  await openScenarioPreview(page)
   const card = page.getByRole('region', { name: 'Сценарий получателя' })
   await expect(card.getByText('Этап 1 из 3')).toBeVisible()
   await openRecipientOpening(card)

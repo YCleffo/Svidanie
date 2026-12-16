@@ -5,6 +5,7 @@ import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
+import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentAmount, paymentLabels, type GiftCertificate, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
 const props = defineProps<{ config: PaymentConfig | null, disabled?: boolean, paymentBlocked?: boolean, telegram: boolean, orders: PaymentOrder[] }>()
 const emit = defineEmits<{ changed: [], refresh: [order: PaymentOrder], stars: [order: PaymentOrder], simulate: [order: PaymentOrder, outcome: 'succeeded' | 'canceled'] }>()
@@ -82,11 +83,11 @@ async function issue() {
       </template>
       <template v-if="buying && config">
         <h3>Сертификат на публикацию</h3>
-        <p>К оплате: <strong>{{ paymentAmount(config.tariff.amount_minor, config.mode) }}</strong></p>
+        <p>К оплате: <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" strong /></p>
         <BaseButton :loading="busy" :disabled="!canBuy" block @click="buy">Создать заказ</BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="buying = false">Отмена</BaseButton>
       </template>
-      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" />Купить сертификат · {{ paymentAmount(config.tariff.amount_minor, config.mode) }}</BaseButton>
+      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" />Купить сертификат · <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" /></BaseButton>
       <p v-if="!purchaseAvailable || !config?.available || paymentBlocked" class="demo-note">Покупка сейчас недоступна. Уже оплаченные сертификаты можно использовать.</p>
       <div class="gift-heading"><h3>Мои сертификаты</h3><BaseButton icon-only variant="secondary" :disabled="busy" title="Обновить сертификаты" aria-label="Обновить сертификаты" @click="load()"><RefreshCw :size="17" aria-hidden="true" /></BaseButton></div>
       <p v-if="loaded && !rows.length">Пока нет сертификатов.</p>

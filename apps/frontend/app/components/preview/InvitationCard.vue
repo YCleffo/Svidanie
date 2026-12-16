@@ -49,7 +49,6 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
       <h2>{{ previewTitle(draft) }}</h2>
       <p class="preview-message">{{ draft.message.trim() || draft.defaultMessage }}</p>
     </template>
-    <span v-if="!live" class="preview-pill">Предпросмотр</span>
   </div>
 </template>
 <style scoped>

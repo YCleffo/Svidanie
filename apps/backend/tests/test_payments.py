@@ -5,9 +5,34 @@ import httpx
 import pytest
 
 from app.config import settings
+from app.payments.contracts import TariffView
 from app.payments.models import PaymentOrder
 from app.payments.provider import amount_text, matches, mock_payment, mode, payload
 from tests.helpers import make_payment_order, patch_yookassa_client
+
+
+def test_tariff_old_price_must_exceed_current() -> None:
+    valid = TariffView.model_validate(
+        {
+            "label": "Publication",
+            "amount_minor": 9900,
+            "old_amount_minor": 19900,
+            "enabled": True,
+            "revision": 1,
+        }
+    )
+    assert valid.old_amount_minor == 19900
+    for old in (9900, 9800, 99):
+        with pytest.raises(ValueError):
+            TariffView.model_validate(
+                {
+                    "label": "Publication",
+                    "amount_minor": 9900,
+                    "old_amount_minor": old,
+                    "enabled": True,
+                    "revision": 1,
+                }
+            )
 
 
 def test_money_and_verification() -> None:

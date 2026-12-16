@@ -187,9 +187,10 @@ async def save_tariff(payload: TariffView, actor: Admin, tariff_id: int) -> Tari
         row = await tariff(db, True, tariff_id)
         if row.revision != payload.revision:
             raise HTTPException(409, "Stale tariff")
-        row.label, row.amount_minor, row.enabled = (
+        row.label, row.amount_minor, row.old_amount_minor, row.enabled = (
             payload.label,
             payload.amount_minor,
+            payload.old_amount_minor,
             payload.enabled,
         )
         row.revision += 1
@@ -206,9 +207,10 @@ async def update_addon(product: AddonProduct, payload: TariffView, actor: Admin)
         )
         if row is None or row.revision != payload.revision:
             raise HTTPException(409, "Stale tariff")
-        row.label, row.amount_minor, row.enabled = (
+        row.label, row.amount_minor, row.old_amount_minor, row.enabled = (
             payload.label,
             payload.amount_minor,
+            payload.old_amount_minor,
             payload.enabled,
         )
         row.revision += 1

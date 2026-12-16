@@ -5,7 +5,7 @@ import BaseColorPicker from '~/components/ui/BaseColorPicker.vue'
 import BaseTemporalPicker from '~/components/ui/BaseTemporalPicker.vue'
 import { openingEffectLabels, type Opening, type OpeningMode, type OpeningEffect } from '#shared/utils/recipient-flow'
 defineProps<{ existingPin?: boolean, previewOnSelect?: boolean }>()
-const emit = defineEmits<{ previewEffect: [effect: OpeningEffect] }>()
+const emit = defineEmits<{ previewEffect: [effect: OpeningEffect], previewMode: [mode: OpeningMode] }>()
 const opening = defineModel<Opening>({ required: true })
 const pin = defineModel<string>('pin', { required: true })
 const opensAt = defineModel<string>('opensAt', { required: true })
@@ -19,6 +19,10 @@ const choices: { value: OpeningMode, label: string }[] = [
 const effects = Object.entries(openingEffectLabels) as [OpeningEffect, string][]
 const sampleColors = ['#e98795', '#e7bf61', '#91bde5', '#95c5a7', '#b29add', '#f0b37d']
 const samplePositions = [[22,25,-24],[48,16,15],[77,30,32],[15,65,-15],[52,57,10],[80,75,-35]]
+function selectMode(mode: OpeningMode) {
+  opening.value = { ...opening.value, mode }
+  emit('previewMode', mode)
+}
 function selectEffect(effect: OpeningEffect) {
   opening.value = { ...opening.value, effect }
   emit('previewEffect', effect)
@@ -31,7 +35,7 @@ watch(pin, value => { if (/^[0-9]{1,8}$/.test(value)) opening.value.pin_digits =
   <fieldset class="editor-content opening-editor">
     <legend>Как открыть приглашение?</legend>
     <div class="option-list">
-      <button v-for="choice in choices" :key="choice.value" type="button" class="option-button" :aria-pressed="opening.mode === choice.value" @click="opening.mode = choice.value">{{ choice.label }}</button>
+      <button v-for="choice in choices" :key="choice.value" type="button" class="option-button" :aria-pressed="opening.mode === choice.value" @click="selectMode(choice.value)">{{ choice.label }}</button>
     </div>
     <template v-if="opening.mode === 'scheduled'">
       <BaseSegmented v-model="opening.timing" :options="timings" label="Как считать время открытия" compact />

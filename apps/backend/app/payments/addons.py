@@ -29,6 +29,7 @@ def addon_view(product: AddonProduct, row: Tariff) -> AddonTariff:
         edit_credits=credits,
         label=row.label,
         amount_minor=row.amount_minor,
+        old_amount_minor=row.old_amount_minor,
         enabled=row.enabled,
         revision=row.revision,
     )

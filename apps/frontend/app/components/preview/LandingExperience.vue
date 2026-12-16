@@ -230,7 +230,6 @@ watch(mood, () => { openQuestion.value = null })
 .landing-card-wrap :deep(.invitation-card::before){inset:9px;border-radius:calc(var(--preview-radius) - var(--preview-inset) - 9px)}
 .landing-card-wrap :deep(.invitation-card h2){min-height:2.36em;display:grid;place-items:center;text-wrap:balance}
 .landing-card-wrap :deep(.preview-message){min-height:3em}
-.landing-card-wrap :deep(.preview-pill){margin-top:auto}
 @media(max-width:800px){
   .landing-card-wrap{--preview-inset:8px;--preview-radius:36px}
   .landing-card-wrap :deep(.invitation-card){min-height:420px}

@@ -137,14 +137,15 @@ test('payment gate, tariff snapshots, idempotency, cancellation and verified pub
     expect((await request.get('/api/admin/payments')).status()).toBe(401)
     await adminPage.goto('/admin/payments')
     const publication = adminPage.locator('section').filter({ has: adminPage.getByRole('heading', { name: 'Тариф публикации', exact: true }) })
-    await publication.getByLabel('Цена в копейках', { exact: true }).fill(String(config.tariff.amount_minor))
+    await publication.getByLabel('Настоящая цена, копейки', { exact: true }).fill(String(config.tariff.amount_minor))
+    await publication.getByLabel('Фейковая цена (зачёркнутая), копейки', { exact: true }).fill(String(config.tariff.amount_minor * 2))
     await adminPage.getByRole('button', { name: 'Сохранить тариф' }).click()
     await expect(adminPage.getByText('Тариф сохранён.')).toBeVisible()
   } finally {
     try {
       if (initialTariff) {
         const current = (await (await request.get('/api/payments/config')).json() as PaymentConfig).tariff
-        if (current.amount_minor !== initialTariff.amount_minor) {
+        if (current.amount_minor !== initialTariff.amount_minor || (current.old_amount_minor ?? null) !== (initialTariff.old_amount_minor ?? null)) {
           const restored = await admin.request.put('/api/admin/payments/tariff', { headers, data: { ...initialTariff, revision: current.revision } })
           expect(restored.ok()).toBeTruthy()
         }

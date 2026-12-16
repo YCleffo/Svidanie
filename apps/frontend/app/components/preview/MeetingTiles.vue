@@ -3,10 +3,10 @@ import { Check } from '@lucide/vue'
 import { meetingOptions, type OptionField } from '#shared/utils/recipient-flow'
 const props = defineProps<{ field: OptionField, options?: string[], modelValue?: string, legacy?: boolean, label?: string, placeholder?: string }>()
 const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
-const placeIdeas = ['Кафе', 'Ресторан', 'Парк', 'Кинотеатр', 'Дома']
 const choices = computed(() => {
-  const values = (props.options ?? (props.legacy ? [] : meetingOptions[props.field])).map(item => item.trim()).filter(Boolean)
-  return [...new Set(props.field === 'place' && !values.length ? placeIdeas : values)]
+  const fallback = props.legacy ? (props.field === 'place' ? meetingOptions.place : []) : meetingOptions[props.field]
+  const values = (props.options ?? fallback).map(item => item.trim()).filter(Boolean)
+  return [...new Set(values)]
 })
 const multiple = computed(() => props.field !== 'place')
 const selected = computed(() => {

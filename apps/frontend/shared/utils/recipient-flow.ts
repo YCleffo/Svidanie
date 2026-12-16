@@ -126,14 +126,14 @@ export interface MeetingPlan {
 }
 export function defaultMeetingPlan(): MeetingPlan { return { owners: {}, values: {}, location: null } }
 export const meetingOptions: Record<OptionField, string[]> = {
-  place: [],
+  place: ['Кафе', 'Ресторан', 'Парк', 'Кинотеатр', 'Дома'],
   food: ['Пицца', 'Бургеры', 'Роллы', 'Паста', 'Стейки', 'Десерты', 'Рамен', 'Хачапури', 'Тако', 'Салаты', 'Мороженое', 'Блины'],
   drinks: ['Кофе', 'Чай', 'Лимонад', 'Сок', 'Коктейли', 'Вода', 'Матча', 'Какао', 'Молочный коктейль', 'Смузи'],
   activity: ['Кино', 'Боулинг', 'Бильярд', 'Прогулка', 'Караоке', 'Квест', 'Пикник', 'Музей', 'Настольные игры', 'Каток', 'Концерт', 'Мастер-класс', 'Парк аттракционов', 'Ужин вдвоём'],
 }
 export const MAX_MEETING_OPTIONS = 30
 export function defaultMeetingOptions(): ScenarioCustomization['options'] {
-  return { food: [...meetingOptions.food], drinks: [...meetingOptions.drinks], activity: [...meetingOptions.activity] }
+  return { place: [...meetingOptions.place], food: [...meetingOptions.food], drinks: [...meetingOptions.drinks], activity: [...meetingOptions.activity] }
 }
 export function meetingPlanError(plan?: MeetingPlan | null): string {
   if (!plan) return ''

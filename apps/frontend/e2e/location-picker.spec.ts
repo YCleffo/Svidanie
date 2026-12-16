@@ -1,4 +1,4 @@
-import { openRecipientOpening } from './constructor-preview'
+import { openRecipientOpening, openScenarioPreview } from './constructor-preview'
 import { openMobilePreview } from './helpers/mobile-preview'
 import { fillMeetingTime, goToPreference, finishPreferences } from './meeting-time'
 import { expect, test } from '@playwright/test'
@@ -10,6 +10,7 @@ async function preferences(page: Page) {
   // its public readiness contract before opening the recipient scenario.
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   await openMobilePreview(page)
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await openRecipientOpening(preview)
   await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
@@ -60,6 +61,7 @@ test('creator suggestions do not restrict free-text location', async ({ page }) 
   await choices.getByRole('button', { name: 'Добавить вариант' }).click()
   await choices.getByLabel('Место — вариант 1').fill('Кафе')
   await openMobilePreview(page)
+  await openScenarioPreview(page)
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   await openRecipientOpening(preview)
   await preview.getByRole('button', { name: 'Продолжить' }).click()

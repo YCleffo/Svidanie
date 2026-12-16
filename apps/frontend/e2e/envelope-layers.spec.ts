@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { expect, test } from '@playwright/test'
 
 test('opening envelope has a bounded rear layer, outlined front and working opening', async ({ page }) => {
@@ -10,6 +11,7 @@ test('opening envelope has a bounded rear layer, outlined front and working open
   await navigation.getByRole('button', { name: 'Далее', exact: true }).click()
   await page.getByRole('button', { name: 'Конверт', exact: true }).click()
   await navigation.getByRole('button', { name: 'Назад', exact: true }).click()
+  await openScenarioPreview(page)
   for (const name of ['midnight', 'lavender', 'cream']) {
     await page.locator('.theme-button[data-theme="' + name + '"]').click()
     await expect(preview).toHaveAttribute('data-theme', name)

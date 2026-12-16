@@ -12,7 +12,7 @@ const model = defineModel<ScenarioCustomization>({ required: true })
 defineProps<{ disabled?: boolean }>()
 const plan = computed(() => model.value.meeting ?? defaultMeetingPlan())
 if (model.value.meeting) {
-  for (const field of ['food', 'drinks', 'activity'] as const) model.value.options[field] ??= [...meetingOptions[field]]
+  for (const field of ['place', 'food', 'drinks', 'activity'] as const) model.value.options[field] ??= [...meetingOptions[field]]
 }
 function ensurePlan() {
   model.value.meeting ??= defaultMeetingPlan()

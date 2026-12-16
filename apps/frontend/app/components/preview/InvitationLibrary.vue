@@ -22,6 +22,7 @@ import { themeLabels } from '#shared/types/catalog'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import GiftCertificatesPanel from './GiftCertificatesPanel.vue'
+import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentLabels, paymentAmount, starsPaymentConfig, type PublicationTier, type PromoQuote, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import ScenarioEditor from './ScenarioEditor.vue'
 import MediaLayoutEditor from './MediaLayoutEditor.vue'
@@ -186,6 +187,7 @@ const publicationOptions = computed<{ value: PublicationTier, label: string }[]>
   return options
 })
 const publicationPrice = computed(() => publicationTier.value === 'premium' ? paymentConfig.value?.premium : paymentConfig.value?.tariff)
+const checkoutPrice = computed(() => checkoutAddon.value ?? publicationPrice.value)
 const selectedPublicationAvailable = computed(() => publicationTier.value === 'premium' ? !!paymentConfig.value?.premium_available : !!paymentConfig.value?.available)
 function selectPublicationTier(value: PublicationTier) { if (promoBusy.value) return; publicationTier.value = value; resetPromo() }
 const redeemTarget = ref<Invitation | null>(null)
@@ -519,7 +521,7 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)">{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<span v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</span></BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)">{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<span v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · <PriceAmount :amount="paymentConfig.tariff.amount_minor" :old-amount="paymentConfig.tariff.old_amount_minor" :mode="paymentConfig.mode" /></span></BaseButton>
           <BaseButton variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="showRedeem(row)">Использовать подарочный сертификат</BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !publicationAvailable">Оплата пока недоступна.</p>
         </template>
@@ -541,7 +543,7 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="ui-action-group">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · <PriceAmount :amount="addon.amount_minor" :old-amount="addon.old_amount_minor" :mode="paymentConfig.mode" /></BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
@@ -594,7 +596,7 @@ async function copy(row: Invitation) {
         <p v-if="publicationTier === 'premium'">90 дней публикации · 3 платные правки уже включены</p>
         <p v-else>30 дней публикации · правки приобретаются отдельно</p>
       </template>
-      <p v-if="paymentConfig && (checkoutAddon || publicationPrice)">{{ (checkoutAddon ?? publicationPrice)?.label }} · <template v-if="promoQuote && !checkoutAddon"><s>{{ paymentAmount(promoQuote.original_amount_minor, paymentConfig.mode) }}</s> <strong>{{ paymentAmount(promoQuote.amount_minor, paymentConfig.mode) }}</strong></template><template v-else>{{ paymentAmount((checkoutAddon ?? publicationPrice)?.amount_minor ?? 0, paymentConfig.mode) }}</template></p>
+      <p v-if="paymentConfig && checkoutPrice">{{ checkoutPrice.label }} · <template v-if="promoQuote && !checkoutAddon"><s>{{ paymentAmount(promoQuote.original_amount_minor, paymentConfig.mode) }}</s> <strong>{{ paymentAmount(promoQuote.amount_minor, paymentConfig.mode) }}</strong></template><PriceAmount v-else :amount="checkoutPrice.amount_minor" :old-amount="checkoutPrice.old_amount_minor" :mode="paymentConfig.mode" strong /></p>
       <template v-if="!checkoutAddon">
         <BaseField v-model="promoInput" label="Промокод" :max-length="32" :disabled="promoBusy || busy" autocomplete="off" />
         <BaseButton v-if="!promoQuote" variant="secondary" :loading="promoBusy" :disabled="!normalizedPromo || !/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(normalizedPromo)" @click="applyPromo">Применить</BaseButton>

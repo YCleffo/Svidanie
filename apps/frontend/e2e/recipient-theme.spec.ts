@@ -1,3 +1,4 @@
+import { openScenarioPreview } from './constructor-preview'
 import { goToPreference } from './meeting-time'
 import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
@@ -27,6 +28,7 @@ test('constructor preview uses the selected theme instead of the audience palett
   await navigation.getByRole('button', { name: 'Далее', exact: true }).click()
   await page.getByRole('button', { name: 'Конверт', exact: true }).click()
   await navigation.getByRole('button', { name: 'Назад', exact: true }).click()
+  await openScenarioPreview(page)
   const available = await themes.evaluateAll(elements => elements.map(el => el.getAttribute('data-theme')!))
   expect(available.length).toBeGreaterThan(1)
   for (const theme of available) {

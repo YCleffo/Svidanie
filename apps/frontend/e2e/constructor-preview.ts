@@ -3,7 +3,8 @@ import { finishPreferences } from './meeting-time'
 
 export async function openScenarioPreview(page: Page) {
   const mobile = page.getByRole('button', { name: 'Предпросмотр', exact: true })
-  if (await mobile.isVisible()) await mobile.click()
+  const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+  if (await mobile.isVisible() && !(await dialog.isVisible())) await mobile.click()
   await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Сценарий', exact: true }).check()
 }
 
@@ -15,7 +16,10 @@ export async function openRecipientOpening(scope: Page | Locator) {
 }
 
 export async function finishConstructorReview(page: Page, { stayInPreview = false } = {}) {
-  await page.getByRole('button', { name: 'Пройти сценарий', exact: true }).click()
+  const mobile = page.getByRole('button', { name: 'Предпросмотр', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+  if (await mobile.isVisible() && !(await dialog.isVisible())) await mobile.click()
+  await page.getByRole('group', { name: 'Режим предпросмотра' }).getByRole('radio', { name: 'Сценарий', exact: true }).check()
   const preview = page.locator('#recipient-preview')
   const stage = preview.locator('.recipient-stage:not(.opening-effect-demo)')
   for (let count = 0; count < 12; count++) {
