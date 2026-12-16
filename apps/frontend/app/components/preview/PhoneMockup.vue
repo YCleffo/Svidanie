@@ -52,10 +52,11 @@ onBeforeUnmount(() => observer?.disconnect())
 .phone-island{position:absolute;top:8px;left:50%;width:98px;height:26px;border-radius:999px;background:#121014;translate:-50% 0}
 .phone-status-icons{display:flex;align-items:center;gap:4px}
 .phone-status-icons svg{display:block}
-.phone-content{position:relative;flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;scrollbar-width:none;-ms-overflow-style:none;padding:2px 12px 26px}
+.phone-content{--phone-pad-top:2px;--phone-pad-inline:12px;--phone-pad-bottom:26px;position:relative;flex:1;min-height:0;overflow-x:hidden;overflow-y:auto;overscroll-behavior-y:auto;scrollbar-width:none;-ms-overflow-style:none;padding:var(--phone-pad-top) var(--phone-pad-inline) var(--phone-pad-bottom)}
 .phone-content::-webkit-scrollbar{display:none;width:0;height:0}
 .phone-home{position:absolute;bottom:8px;left:50%;z-index:3;width:118px;height:4px;border-radius:999px;background:color-mix(in srgb,var(--ink) 26%,transparent);translate:-50% 0;pointer-events:none}
 .phone-content :deep(.recipient-experience){min-height:100%}
+.phone-content :deep(.recipient-experience[data-scratch]){margin:calc(0px - var(--phone-pad-top)) calc(0px - var(--phone-pad-inline)) calc(0px - var(--phone-pad-bottom));min-height:calc(100% + var(--phone-pad-top) + var(--phone-pad-bottom))}
 .phone-content :deep(.recipient-progress){margin-top:0;padding-top:4px}
 .phone-content :deep(.invitation-card){min-height:0}
 .phone-content :deep(.invitation-card h2),.phone-content :deep(.invitation-card .card-title-measure){font-size:1.6rem}

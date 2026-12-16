@@ -1,20 +1,45 @@
 <script setup lang="ts">
 const props = defineProps<{ color: string, hint: string, disabled?: boolean }>()
 const emit = defineEmits<{ reveal: [] }>()
-const width = 320, height = 180, brushRadius = 28
-const cols = 64, rows = 36
+const logicalWidth = 320, brushRadius = 28, cols = 64
 const revealThreshold = .34
+const viewHeight = ref(180)
+const rows = computed(() => Math.max(1, Math.round(cols * viewHeight.value / logicalWidth)))
 const motionPaused = useState('ambient-disabled', () => false)
 let revealTimer: ReturnType<typeof setTimeout> | undefined
+let resizeObserver: ResizeObserver | undefined
 const finishing = ref(false)
-onBeforeUnmount(() => { if (revealTimer) clearTimeout(revealTimer) })
 const cleared = ref<number[]>([])
 const strokes = ref<string[]>([])
+const coverage = computed(() => Math.round(cleared.value.length / (cols * rows.value) * 100))
 const maskId = 'scratch-' + useId()
 const surface = useTemplateRef<HTMLButtonElement>('surface')
 const complete = ref(false)
 let pointerId: number | undefined
 let previous: { x: number, y: number } | undefined
+function measure() {
+  const rect = surface.value?.getBoundingClientRect()
+  if (!rect?.width || !rect.height) return
+  const next = Math.max(1, Math.round(logicalWidth * rect.height / rect.width))
+  if (next === viewHeight.value) return
+  viewHeight.value = next
+  if (cleared.value.length || strokes.value.length) {
+    cleared.value = []
+    strokes.value = []
+    previous = undefined
+    pointerId = undefined
+  }
+}
+onMounted(() => {
+  measure()
+  if (!surface.value || !('ResizeObserver' in window)) return
+  resizeObserver = new ResizeObserver(measure)
+  resizeObserver.observe(surface.value)
+})
+onBeforeUnmount(() => {
+  if (revealTimer) clearTimeout(revealTimer)
+  resizeObserver?.disconnect()
+})
 function reveal() {
   if (complete.value || finishing.value || props.disabled) return
   finishing.value = true
@@ -28,17 +53,17 @@ function reveal() {
 function erase(event: PointerEvent) {
   if (pointerId !== event.pointerId || complete.value || finishing.value || props.disabled || !surface.value) return
   const r = surface.value.getBoundingClientRect()
-  const x = Math.max(0, Math.min(320, (event.clientX - r.left) / r.width * 320))
-  const y = Math.max(0, Math.min(180, (event.clientY - r.top) / r.height * 180))
+  const x = Math.max(0, Math.min(logicalWidth, (event.clientX - r.left) / r.width * logicalWidth))
+  const y = Math.max(0, Math.min(viewHeight.value, (event.clientY - r.top) / r.height * viewHeight.value))
   const last = previous ?? { x, y }
   const next = new Set(cleared.value)
-  const cellWidth = width / cols, cellHeight = height / rows
+  const cellWidth = logicalWidth / cols, cellHeight = viewHeight.value / rows.value
   const dx = x - last.x, dy = y - last.y
   const lengthSquared = dx * dx + dy * dy
   const minCol = Math.max(0, Math.floor((Math.min(x, last.x) - brushRadius) / cellWidth))
   const maxCol = Math.min(cols - 1, Math.floor((Math.max(x, last.x) + brushRadius) / cellWidth))
   const minRow = Math.max(0, Math.floor((Math.min(y, last.y) - brushRadius) / cellHeight))
-  const maxRow = Math.min(rows - 1, Math.floor((Math.max(y, last.y) + brushRadius) / cellHeight))
+  const maxRow = Math.min(rows.value - 1, Math.floor((Math.max(y, last.y) + brushRadius) / cellHeight))
   for (let row = minRow; row <= maxRow; row++) for (let col = minCol; col <= maxCol; col++) {
     const px = (col + .5) * cellWidth, py = (row + .5) * cellHeight
     const t = lengthSquared ? Math.max(0, Math.min(1, ((px - last.x) * dx + (py - last.y) * dy) / lengthSquared)) : 0
@@ -60,7 +85,7 @@ function stop(event: PointerEvent) {
   if (pointerId !== event.pointerId) return
   pointerId = undefined
   previous = undefined
-  if (event.type === 'pointerup' && cleared.value.length >= cols * rows * revealThreshold) reveal()
+  if (event.type === 'pointerup' && cleared.value.length >= cols * rows.value * revealThreshold) reveal()
 }
 function activate(event: MouseEvent) {
   if (event.detail === 0) reveal()
@@ -68,20 +93,20 @@ function activate(event: MouseEvent) {
 </script>
 <template>
   <div class="scratch-reveal">
-    <button ref="surface" type="button" class="scratch-surface" aria-label="Открыть" :disabled="disabled" :data-finishing="finishing" :data-coverage="Math.round(cleared.length / (cols * rows) * 100)" :style="{ '--scratch-color': color }" @click="activate" @pointerdown="start" @pointermove="erase" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop">
+    <button ref="surface" type="button" class="scratch-surface" aria-label="Открыть" :disabled="disabled" :data-finishing="finishing" :data-coverage="coverage" :style="{ '--scratch-color': color }" @click="activate" @pointerdown="start" @pointermove="erase" @pointerup="stop" @pointercancel="stop" @lostpointercapture="stop">
       <span class="scratch-underlay" aria-hidden="true">Твоё послание</span>
-      <svg class="scratch-layer" viewBox="0 0 320 180" preserveAspectRatio="none" aria-hidden="true">
-        <defs><mask :id="maskId" maskUnits="userSpaceOnUse"><rect width="320" height="180" fill="white"/><path :d="strokes.join(' ')" stroke="black" :stroke-width="brushRadius * 2" stroke-linecap="round" fill="none"/></mask></defs>
-        <rect width="320" height="180" fill="var(--scratch-color)" :mask="'url(#' + maskId + ')'"/>
+      <svg class="scratch-layer" :viewBox="'0 0 ' + logicalWidth + ' ' + viewHeight" preserveAspectRatio="none" aria-hidden="true">
+        <defs><mask :id="maskId" maskUnits="userSpaceOnUse"><rect :width="logicalWidth" :height="viewHeight" fill="white"/><path :d="strokes.join(' ')" stroke="black" :stroke-width="brushRadius * 2" stroke-linecap="round" fill="none"/></mask></defs>
+        <rect :width="logicalWidth" :height="viewHeight" fill="var(--scratch-color)" :mask="'url(#' + maskId + ')'"/>
       </svg>
       <span v-if="!cleared.length" class="scratch-hint" aria-hidden="true">{{ hint || 'Проведи пальцем или мышью' }}</span>
     </button>
   </div>
 </template>
 <style scoped>
-.scratch-reveal{width:100%;display:grid;justify-items:center}
-.scratch-surface{position:relative;width:min(100%,320px);height:180px;border:0;padding:0;border-radius:24px;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:#fff}
-.scratch-surface:focus-visible{outline:2px solid var(--brand-ink);outline-offset:3px}
+.scratch-reveal{position:absolute;inset:0;z-index:1}
+.scratch-surface{position:absolute;inset:0;width:100%;height:100%;border:0;padding:0;border-radius:inherit;overflow:hidden;touch-action:none;user-select:none;cursor:grab;background:#fff}
+.scratch-surface:focus-visible{outline:2px solid var(--brand-ink);outline-offset:-4px}
 .scratch-underlay{position:absolute;inset:0;display:grid;place-items:center;color:var(--card-ink);font-weight:750}
 .scratch-layer{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;transition:opacity 450ms ease-out}
 .scratch-surface[data-finishing=true] .scratch-layer{opacity:0}

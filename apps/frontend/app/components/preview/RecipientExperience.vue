@@ -261,6 +261,7 @@ const {
   clearBurst: () => { burst.value = 0 },
 })
 const viewingPhase = computed(() => phaseByStep[demoVisible.value ? 'opening' : step.value])
+const scratchOpening = computed(() => step.value === 'opening' && opening.value?.mode === 'scratch' && !demoVisible.value)
 function reset() {
   cancelOpeningDemo()
   burst.value = 0
@@ -291,7 +292,7 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </script>
 
 <template>
-  <section ref="root" class="recipient-experience" :data-embedded="embedded" :data-theme="draft.theme" aria-label="Сценарий получателя">
+  <section ref="root" class="recipient-experience" :data-embedded="embedded" :data-theme="draft.theme" :data-scratch="scratchOpening ? 'true' : undefined" aria-label="Сценарий получателя">
     <DecorativeBackground :config="draft.background" />
     <CelebrationBurst :trigger="burst" :envelope="envelopeBurst" :opening="openingBurst" :effect="burstEffect" :origin="burstOrigin" :fountain="step === 'accepted' || step === 'finished'" />
     <MotionToggle v-if="!embedded" />
@@ -441,6 +442,19 @@ watch(() => props.previewPin, () => { if (!props.live) { previewAnswer.value = '
 </template>
 
 <style scoped>
+.recipient-experience[data-scratch]{overflow:hidden}
+.recipient-experience[data-scratch]:not([data-embedded="true"]){min-height:calc(100dvh - 96px)}
+.recipient-experience[data-scratch][data-embedded="true"]{border-radius:0}
+.recipient-experience[data-scratch] .recipient-progress,
+.recipient-experience[data-scratch] .recipient-stage > :not(.scratch-reveal){position:relative;z-index:2}
+.recipient-experience[data-scratch] .recipient-progress{pointer-events:none}
+.recipient-experience[data-scratch] .recipient-progress button{pointer-events:auto}
+.recipient-experience[data-scratch] .recipient-progress-label{color:#fff;text-shadow:0 1px 4px #0009}
+.recipient-experience[data-scratch] .recipient-reset{color:#fff}
+.recipient-experience[data-scratch] .recipient-progress-track > span{background:color-mix(in srgb,#fff 38%,transparent)}
+.recipient-experience[data-scratch] .recipient-progress-track > span[data-complete=true]{background:#fff}
+.recipient-experience[data-scratch] .recipient-stage > h2{color:#fff;text-shadow:0 1px 5px #0009;pointer-events:none}
+@media(max-width:480px){.recipient-experience[data-scratch]:not([data-embedded="true"]){min-height:calc(100dvh - 56px)}}
 .recipient-decline-button{justify-self:center;inline-size:100%;transition:inline-size .24s ease}
 .recipient-decline-button[data-decline-taps="1"]{inline-size:78%}
 .recipient-decline-button[data-decline-taps="2"]{inline-size:56%}

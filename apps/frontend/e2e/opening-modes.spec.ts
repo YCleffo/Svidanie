@@ -49,6 +49,9 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   const scratch = experience.locator('.scratch-surface')
   await scratch.scrollIntoViewIfNeeded()
   const box = (await scratch.boundingBox())!
+  const phoneContent = (await page.locator('.phone-content').boundingBox())!
+  expect(box.width).toBeCloseTo(phoneContent.width, 0)
+  expect(box.height).toBeCloseTo(phoneContent.height, 0)
   await expect(experience.getByRole('button', { name: 'Открыть без жеста' })).toHaveCount(0)
   const y = box.y + box.height / 2
   await scratch.click()
@@ -62,9 +65,15 @@ test('five opening modes work in the constructor preview', async ({ page }) => {
   await page.mouse.down()
   await page.mouse.move(box.x + box.width - 12, y, { steps: 12 })
   expect(Number(await scratch.getAttribute('data-coverage'))).toBeLessThan(34)
-  await page.mouse.move(box.x + box.width - 12, y + 42, { steps: 4 })
-  await page.mouse.move(box.x + 12, y + 42, { steps: 12 })
-  expect(Number(await scratch.getAttribute('data-coverage'))).toBeGreaterThan(40)
+  await page.mouse.up()
+  await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'opening')
+  await page.mouse.move(box.x + 12, box.y + box.height * .2)
+  await page.mouse.down()
+  for (const fraction of [.2, .4, .6, .8]) {
+    await page.mouse.move(box.x + box.width - 12, box.y + box.height * fraction, { steps: 12 })
+    await page.mouse.move(box.x + 12, box.y + box.height * fraction, { steps: 12 })
+  }
+  await expect.poll(async () => Number(await scratch.getAttribute('data-coverage'))).toBeGreaterThan(40)
   await expect(scratch).toHaveAttribute('data-finishing', 'false')
   await page.mouse.up()
   await expect(experience.locator('.recipient-stage')).toHaveAttribute('data-step', 'message')
