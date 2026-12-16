@@ -301,7 +301,7 @@ for (const width of [320, 1280]) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
     await page.getByRole('link', { name: 'Пользователи', exact: true }).click()
     const search = page.getByLabel('Поиск пользователей')
-    await expect(search).toHaveAttribute('placeholder', 'Имя, @username или UUID')
+    await expect(search).toHaveAttribute('placeholder', 'Имя, логин, @username или UUID')
     expect(await search.evaluate(el => {
       const s = getComputedStyle(el)
       return [s.height, s.borderRadius, s.fontSize, s.fontWeight, s.backgroundColor]
