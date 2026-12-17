@@ -15,8 +15,9 @@ const top = computed(() => {
 const ticks = computed(() => [1, .75, .5, .25, 0].map(value => value * top.value))
 const labelIndices = computed(() => [...new Set([0, Math.round((props.dates.length - 1) / 2), props.dates.length - 1])].filter(index => index >= 0 && index < props.dates.length))
 function dateLabel(date: string) { return date.slice(8, 10) + '.' + date.slice(5, 7) }
+function fullDateLabel(date: string) { return date.slice(8, 10) + '.' + date.slice(5, 7) + '.' + date.slice(0, 4) }
 function description(index: number) {
-  return props.dates[index] + ': ' + props.series.map(item => item.label + ' — ' + format(item.values[index] ?? 0)).join('; ')
+  return fullDateLabel(props.dates[index]!) + ': ' + props.series.map(item => item.label + ' — ' + format(item.values[index] ?? 0)).join('; ')
 }
 watch(() => props.dates, () => { active.value = null })
 </script>

@@ -74,7 +74,7 @@ watch(open, value => { if (!value) { consentUrl.value = ''; notice.value = '' } 
       <p>Отправка через Telegram после согласия получателя.</p>
       <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
       <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
-      <p v-if="delivery" role="status">{{ labels[delivery.status] }} · {{ new Date(delivery.send_at).toLocaleString() }}</p>
+      <p v-if="delivery" role="status">{{ labels[delivery.status] }} · {{ new Date(delivery.send_at).toLocaleString('ru-RU') }}</p>
       <BaseNotice v-if="delivery?.status === 'uncertain'" kind="info">Telegram не подтвердил результат. Повторная автоматическая отправка отключена во избежание дубликатов.</BaseNotice>
       <p v-if="config && !config.available">Для планирования требуется настроенный бот и единый публичный HTTPS-адрес.</p>
       <form v-if="editable" class="editor-content" @submit.prevent="save">

@@ -75,20 +75,26 @@ const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
 const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
 const stageBar = useTemplateRef<HTMLElement>('stageBar')
 const headerCompact = ref(false)
+// При прокрутке от верха страницы шапка прячется: крупный логотип уезжает в маленький
+// логотип слева от закреплённой полосы этапов и слегка покачивается; у самого верха
+// шапка раскрывается обратно. Синхронизация идёт через rAF, чтобы не дёргать состояние на каждый scroll.
+const HEADER_COMPACT_SCROLL = 24
+let headerScrollFrame = 0
+const syncHeaderCompact = () => {
+  headerScrollFrame = 0
+  headerCompact.value = window.scrollY > HEADER_COMPACT_SCROLL
+}
+const onHeaderScroll = () => {
+  if (!headerScrollFrame) headerScrollFrame = requestAnimationFrame(syncHeaderCompact)
+}
 watch(stageBar, (bar, _, onCleanup) => {
   const shell = bar?.parentElement
   if (!bar || !shell) return
-  const updateHeader = () => { headerCompact.value = window.scrollY > 0 }
   const measureBar = () => shell.style.setProperty('--constructor-progress-height', bar.getBoundingClientRect().height + 'px')
   measureBar()
-  updateHeader()
-  window.addEventListener('scroll', updateHeader, { passive: true })
   const observer = new ResizeObserver(measureBar)
   observer.observe(bar)
-  onCleanup(() => {
-    window.removeEventListener('scroll', updateHeader)
-    observer.disconnect()
-  })
+  onCleanup(() => observer.disconnect())
 }, { flush: 'post' })
 const publicationPanel = useTemplateRef<HTMLElement>('publicationPanel')
 const editorOffer = useTemplateRef<HTMLElement>('editorOffer')
@@ -1112,8 +1118,12 @@ onMounted(() => {
   window.addEventListener('keydown', onHistoryKey)
   window.addEventListener('beforeunload', beforeUnload)
   window.addEventListener('pagehide', saveRecovery)
+  syncHeaderCompact()
+  window.addEventListener('scroll', onHeaderScroll, { passive: true })
 })
 onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onHeaderScroll)
+  if (headerScrollFrame) cancelAnimationFrame(headerScrollFrame)
   disposed = true
   invoiceGeneration++
   clearInvoiceTimer()
@@ -1363,15 +1373,25 @@ function confirmRecoveredMedia() {
 }
 .occasion-constructor[data-header-compact=true] .constructor-header :deep(.brand){
   inset-inline-start:calc(var(--constructor-logo-compact) * .5px);inset-block-start:50%;
-  scale:calc(var(--constructor-logo-compact) / var(--constructor-logo-expanded))
+  scale:calc(var(--constructor-logo-compact) / var(--constructor-logo-expanded));
+  animation:constructor-brand-sway 3.6s ease-in-out infinite
 }
+/* Компактный логотип слегка раскачивается из стороны в сторону с затуханием и затихает до конца цикла. */
+@keyframes constructor-brand-sway{
+  0%,70%,100%{rotate:0deg}
+  12%{rotate:6deg}
+  26%{rotate:-4.6deg}
+  40%{rotate:3.2deg}
+  55%{rotate:-2deg}
+}
+.occasion-constructor[data-motion-paused=true] .constructor-header :deep(.brand){animation:none}
 .constructor-header :deep(.brand-icon){--constructor-logo-size:calc(var(--constructor-logo-expanded) * 1px);width:var(--constructor-logo-size);height:var(--constructor-logo-size);flex-basis:var(--constructor-logo-size)}
 .constructor-header.site-header--minimal :deep(.header-account-link){
   position:absolute;inset-inline-end:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
   translate:0 -50%;pointer-events:auto;transition:opacity var(--constructor-header-motion),visibility var(--constructor-header-motion)
 }
 .occasion-constructor[data-header-compact=true] .constructor-header.site-header--minimal :deep(.header-account-link){opacity:0;visibility:hidden;pointer-events:none}
-@media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}}
+@media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}.occasion-constructor .constructor-header :deep(.brand){animation:none}}
 .constructor-grid{--constructor-panel-padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
 .constructor-panel{min-width:0;padding:var(--constructor-panel-padding,0px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--surface-shadow)}
 .constructor-navigation{display:flex;gap:8px;margin-top:26px;background:var(--surface)}
@@ -1385,7 +1405,7 @@ function confirmRecoveredMedia() {
   --constructor-top:calc(var(--constructor-safe-top) + var(--constructor-header-height));
   --constructor-shell-shift:calc(var(--constructor-header-height) - var(--constructor-header-expanded));
   width:100%;
-  max-width:none;
+  max-width:1190px;
   padding-inline:clamp(12px,2.4vw,36px);
   inset-block-start:var(--constructor-shell-shift);
   padding-block-start:var(--constructor-header-expanded)

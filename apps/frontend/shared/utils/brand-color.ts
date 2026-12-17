@@ -8,6 +8,12 @@ export function brandForeground(color: string): string {
   return luminance(color) > 0.179 ? '#000000' : '#ffffff'
 }
 
+/** WCAG 2.1 contrast ratio between two hex colors (1..21). */
+export function contrastRatio(a: string, b: string): number {
+  const [light = 0, dark = 0] = [luminance(a), luminance(b)].sort((x, y) => y - x)
+  return (light + 0.05) / (dark + 0.05)
+}
+
 export function brandInk(color: string): string {
   return luminance(color) > 0.15 ? '#30252a' : color
 }

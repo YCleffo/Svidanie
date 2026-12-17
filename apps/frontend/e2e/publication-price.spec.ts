@@ -32,7 +32,8 @@ test('publication price and crossed-out price are available on the preview step'
   await expect(page.locator('#recipient-preview .constructor-final-preview')).toBeVisible()
   await expect(page.locator('#constructor-editor .constructor-final-preview')).toHaveCount(0)
   await openScenarioPreview(page)
-  await preview.getByRole('button', { name: 'Начать заново', exact: true }).click()
+  // The scenario was never played, so the preview is already at the opening step;
+  // the reset button is hidden while the scratch opening is active.
   await expect(preview.locator('.recipient-stage')).toHaveAttribute('data-step', 'opening')
   await expect(page.locator('.publication-price')).toContainText(/432,10\s*₽/)
   await expect(checkout).toBeVisible()

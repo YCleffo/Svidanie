@@ -170,7 +170,7 @@ async function reply(payload: RecipientReply) {
     <section v-else-if="access?.state === 'scheduled'" class="editor-panel recipient-access-panel">
       <div class="recipient-access-icon" aria-hidden="true"><Clock :size="34" /></div>
       <h1>{{ access.hint || 'Ещё не время!' }}</h1><p role="timer" class="opening-countdown">{{ countdown }}</p>
-      <p>Открытка станет доступна {{ access.opens_at ? new Date(access.opens_at).toLocaleString() : '' }}.</p>
+      <p>Открытка станет доступна {{ access.opens_at ? new Date(access.opens_at).toLocaleString('ru-RU') : '' }}.</p>
       <BaseButton @click="load">Проверить доступ</BaseButton>
     </section>
     <form v-else-if="access?.state === 'pin_required'" class="editor-panel recipient-access-panel" @submit.prevent="unlock">

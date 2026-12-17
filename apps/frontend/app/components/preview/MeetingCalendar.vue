@@ -88,7 +88,7 @@ async function cancel() {
           <h3>Напоминание в Telegram</h3>
           <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
           <BaseNotice v-if="notice" kind="info">{{ notice }}</BaseNotice>
-          <p v-if="reminder" role="status">{{ labels[reminder.status] }} · {{ new Date(reminder.due_at).toLocaleString() }}</p>
+          <p v-if="reminder" role="status">{{ labels[reminder.status] }} · {{ new Date(reminder.due_at).toLocaleString('ru-RU') }}</p>
           <p v-if="config && !config.available">Включите уведомления в Telegram в личном кабинете.</p>
           <BaseButton v-if="config?.available && !['sent', 'sending', 'uncertain'].includes(reminder?.status ?? '')" :disabled="busy || !canSchedule" block @click="save">Запланировать напоминание себе</BaseButton>
           <BaseButton v-if="reminder?.status === 'ready'" variant="secondary" :disabled="busy" block @click="cancel">Отменить напоминание</BaseButton>

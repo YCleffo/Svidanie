@@ -13,10 +13,13 @@ test('opening effect cards select, preview, persist and respect reduced motion',
   const preview = page.getByRole('region', { name: 'Сценарий получателя' })
   const stage = preview.locator('.recipient-stage:not(.opening-effect-demo)')
   const demo = preview.locator('.opening-effect-demo')
+  const reset = preview.getByRole('button', { name: 'Начать заново' })
   await expect(grid.locator('button')).toHaveCount(7)
   for (const effect of ['hearts', 'sparkles', 'stars', 'petals', 'balloons', 'confetti', 'none']) {
     const card = grid.locator('[data-opening-effect="' + effect + '"]')
-    await preview.getByRole('button', { name: 'Начать заново' }).click()
+    // The reset button lives on the progress bar, which is hidden while the scratch opening is active;
+    // a fresh preview already starts at the opening step, so only reset when the scenario advanced.
+    if (await reset.isVisible()) await reset.click()
     await card.click()
     await expect(card).toHaveAttribute('aria-pressed', 'true')
     await expect(stage).toHaveAttribute('data-step', 'opening')

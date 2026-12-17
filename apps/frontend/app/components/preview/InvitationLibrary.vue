@@ -516,8 +516,8 @@ async function copy(row: Invitation) {
     <article v-for="row in rows" :key="row.id" class="editor-content invitation-record">
       <strong>{{ row.content.recipient || row.snapshot.template.title }}</strong><small>{{ row.status === 'published' && expired(row) ? 'Срок действия истёк' : statusLabels[row.status] }} · {{ row.snapshot.category_label }} · v{{ row.template_version }}</small>
       <p v-if="row.attachments?.length">Медиафайлов: {{ row.attachments.length }}</p>
-      <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString() }}</p>
-      <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString() }}</p>
+      <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString('ru-RU') }}</p>
+      <p v-if="row.pin_enabled">Защищено PIN-кодом.</p><p v-if="row.opens_at">Открытие: {{ new Date(row.opens_at).toLocaleString('ru-RU') }}</p>
       <p v-if="row.opened_at">Получатель открыл открытку.</p>
       <template v-if="row.response">
         <p>Ответ: {{ row.meeting_agreement ? 'Первоначальное предложение' : row.response.gift ? 'Получено пожелание' : replyLabels[row.response.decision] }}</p>

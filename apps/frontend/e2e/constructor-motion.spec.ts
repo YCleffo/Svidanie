@@ -98,17 +98,19 @@ test('desktop preview fits below its current top and scrollbar follows the theme
   await expect.poll(bottomGap).toBeLessThan(2)
   const expandedHeight = (await panel.boundingBox())!.height
   await page.locator('#constructor-editor').getByRole('button', { name: 'Далее' }).click()
-  for (const top of [100, 18]) {
-    await panel.evaluate((el, y) => {
-      const grid = el.closest('.constructor-grid')!
-      window.scrollTo({ top: grid.getBoundingClientRect().top + scrollY - y, behavior: 'instant' })
-    }, top)
-    await expect.poll(bottomGap).toBeLessThan(2)
-    await expect.poll(() => panel.evaluate(el => el.getBoundingClientRect().top)).toBeGreaterThanOrEqual(top - 1)
-    await body.evaluate(el => { el.scrollTop = el.scrollHeight })
-    await expect.poll(() => body.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(2)
-  }
+  // Scrolling hides the header: the preview grows into the freed 116px and still fits the viewport.
+  await page.evaluate(() => window.scrollTo({ top: 320, behavior: 'instant' }))
   await expect.poll(async () => Math.abs((await panel.boundingBox())!.height - expandedHeight - 116)).toBeLessThan(1)
+  await expect.poll(bottomGap).toBeLessThan(2)
+  await expect.poll(() => panel.evaluate(el => {
+    const barBottom = document.querySelector('.constructor-progress')!.getBoundingClientRect().bottom
+    return el.getBoundingClientRect().top - barBottom
+  })).toBeGreaterThanOrEqual(9)
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight })
+  await expect.poll(() => body.evaluate(el => Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop))).toBeLessThan(2)
+  // Returning to the top expands the header and the preview shrinks back to its expanded height.
+  await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'instant' }))
+  await expect.poll(async () => Math.abs((await panel.boundingBox())!.height - expandedHeight)).toBeLessThan(1)
   const scrollbar = await body.evaluate(el => ({
     width: getComputedStyle(el, '::-webkit-scrollbar').width,
     rootWidth: getComputedStyle(document.documentElement, '::-webkit-scrollbar').width,

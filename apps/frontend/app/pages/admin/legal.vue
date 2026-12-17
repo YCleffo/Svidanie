@@ -156,6 +156,7 @@ async function useTemplate() {
   finally { busy.value = false }
 }
 function formatDate(value: string) { return new Date(value).toLocaleString('ru-RU') }
+function formatEffective(value: string) { return new Date(value).toLocaleDateString('ru-RU', { timeZone: 'UTC' }) }
 function chooseRevision(item: LegalRevision, force = false) {
   if (!force && !canLeave()) return
   selected.value = item
@@ -308,7 +309,7 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
       <h2>История редакций</h2>
       <p v-if="!busy && !listError && !history.length">Редакций пока нет.</p>
       <article v-for="item in history" :key="item.id" class="admin-record">
-        <div><strong>{{ item.title }}</strong><small>{{ formatDate(item.created_at) }} · {{ item.published_at ? 'Опубликована' : 'Черновик' }} · с {{ item.effective_on }}</small></div>
+        <div><strong>{{ item.title }}</strong><small>{{ formatDate(item.created_at) }} · {{ item.published_at ? 'Опубликована' : 'Черновик' }} · с {{ formatEffective(item.effective_on) }}</small></div>
         <div class="legal-actions">
           <BaseButton variant="secondary" :disabled="busy" @click="chooseRevision(item)">Открыть</BaseButton>
           <NuxtLink v-if="item.published_at && item.effective_on <= new Date().toISOString().slice(0, 10)" :to="{ path: '/' + slug, query: { revision: item.id } }" target="_blank">Опубликованный текст ↗</NuxtLink>
@@ -317,7 +318,7 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
       <BasePagination :total="total" :offset="offset" :limit="pageSize" :disabled="busy || !!listError" label="Страницы редакций" @change="offset = $event.offset; pageSize = $event.limit; load()" />
     </section>
     <BaseDialog v-model="publishDialog" title="Публикация редакции" :close-disabled="busy">
-      <p>Опубликовать выбранную редакцию с датой вступления в силу {{ form.effective_on }}?</p>
+      <p>Опубликовать выбранную редакцию с датой вступления в силу {{ formatEffective(form.effective_on) }}?</p>
       <BaseNotice v-if="publishError" kind="error">{{ publishError }}</BaseNotice>
       <template #footer>
         <BaseButton :loading="busy" @click="publish">Подтвердить</BaseButton>

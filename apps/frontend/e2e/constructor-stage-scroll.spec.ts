@@ -8,8 +8,8 @@ for (const width of [320, 1280]) {
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     await page.goto('/constructor?category=meeting')
     const bar = page.locator('.constructor-progress')
-    const home = bar.getByRole('link', { name: 'На главную' })
-    const logo = home.locator('.brand-icon')
+    const brand = bar.locator('.brand')
+    const logo = brand.locator('.brand-icon')
     const editor = page.locator('#constructor-editor')
     await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
     await page.evaluate(() => document.fonts.ready)
@@ -34,7 +34,16 @@ for (const width of [320, 1280]) {
       await expect.poll(() => bar.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(inset)
       await expect.poll(headerOpacity).toBe('0')
       await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
-      await expect(home).toBeInViewport()
+      await expect(bar.getByRole('link', { name: 'На главную' })).toBeInViewport()
+      // Пауза покачивания на нулевом градусе: замеры геометрии не должны ловить поворот компактного логотипа.
+      await brand.evaluate(el => {
+        for (const animation of el.getAnimations()) {
+          if (animation.constructor.name === 'CSSAnimation') {
+            animation.pause()
+            animation.currentTime = 0
+          }
+        }
+      })
       const [mark, row, labels] = await Promise.all([logo.boundingBox(), bar.boundingBox(), bar.locator('.step-list').boundingBox()])
       expect(mark!.width).toBeCloseTo(compact, 1)
       expect(mark!.x).toBeCloseTo(row!.x, 0)
@@ -43,11 +52,19 @@ for (const width of [320, 1280]) {
       expect(labels!.x + labels!.width).toBeLessThanOrEqual(width)
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     }
+    async function expectExpandedLogoAndBar() {
+      await expect.poll(() => bar.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(inset + (width === 320 ? 100 : 116))
+      await expect.poll(headerOpacity).toBe('1')
+      await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('0')
+      await expect.poll(() => logo.evaluate(el => Math.round(el.getBoundingClientRect().left + el.getBoundingClientRect().width / 2))).toBe(Math.round(width / 2))
+      expect(await logo.evaluate(el => el.getBoundingClientRect().width)).toBeCloseTo(expanded, 0)
+    }
 
+    // Scrolling away from the top hides the header: the big logo docks into the bar in one smooth pass.
     const frames = await logo.evaluate(async el => {
       const row = el.closest('.constructor-progress')!
       const header = row.querySelector('.constructor-header')!
-      window.scrollTo({ top: 480, behavior: 'instant' })
+      window.scrollTo(0, 480)
       const deadline = performance.now() + 1000
       while (performance.now() < deadline) {
         await new Promise(resolve => requestAnimationFrame(resolve))
@@ -55,9 +72,11 @@ for (const width of [320, 1280]) {
           (entry): entry is CSSTransition => entry instanceof CSSTransition && entry.transitionProperty === 'scale',
         )
         if (!animation) continue
-        const animations = row.getAnimations({ subtree: true }).filter((entry): entry is CSSTransition => entry instanceof CSSTransition)
+        const transitions = row.getAnimations({ subtree: true }).filter((entry): entry is CSSTransition => entry instanceof CSSTransition)
+        // Покачивание компактного логотипа дёргало бы замеры — здесь сверяется только геометрия перехода.
+        for (const entry of row.getAnimations({ subtree: true })) if (!(entry instanceof CSSTransition)) entry.cancel()
         const samples = [.1, .2, .4, .6, .8].map(progress => {
-          for (const entry of animations) entry.currentTime = Number(entry.effect?.getTiming().duration) * progress
+          for (const entry of transitions) entry.currentTime = Number(entry.effect?.getTiming().duration) * progress
           const box = el.getBoundingClientRect()
           return {
             width: box.width,
@@ -67,7 +86,7 @@ for (const width of [320, 1280]) {
             documentHeight: document.documentElement.scrollHeight,
           }
         })
-        for (const entry of animations) entry.finish()
+        for (const entry of transitions) entry.finish()
         return samples
       }
       return []
@@ -76,15 +95,17 @@ for (const width of [320, 1280]) {
     expect(frames.every((box, index) => !index || box.width < frames[index - 1]!.width && box.center < frames[index - 1]!.center && box.opacity < frames[index - 1]!.opacity)).toBe(true)
     expect(frames.every(frame => frame.coverTop <= 1)).toBe(true)
     expect(new Set(frames.map(frame => frame.documentHeight))).toEqual(new Set([documentHeight]))
-    for (const scroll of [2, 12, 480, 1]) {
+    // The compact header stays while the page stays scrolled; scrolling back to the top expands it again.
+    for (const scroll of [480, 200, 40]) {
       await page.evaluate(y => window.scrollTo(0, y), scroll)
       await expectDockedLogoAndBar()
     }
     await expect.poll(async () => (await shell.boundingBox())!.height).toBe(mainHeight)
     await page.evaluate(() => window.scrollTo(0, 0))
-    await expect.poll(async () => (await logo.boundingBox())!.width).toBe(expanded)
-    await expect.poll(headerOpacity).toBe('1')
+    await expectExpandedLogoAndBar()
+    // Docking again restarts the idle sway of the compact logo.
     await page.evaluate(() => window.scrollTo(0, 480))
+    await expect.poll(() => brand.evaluate(el => el.getAnimations().some(animation => animation.constructor.name === 'CSSAnimation' && animation.playState === 'running'))).toBe(true)
     await expectDockedLogoAndBar()
     await expect(bar.locator('[aria-current=step]')).toHaveText('Оформление')
     if (width >= 760) {
@@ -116,14 +137,16 @@ test('the docked logo stays keyboard-accessible without motion', async ({ page }
   await page.emulateMedia({ reducedMotion: 'reduce' })
   await page.goto('/constructor?category=meeting')
   const bar = page.locator('.constructor-progress')
-  const home = page.getByRole('link', { name: 'На главную' })
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
+  const home = bar.getByRole('link', { name: 'На главную' })
   await expect(home).toHaveCount(1)
-  await page.evaluate(() => window.scrollTo(0, 360))
-  await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
-  expect(await bar.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
   await home.focus()
   await expect(home).toBeFocused()
+  // Scrolling hides the header; with reduced motion the state flips instantly and nothing animates.
+  await page.evaluate(() => window.scrollTo(0, 480))
+  await expect.poll(() => bar.evaluate(el => Math.round(el.getBoundingClientRect().top))).toBe(0)
+  await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
+  expect(await bar.evaluate(el => el.getAnimations({ subtree: true }).length)).toBe(0)
   await home.press('Enter')
   await expect(page).toHaveURL('/')
 })
