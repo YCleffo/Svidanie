@@ -59,12 +59,16 @@ cd /opt/lovrenta
 git pull --ff-only origin main && \
 lovrenta config --quiet && \
 lovrenta build backend frontend nginx && \
+lovrenta run --rm backend alembic upgrade head && \
+lovrenta run --rm backend alembic check && \
 lovrenta up -d --no-build --pull never --no-deps --force-recreate --wait backend bot frontend nginx
 
 lovrenta ps
 ```
 
 Используется существующий кэш сборки. PostgreSQL не пересоздаётся.
+
+Шаг `alembic upgrade head` обязателен: в production-режиме контейнер backend намеренно не выполняет миграции при старте (команда переопределена в `compose.production.yml`), а в режиме release worker их применяет deploy worker. Без этого шага новый код работает со старой структурой БД и отвечает 500 на запросы, читающие ещё не добавленные колонки. `alembic check` подтверждает, что после миграций схема согласована с моделями.
 
 ### Полная пересборка без кэша
 
@@ -119,6 +123,8 @@ git pull --ff-only origin main && \
 lovrenta config --quiet && \
 sudo docker builder prune -a -f && \
 lovrenta build --no-cache backend frontend nginx && \
+lovrenta run --rm backend alembic upgrade head && \
+lovrenta run --rm backend alembic check && \
 lovrenta up -d --no-build --pull never --no-deps --force-recreate --wait backend bot frontend nginx
 
 lovrenta ps
