@@ -78,8 +78,8 @@
 [data-theme="olive-vivid"] { --card-bg: #a6c93a; --card-ink: #243200; --paper: #f0ffc2; }
 [data-theme="berry-vivid"] { --card-bg: #e64980; --card-ink: #3d0018; --paper: #ffe0eb; }
 .invitation-card[data-theme="midnight"], .invitation-card[data-theme="midnight-vivid"] { background: var(--card-bg); }
-[data-theme="midnight"] .envelope-paper { color: #49416a; }
-[data-theme="midnight-vivid"] .envelope-paper { color: #312e81; }
+[data-theme="midnight"] .envelope-paper { color: var(--card-accent, #49416a); }
+[data-theme="midnight-vivid"] .envelope-paper { color: var(--card-accent, #312e81); }
 
 .recipient-progress-track > span[data-complete="true"] { background: var(--brand-primary); }
 .card-ornaments { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }

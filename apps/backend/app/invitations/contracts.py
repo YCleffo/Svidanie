@@ -11,6 +11,7 @@ from app.catalog.contracts import (
     Contract,
     Icon,
     Slug,
+    TemplateColors,
     TemplateContent,
     Theme,
 )
@@ -414,6 +415,7 @@ class PublicInvitation(Contract):
     default_message: str
     icon: Icon
     animation: Animation
+    colors: TemplateColors | None = None
     content: InvitationContent
     attachments: list[MediaView]
     responded: bool

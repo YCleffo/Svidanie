@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import AdminPageHeader from '~/components/layout/AdminPageHeader.vue'
-import { Plus, Pencil, FolderOpen, ChevronRight, ArrowUp, ArrowDown } from '@lucide/vue'
+import { Plus, Pencil, ChevronRight, ArrowUp, ArrowDown, Heart, Gift, Flower2 } from '@lucide/vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseSwitch from '~/components/ui/BaseSwitch.vue'
+import BaseColorPicker from '~/components/ui/BaseColorPicker.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import type { AdminPage } from '#shared/types/admin'
@@ -10,7 +11,8 @@ import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BackgroundEditor from '~/components/preview/BackgroundEditor.vue'
 import { defaultPolicy, effects, effectLabels, type Effect } from '#shared/types/background'
 import InvitationCard from '~/components/preview/InvitationCard.vue'
-import { allAnimations, animationLabels, baseThemes, themeLabels, type AdminCatalog, type AdminTemplate, type BaseTheme, type Category, type TemplateContent, type TemplateVersion } from '#shared/types/catalog'
+import { allAnimations, animationLabels, baseThemes, cardColorVars, themeCardColors, themeLabels, vividTheme, type AdminCatalog, type AdminTemplate, type BaseTheme, type Category, type TemplateColors, type TemplateContent, type TemplateVersion } from '#shared/types/catalog'
+import { contrastRatio } from '#shared/utils/brand-color'
 import { createPreviewDraft } from '#shared/utils/invitation-preview'
 import { formFingerprint } from '#shared/utils/form-state'
 
@@ -225,6 +227,31 @@ function toggleTheme(theme: BaseTheme) {
     if (content.default_theme === theme) content.default_theme = content.themes[0]!
   } else content.themes.push(theme)
 }
+const categoryIcons = { heart: Heart, gift: Gift, flower: Flower2 }
+function paletteFromTheme(theme: BaseTheme): TemplateColors {
+  const pair = themeCardColors[theme]
+  return { accent: pair.ink, surface: pair.surface, ink: pair.ink }
+}
+const paletteEnabled = computed({
+  get: () => !!template.value?.content.colors,
+  set: (value: boolean) => {
+    const content = template.value?.content
+    if (content) content.colors = value ? paletteFromTheme(content.default_theme) : null
+  },
+})
+const paletteInvalid = computed(() => {
+  const colors = template.value?.content.colors
+  return !!colors && (contrastRatio(colors.ink, colors.surface) < 4.5 || contrastRatio(colors.accent, colors.surface) < 3)
+})
+function resetPalette() {
+  const content = template.value?.content
+  if (content?.colors) content.colors = paletteFromTheme(content.default_theme)
+}
+function templateStatus(item: AdminTemplate) {
+  if (!item.published_version) return { tone: 'muted', label: 'Не опубликован' }
+  if (item.latest_version > item.published_version) return { tone: 'info', label: 'Есть черновик' }
+  return { tone: 'ok', label: 'Опубликована' }
+}
 </script>
 
 <template>
@@ -240,15 +267,19 @@ function toggleTheme(theme: BaseTheme) {
         <div class="catalog-list-heading"><div class="catalog-list-title"><h2>Категории</h2><small aria-label="Всего категорий">{{ catalog.categories.length }}</small></div><BaseButton :disabled="busy || loading" @click="newCategory"><Plus :size="17" aria-hidden="true" />Добавить категорию</BaseButton></div>
         <p v-if="!loading && !catalog.categories.length" class="demo-note">Категорий пока нет.</p>
         <div class="catalog-rows">
-          <div v-for="item in categories" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.label }}</strong><small>{{ item.enabled ? 'Включена' : 'Скрыта' }} · {{ item.id }}</small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Редактировать категорию ' + item.label" title="Редактировать" @click="editCategory(item)"><Pencil :size="18" aria-hidden="true" /></BaseButton></div>
+          <div v-for="item in categories" :key="item.id" class="admin-record catalog-record"><span class="category-chip" aria-hidden="true"><component :is="categoryIcons[item.icon]" :size="18" /></span><div><strong>{{ item.label }}</strong><small>{{ item.description }}</small></div><span class="status-chip" :data-tone="item.enabled ? 'ok' : 'muted'">{{ item.enabled ? 'Включена' : 'Скрыта' }}</span><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Редактировать категорию ' + item.label" title="Редактировать" @click="editCategory(item)"><Pencil :size="18" aria-hidden="true" /></BaseButton></div>
         </div>
         <BasePagination v-bind="categoryPaging" :total="catalog.categories.length" label="Страницы категорий" @change="Object.assign(categoryPaging, $event)" />
       </section>
       <section class="editor-panel catalog-panel">
         <div class="catalog-list-heading"><div class="catalog-list-title"><h2>Шаблоны</h2><small aria-label="Всего шаблонов">{{ catalog.templates.length }}</small></div><BaseButton :disabled="busy || loading || !catalog.categories.length" @click="newTemplate"><Plus :size="17" aria-hidden="true" />Добавить шаблон</BaseButton></div>
         <p v-if="!loading && !catalog.templates.length" class="demo-note">Шаблонов пока нет.</p>
-        <div class="catalog-rows">
-          <div v-for="item in templates" :key="item.id" class="admin-record catalog-record"><div><strong>{{ item.content.label }}</strong><small>{{ item.id }} · {{ item.published_version ? 'Версия ' + item.published_version : 'Не опубликован' }}<template v-if="item.published_version && item.latest_version > item.published_version"> · Есть черновик</template></small></div><BaseButton icon-only variant="ghost" :disabled="busy" :aria-label="'Открыть шаблон ' + item.content.label" title="Открыть шаблон" @click="editTemplate(item)"><FolderOpen :size="18" aria-hidden="true" /></BaseButton></div>
+        <div class="catalog-tiles">
+          <button v-for="item in templates" :key="item.id" type="button" class="catalog-tile" :disabled="busy" :aria-label="'Открыть шаблон ' + item.content.label" title="Открыть шаблон" @click="editTemplate(item)">
+            <span class="template-style-art" :data-theme="vividTheme(item.content.default_theme)" :style="cardColorVars(item.content.colors)" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
+            <span class="catalog-tile-body"><strong>{{ item.content.label }}</strong><small>{{ item.content.title }}</small></span>
+            <span class="catalog-tile-foot"><span class="status-chip" :data-tone="templateStatus(item).tone">{{ templateStatus(item).label }}</span><small>{{ item.id }}</small></span>
+          </button>
         </div>
         <BasePagination v-bind="templatePaging" :total="catalog.templates.length" label="Страницы шаблонов" @change="Object.assign(templatePaging, $event)" />
       </section>
@@ -285,6 +316,20 @@ function toggleTheme(theme: BaseTheme) {
             <label class="field">Текст по умолчанию<textarea v-model="template.content.message" class="ui-input" required maxlength="240" rows="3" placeholder="Напишите текст открытки" /></label>
             <fieldset class="scenario-options"><legend>Доступные темы</legend><BaseSwitch v-for="theme in baseThemes" :key="theme" :model-value="template.content.themes.includes(theme)" :label="themeLabels[theme]" :disabled="busy || (template.content.themes.length === 1 && template.content.themes.includes(theme))" @update:model-value="toggleTheme(theme)" /></fieldset>
             <label class="field">Тема по умолчанию<select v-model="template.content.default_theme" class="ui-input"><option v-for="theme in template.content.themes" :key="theme" :value="theme">{{ themeLabels[theme] }}</option></select></label>
+            <fieldset class="scenario-options catalog-colors">
+              <legend>Цвета шаблона</legend>
+              <BaseSwitch v-model="paletteEnabled" label="Своя палитра шаблона" :disabled="busy" />
+              <p v-if="!paletteEnabled" class="demo-note">Открытка окрашивается в цвета выбранных тем. Включите палитру, чтобы задать главный цвет, фон и текст шаблона.</p>
+              <template v-else-if="template.content.colors">
+                <div class="color-grid">
+                  <BaseColorPicker v-model="template.content.colors.accent" label="Главный цвет" />
+                  <BaseColorPicker v-model="template.content.colors.surface" label="Фон открытки" />
+                  <BaseColorPicker v-model="template.content.colors.ink" label="Текст открытки" />
+                </div>
+                <p v-if="paletteInvalid" class="color-warning" role="status">Контраст слишком низкий: текст должен читаться на фоне (не ниже 4,5:1), главный цвет — отличаться от фона (не ниже 3:1).</p>
+                <BaseButton variant="secondary" :disabled="busy" @click="resetPalette">Взять цвета темы</BaseButton>
+              </template>
+            </fieldset>
             <label class="field">Анимация<select v-model="template.content.animation" class="ui-input"><option v-for="animation in allAnimations" :key="animation" :value="animation">{{ animationLabels[animation] }}</option></select></label>
             <fieldset v-if="template.content.background" class="editor-content">
               <legend>Фоновые эффекты шаблона</legend>
@@ -345,6 +390,23 @@ function toggleTheme(theme: BaseTheme) {
 .catalog-rows { display: grid; min-width: 0; }
 .catalog-record { flex-wrap: wrap; }
 .catalog-record > div { flex: 1 1 100px; }
+.category-chip { width: 36px; height: 36px; flex: none; display: grid; place-items: center; border-radius: 12px; background: color-mix(in srgb, var(--brand-primary) 12%, white); color: var(--brand-ink, var(--brand-primary)); }
+.status-chip { flex: none; align-self: center; padding: 3px 10px; border-radius: 999px; font-size: .72rem; font-weight: 650; white-space: nowrap; }
+.status-chip[data-tone="ok"] { color: #28583c; background: #e9f5ed; }
+.status-chip[data-tone="info"] { color: #344b68; background: #edf3fa; }
+.status-chip[data-tone="muted"] { color: var(--ink); background: color-mix(in srgb, var(--muted) 14%, white); }
+.catalog-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 158px), 1fr)); gap: 10px; min-width: 0; }
+.catalog-tile { display: grid; gap: 8px; align-content: start; min-width: 0; padding: 8px; border: 1px solid var(--line); border-radius: var(--ui-control-radius); background: var(--surface); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.catalog-tile:hover { border-color: color-mix(in srgb, var(--brand-primary) 45%, var(--line)); }
+.catalog-tile:disabled { opacity: var(--ui-disabled-opacity); cursor: default; }
+.catalog-tile-body { display: grid; gap: 2px; min-width: 0; }
+.catalog-tile-body strong, .catalog-tile-body small { overflow-wrap: anywhere; }
+.catalog-tile-body small { color: var(--muted); }
+.catalog-tile-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-width: 0; }
+.catalog-tile-foot small { color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
+.catalog-colors { gap: 10px; }
+.color-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 236px), 1fr)); gap: 14px; }
+.color-warning { color: #8b2535; background: #fcebee; border-radius: 10px; padding: 8px 10px; font-size: .82rem; margin: 0; }
 .catalog-fields { display: grid; gap: 12px; border: 0; padding: 0; min-width: 0; }
 .catalog-fields:disabled { opacity: var(--ui-disabled-opacity); }
 .catalog-template-layout { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 20px; align-items: start; min-width: 0; }

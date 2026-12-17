@@ -3,6 +3,7 @@ import DecorativeBackground from './DecorativeBackground.vue'
 import { Heart, Sparkles, Gift, Flower2 } from '@lucide/vue'
 import type { LocalMedia } from '#shared/utils/media-preview'
 import { previewTitle, type PreviewDraft } from '#shared/utils/invitation-preview'
+import { cardColorVars } from '#shared/types/catalog'
 
 const props = withDefaults(defineProps<{ draft: PreviewDraft, live?: boolean, backgroundMedia?: LocalMedia, active?: boolean, copyVariants?: { title: string, message: string }[] }>(), { active: true, backgroundMedia: undefined, copyVariants: undefined })
 const video = useTemplateRef<HTMLVideoElement>('backgroundVideo')
@@ -22,7 +23,7 @@ const symbol = computed(() => ({ heart: Heart, gift: Gift, flower: Flower2 })[pr
 </script>
 
 <template>
-  <div :key="draft.templateId + ':' + draft.theme + ':' + draft.animation" class="invitation-card" :data-theme="draft.theme" :data-animation="draft.animation" :data-motif="draft.icon" :data-motion-paused="paused">
+  <div :key="draft.templateId + ':' + draft.theme + ':' + draft.animation" class="invitation-card" :data-theme="draft.theme" :data-animation="draft.animation" :data-motif="draft.icon" :data-motion-paused="paused" :style="cardColorVars(draft.colors)">
     <div v-if="backgroundMedia" class="card-media-background" aria-hidden="true">
       <img v-if="backgroundMedia.kind === 'image'" :src="backgroundMedia.url" alt="">
       <video v-else-if="backgroundMedia.kind === 'video'" :key="backgroundMedia.url" ref="backgroundVideo" :src="backgroundMedia.url" muted loop playsinline preload="metadata" />

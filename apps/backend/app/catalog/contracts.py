@@ -75,6 +75,24 @@ Palette = Literal[
 ]
 
 
+HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]
+
+
+def contrast_ratio(first: str, second: str) -> float:
+    """WCAG 2.1 relative-luminance contrast ratio between two hex colors."""
+
+    def channel(value: int) -> float:
+        scaled = value / 255
+        return scaled / 12.92 if scaled <= 0.04045 else ((scaled + 0.055) / 1.055) ** 2.4
+
+    def luminance(color: str) -> float:
+        red, green, blue = (channel(int(color[offset : offset + 2], 16)) for offset in (1, 3, 5))
+        return 0.2126 * red + 0.7152 * green + 0.0722 * blue
+
+    lighter, darker = sorted((luminance(first), luminance(second)), reverse=True)
+    return (lighter + 0.05) / (darker + 0.05)
+
+
 class Contract(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
@@ -133,6 +151,24 @@ class CategoryView(CategoryCreate):
     revision: int
 
 
+class TemplateColors(Contract):
+    """Template-owned card palette. Keeps text readable on the surface and the
+    main color distinguishable from it, so custom palettes stay legible."""
+
+    accent: HexColor
+    surface: HexColor
+    ink: HexColor
+
+    @model_validator(mode="after")
+    def validate_contrast(self) -> "TemplateColors":
+        if (
+            contrast_ratio(self.ink, self.surface) < 4.5
+            or contrast_ratio(self.accent, self.surface) < 3.0
+        ):
+            raise ValueError("Palette contrast is too low")
+        return self
+
+
 class TemplateContent(Contract):
     label: str = Field(min_length=1, max_length=80)
     title: str = Field(min_length=1, max_length=120)
@@ -142,6 +178,7 @@ class TemplateContent(Contract):
     mode: Literal["greeting", "invitation"]
     animation: Animation = "none"
     background: BackgroundPolicy = Field(default_factory=BackgroundPolicy)
+    colors: TemplateColors | None = None
 
     @model_validator(mode="after")
     def validate_choices(self) -> "TemplateContent":

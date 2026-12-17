@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { contrastRatio } from '../shared/utils/brand-color'
+import { themeCardColors, type BaseTheme } from '../shared/types/catalog'
 
 /**
  * Automatic readability guard: every card theme pairs a saturated background
@@ -38,5 +39,15 @@ describe('card theme text contrast', () => {
 
   it.each(pairs)('$theme keeps text readable on its background', ({ bg, ink }) => {
     expect(contrastRatio(bg, ink)).toBeGreaterThanOrEqual(4.5)
+  })
+
+  it('template palette map matches the card CSS', () => {
+    const byTheme = new Map(pairs.map(pair => [pair.theme, pair]))
+    for (const [theme, pair] of Object.entries(themeCardColors) as Array<[BaseTheme, { surface: string, ink: string }]>) {
+      const css = byTheme.get(theme)
+      expect(css, 'theme in CSS: ' + theme).toBeDefined()
+      expect(pair.surface).toBe(css!.bg)
+      expect(pair.ink).toBe(css!.ink)
+    }
   })
 })

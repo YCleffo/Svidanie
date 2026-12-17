@@ -32,7 +32,7 @@ import { defaultOpening, emptyCustomization, normalizeCustomization, openingErro
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import PhoneMockup from '~/components/preview/PhoneMockup.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
-import { animationLabels, themeAllowed, themeLabels, themeOptions, vividTheme } from '#shared/types/catalog'
+import { animationLabels, cardColorVars, themeAllowed, themeLabels, themeOptions, vividTheme } from '#shared/types/catalog'
 import { starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type PublicationTier } from '#shared/types/payments'
 import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { formFingerprint } from '#shared/utils/form-state'
@@ -1178,15 +1178,16 @@ function confirmRecoveredMedia() {
           </div>
             <div v-if="matching.length > 1" class="template-style-grid" role="group" aria-label="Шаблон">
               <button v-for="item in matching" :key="item.id" type="button" class="template-style" :disabled="!hydrated" :aria-pressed="draft.templateId === item.id" @click="selectTemplate(item.id)">
-                <span class="template-style-art" :data-theme="vividTheme(item.content.default_theme)" :data-style-effect="item.content.background?.default.effect" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
+                <span class="template-style-art" :data-theme="vividTheme(item.content.default_theme)" :data-style-effect="item.content.background?.default.effect" :style="cardColorVars(item.content.colors)" aria-hidden="true"><span class="template-style-paper" /><span class="template-style-envelope" /></span>
                 <strong>{{ item.content.label }}</strong>
                 <small>{{ animationLabels[item.content.animation] }}</small>
                 <Check v-if="draft.templateId === item.id" class="template-style-check" :size="17" aria-hidden="true" />
               </button>
             </div>
           <div class="theme-list" role="group" aria-label="Цветовая тема">
-            <button v-for="theme in themeChoices" :key="theme" type="button" class="theme-button" :disabled="!hydrated" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
+            <button v-for="theme in themeChoices" :key="theme" type="button" class="theme-button" :disabled="!hydrated || !!selected?.content.colors" :data-theme="theme" :aria-pressed="draft.theme === theme" @click="draft.theme = theme"><span class="theme-swatch" />{{ themeLabels[theme] }}</button>
           </div>
+          <p v-if="selected?.content.colors" class="demo-note">У шаблона своя палитра — цвета открытки заданы в шаблоне.</p>
           <PersonalPresets v-if="authenticated" :template-id="draft.templateId" :theme="draft.theme" :background="draft.background" :opening-effect="opening.effect ?? 'confetti'" :policy="selected?.content.background ?? defaultPolicy()" :themes="selected?.content.themes ?? []" :disabled="saving || !!saved || !!creationKey" @apply="applyPreset" />
           <BackgroundEditor v-model="draft.background" v-model:view="backgroundView" :policy="selected?.content.background ?? defaultPolicy()" />
 

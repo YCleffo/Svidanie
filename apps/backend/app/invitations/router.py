@@ -430,6 +430,7 @@ async def recipient(token: Token, request: Request) -> PublicInvitation:
             default_message=snapshot.template.message,
             icon=snapshot.icon,
             animation=snapshot.template.animation,
+            colors=snapshot.template.colors,
             content=InvitationContent.model_validate(row.content),
             attachments=attachments,
             responded=row.responded_at is not None,
