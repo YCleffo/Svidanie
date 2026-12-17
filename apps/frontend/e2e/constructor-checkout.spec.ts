@@ -65,7 +65,8 @@ test('constructor fills the viewport and sign-in saves the draft straight into p
   await page.goto('/constructor?category=meeting')
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
   const shell = await page.locator('.constructor-shell').boundingBox()
-  expect(shell!.width).toBeGreaterThan(1300)
+  // The constructor shell spans the full layout width, capped at the 1190px design width.
+  expect(shell!.width).toBeCloseTo(1190, 0)
   await page.getByRole('button', { name: 'Далее', exact: true }).click()
   await page.getByLabel('Имя получателя').fill('Саша')
   await page.getByLabel('Послание', { exact: true }).fill('Послание для оплаты')

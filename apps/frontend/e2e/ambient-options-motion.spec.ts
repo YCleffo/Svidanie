@@ -22,11 +22,11 @@ test('all effect previews animate by default, pause together and magnetically fo
   await page.evaluate(() => localStorage.removeItem('ambient-disabled'))
   await page.reload()
   await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
-  // Dock the header with a single logo click, then recenter the tile so the
-  // sticky stage bar no longer obscures it.
-  await page.locator('.constructor-progress .brand').click()
-  await expect(page.locator('.occasion-constructor')).toHaveCSS('--constructor-header-height', '0px')
+  // Intersection alone is not enough when the sticky stage bar obscures the tile.
   await snow.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+  // Docking shifts the editor. Recenter after the header settles, then let
+  // scroll handlers run before moving the mouse without implicit scrolling.
+  await expect(page.locator('.occasion-constructor')).toHaveCSS('--constructor-header-height', '0px')
   await expect(layer).toHaveAttribute('data-paused', 'false')
   await page.mouse.move(0, 0)
   await expect(snow).toHaveCSS('translate', 'none')
