@@ -31,6 +31,16 @@ export interface LegalVariable {
   required: boolean
   absent: string
   value: string | null
+  custom?: boolean
 }
+export interface CustomVariableInput { token: string, value: string }
+export interface LegalRefreshItem {
+  slug: LegalSlug
+  status: 'published' | 'failed'
+  detail: string | null
+  uses_tariff: boolean
+  uses_addons: boolean
+}
+export interface LegalRefreshResult { items: LegalRefreshItem[] }
 export interface LegalIssues { unknown: string[], invalid_links: string[], split_tokens: string[], missing: string[] }
 export interface LegalPreview extends LegalIssues { document: LegalContent, fingerprint: string }

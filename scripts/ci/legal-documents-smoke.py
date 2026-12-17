@@ -166,13 +166,60 @@ async def main() -> None:
             "/api/admin/legal/offer", params={"include_total": "true", "offset": 1, "limit": 1}
         )
         assert second_page.json() == {"items": [history["items"][1]], "total": 4}
+        created = await client.post(
+            "/api/admin/legal-variables",
+            json={"token": "promo_discount", "value": "10 процентов скидки"},
+            headers=headers,
+        )
+        assert created.status_code == 201, created.text
+        listing = (await client.get("/api/admin/legal-variables")).json()
+        promo = next(item for item in listing if item["id"] == "promo_discount")
+        assert promo["custom"] and promo["value"] == "10 процентов скидки"
+        duplicate = await client.post(
+            "/api/admin/legal-variables",
+            json={"token": "promo_discount", "value": "other"},
+            headers=headers,
+        )
+        assert duplicate.status_code == 409
+        updated = await client.put(
+            "/api/admin/legal-variables/promo_discount",
+            json={"value": "20 процентов скидки"},
+            headers=headers,
+        )
+        assert updated.status_code == 200, updated.text
+        promo_payload = {**payload, "body": "<p>[[promo_discount]]</p>"}
+        promo_preview = await client.post(
+            "/api/admin/legal/offer/preview", json=promo_payload, headers=headers
+        )
+        assert promo_preview.status_code == 200
+        assert "20 процентов скидки" in promo_preview.json()["document"]["body"]
+        refreshed = await client.post("/api/admin/legal/refresh-all", headers=headers)
+        assert refreshed.status_code == 200, refreshed.text
+        items = refreshed.json()["items"]
+        assert [item["slug"] for item in items] == ["offer", "privacy", "consent", "cookies"]
+        offer_item = next(item for item in items if item["slug"] == "offer")
+        assert offer_item["status"] == "published" and offer_item["uses_tariff"]
+        fresh = (await client.get("/api/legal/offer")).json()
+        assert fresh["id"] != row["id"] and fresh["effective_on"] == today.isoformat()
+        assert (
+            await client.delete("/api/admin/legal-variables/promo_discount", headers=headers)
+        ).status_code == 204
+        dropped = (
+            await client.post("/api/admin/legal/offer", json=promo_payload, headers=headers)
+        ).json()
+        deleted_token = await client.post(
+            f"/api/admin/legal/offer/{dropped['id']}/publish", headers=headers
+        )
+        assert deleted_token.status_code == 422 and deleted_token.json()["detail"]["unknown"] == [
+            "promo_discount"
+        ]
     async with sessions() as db:
         count = await db.scalar(
             select(func.count())
             .select_from(AuditEvent)
             .where(AuditEvent.action.in_(["legal.draft", "legal.publish"]))
         )
-        assert count == 5
+        assert count == 6
     assert (
         sanitize_html(
             '<p onclick="alert(1)">A</p><svg><a href="javascript:alert(1)">X</a></svg><a href="java&#x09;script:alert(1)">B</a>'

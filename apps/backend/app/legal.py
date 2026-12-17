@@ -56,6 +56,16 @@ class LegalRevision(Base):
     )
 
 
+class LegalCustomVariable(Base):
+    __tablename__ = "legal_custom_variables"
+
+    token: Mapped[str] = mapped_column(String(32), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=lambda: datetime.now(UTC)
+    )
+
+
 TAGS = frozenset(
     {
         "p",
@@ -248,6 +258,38 @@ class LegalVariable(BaseModel):
     required: bool
     absent: str
     value: str | None
+    custom: bool = False
+
+
+def plain_text(value: str) -> str:
+    if "<" in value or ">" in value:
+        raise ValueError("Variable value must be plain text without angle brackets")
+    return value
+
+
+class CustomVariableInput(BaseModel):
+    token: str = Field(pattern=r"^[a-z][a-z0-9_]{1,31}$")
+    value: str = Field(min_length=1, max_length=2000)
+
+    _plain = field_validator("value")(plain_text)
+
+
+class CustomVariableUpdate(BaseModel):
+    value: str = Field(min_length=1, max_length=2000)
+
+    _plain = field_validator("value")(plain_text)
+
+
+class LegalRefreshItem(BaseModel):
+    slug: Slug
+    status: Literal["published", "failed"]
+    detail: str | None = None
+    uses_tariff: bool = False
+    uses_addons: bool = False
+
+
+class LegalRefreshResult(BaseModel):
+    items: list[LegalRefreshItem]
 
 
 class LegalPreview(BaseModel):
@@ -392,7 +434,7 @@ async def current_variables(
         "; ".join(price(rows[key]) for key in addon_ids if key in rows and rows[key].enabled)
         or None
     )
-    return [
+    builtin = [
         LegalVariable(
             id=key,
             label=spec.label,
@@ -404,7 +446,23 @@ async def current_variables(
             value=values.get(key),
         )
         for key, spec in REGISTRY.items()
-    ], executor.missing_fields
+    ]
+    custom_rows = await db.scalars(select(LegalCustomVariable).order_by(LegalCustomVariable.token))
+    custom = [
+        LegalVariable(
+            id=row.token,
+            label=row.token,
+            description="Своя переменная из админ-панели.",
+            category="Свои переменные",
+            source="admin",
+            required=False,
+            absent="Значение не задано",
+            value=row.value,
+            custom=True,
+        )
+        for row in custom_rows
+    ]
+    return builtin + custom, executor.missing_fields
 
 
 def render_document(
@@ -493,6 +551,90 @@ async def variables(_: Actor, response: Response) -> list[LegalVariable]:
     response.headers["Cache-Control"] = "no-store"
     async with sessions() as db:
         return (await current_variables(db))[0]
+
+
+@router.post(
+    "/admin/legal-variables",
+    response_model=LegalVariable,
+    status_code=201,
+    dependencies=[Depends(same_origin)],
+)
+async def create_variable(payload: CustomVariableInput, actor: Actor) -> LegalVariable:
+    if payload.token in REGISTRY:
+        raise HTTPException(422, "Встроенную переменную нельзя переименовать")
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        if await db.scalar(
+            select(LegalCustomVariable).where(LegalCustomVariable.token == payload.token)
+        ):
+            raise HTTPException(409, "Такой токен уже существует")
+        row = LegalCustomVariable(token=payload.token, value=payload.value.strip())
+        db.add(row)
+        await db.flush()
+        record(db, actor, "legal.variable.created", row.token)
+        return LegalVariable(
+            id=row.token,
+            label=row.token,
+            description="Своя переменная из админ-панели.",
+            category="Свои переменные",
+            source="admin",
+            required=False,
+            absent="Значение не задано",
+            value=row.value,
+            custom=True,
+        )
+
+
+@router.put(
+    "/admin/legal-variables/{token}",
+    response_model=LegalVariable,
+    dependencies=[Depends(same_origin)],
+)
+async def update_variable(token: str, payload: CustomVariableUpdate, actor: Actor) -> LegalVariable:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", token):
+        raise HTTPException(422, "Некорректный токен переменной")
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        row = await db.scalar(
+            select(LegalCustomVariable).where(LegalCustomVariable.token == token).with_for_update()
+        )
+        if row is None:
+            raise HTTPException(404, "Переменная не найдена")
+        row.value = payload.value.strip()
+        row.updated_at = datetime.now(UTC)
+        await db.flush()
+        record(db, actor, "legal.variable.updated", row.token)
+        return LegalVariable(
+            id=row.token,
+            label=row.token,
+            description="Своя переменная из админ-панели.",
+            category="Свои переменные",
+            source="admin",
+            required=False,
+            absent="Значение не задано",
+            value=row.value,
+            custom=True,
+        )
+
+
+@router.delete(
+    "/admin/legal-variables/{token}",
+    status_code=204,
+    dependencies=[Depends(same_origin)],
+)
+async def delete_variable(token: str, actor: Actor) -> None:
+    if not re.fullmatch(r"[a-z][a-z0-9_]{1,31}", token):
+        raise HTTPException(422, "Некорректный токен переменной")
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        row = await db.scalar(
+            select(LegalCustomVariable).where(LegalCustomVariable.token == token).with_for_update()
+        )
+        if row is None:
+            raise HTTPException(404, "Переменная не найдена")
+        await db.delete(row)
+        await db.flush()
+        record(db, actor, "legal.variable.deleted", token)
 
 
 @router.get("/admin/legal/{slug}/template")
@@ -605,3 +747,85 @@ async def publish(
             record(db, actor, "legal.publish", f"{slug}:{revision_id}")
             await db.flush()
         return LegalView.model_validate(item)
+
+
+def refresh_issues(result: LegalPreview, missing: list[str]) -> str | None:
+    parts = [
+        (label, ", ".join(values))
+        for label, values in (
+            ("Неизвестные переменные", result.unknown),
+            ("Переменные в адресах ссылок", result.invalid_links),
+            ("Разделённые переменные", result.split_tokens),
+            ("Заполните реквизиты", missing),
+        )
+        if values
+    ]
+    return "; ".join(f"{label}: {values}" for label, values in parts) or None
+
+
+async def refresh_document(slug: Slug, actor: AccountView) -> LegalRefreshItem:
+    today = datetime.now(UTC).date()
+    async with sessions() as db:
+        base = await db.scalar(
+            select(LegalRevision)
+            .where(LegalRevision.slug == slug)
+            .order_by(
+                LegalRevision.published_at.desc().nullslast(),
+                LegalRevision.created_at.desc(),
+                LegalRevision.id.desc(),
+            )
+            .limit(1)
+        )
+        if base is None:
+            return LegalRefreshItem(slug=slug, status="failed", detail="Редакций пока нет")
+        variables, missing = await current_variables(db)
+        result, snapshot = render_document(
+            LegalInput(
+                title=base.title,
+                notice=base.notice,
+                body=base.body,
+                effective_on=today,
+            ),
+            {variable.id: variable.value for variable in variables},
+            missing,
+        )
+    used = token_ids(base.body)
+    item = LegalRefreshItem(
+        slug=slug,
+        status="failed",
+        uses_tariff="tariff" in used,
+        uses_addons="addons" in used,
+    )
+    detail = refresh_issues(result, missing)
+    if detail is not None:
+        item.detail = detail
+        return item
+    async with sessions() as db, db.begin():
+        await verify_actor(db, actor)
+        revision = LegalRevision(
+            slug=slug,
+            title=base.title,
+            notice=base.notice,
+            body=base.body,
+            effective_on=today,
+        )
+        db.add(revision)
+        await db.flush()
+        revision.published_html = result.document.body
+        revision.published_title = result.document.title
+        revision.published_notice = result.document.notice
+        revision.variable_snapshot = snapshot
+        revision.published_at = datetime.now(UTC)
+        record(db, actor, "legal.refresh", f"{slug}:{revision.id}")
+    item.status = "published"
+    return item
+
+
+@router.post(
+    "/admin/legal/refresh-all",
+    response_model=LegalRefreshResult,
+    dependencies=[Depends(same_origin)],
+)
+async def refresh_all(actor: Actor) -> LegalRefreshResult:
+    items = [await refresh_document(slug, actor) for slug in TEMPLATE_TITLES]
+    return LegalRefreshResult(items=items)

@@ -79,16 +79,16 @@ const steps = computed(() => [
   { title: '7. Коммерческие платежи', ready: state.value?.payments_approved, to: '#setup-commercial' },
 ])
 const publicReady = computed(() => !!state.value?.executor_ready && state.value.branding_ready && state.value.tariffs_ready && state.value.legal_ready)
-const canFinish = computed(() => !!state.value && !state.value.required && publicReady.value && state.value.telegram_ready && state.value.payments_configured && state.value.payment_policy_ready && confirmLive.value && confirmFiscal.value && !!finalPassword.value)
+// Коммерческие платежи подтверждаются вручную и не зависят от состояния юридических документов.
+const commercialReady = computed(() => !!state.value && state.value.telegram_ready && state.value.payment_policy_ready && state.value.executor_ready && state.value.tariffs_ready)
+const canFinish = computed(() => !!state.value && !state.value.required && commercialReady.value && confirmLive.value && confirmFiscal.value && !!finalPassword.value)
 const blockers = computed(() => {
   const value = state.value
   if (!value || !value.production || value.payments_approved) return []
   const list: { text: string, to?: string }[] = []
   if (value.required) list.push({ text: 'Откройте сайт для публичной проверки без оплаты.', to: '#setup-preview' })
   if (!value.executor_ready) list.push({ text: 'Заполните реквизиты исполнителя.', to: '/admin/executor' })
-  if (!value.branding_ready) list.push({ text: 'Заполните брендинг.', to: '/admin/branding' })
   if (!value.tariffs_ready) list.push({ text: 'Настройте тариф публикации.', to: '/admin/payments' })
-  if (!value.legal_ready) list.push({ text: 'Опубликуйте действующие редакции юридических документов.', to: '/admin/legal' })
   if (!value.telegram_ready) list.push({ text: 'Дождитесь проверки Telegram: бот должен быть запущен и получать polling.', to: '#setup-telegram' })
   if (!value.payments_configured) list.push({ text: 'Сохраните ключ рабочего магазина ЮKassa.', to: '#setup-yookassa' })
   else if (!value.payment_policy_ready) list.push({ text: 'Не выполнены серверные условия приёма платежей: проверьте PAYMENT_MODE=yookassa_live, AUTH_ORIGINS, PAYMENT_RETURN_ORIGIN и AUTH_COOKIE_SECURE.', to: '#setup-yookassa' })
@@ -167,7 +167,11 @@ async function complete() {
       <MerchantCredentials v-if="state.production" id="setup-yookassa" ref="merchant" title="ЮKassa" @saved="load()" />
       <section v-if="state.production && !state.payments_approved" id="setup-commercial" class="editor-panel editor-content">
         <div class="setup-heading"><ShieldCheck :size="22" aria-hidden="true" /><div><h2>Подтверждение коммерческих платежей</h2></div></div>
-        <p>Этот шаг включает рабочие платежи. Выполните его после публичного запуска, проверки Telegram и готовности ЮKассы.</p>
+        <p>Этот шаг включает рабочие платежи. Выполните его после публичного запуска, проверки Telegram и готовности ЮKассы. Состояние юридических документов подтверждение не блокирует.</p>
+        <BaseNotice v-if="!state.legal_ready" kind="info">
+          Юридические документы устарели: это не мешает включить платежи, но публичная оферта может отставать от цен.
+          <NuxtLink class="setup-link" to="/admin/legal">Обновить документы</NuxtLink>
+        </BaseNotice>
         <BaseSwitch v-model="confirmLive" label="Подтверждаю готовность рабочего магазина" description="Договор, способы оплаты и webhook настроены." :disabled="busy" />
         <BaseSwitch v-model="confirmFiscal" label="Подтверждаю настройку фискализации" description="Чеки и возвраты настроены и проверены." :disabled="busy" />
         <BasePasswordField v-model="finalPassword" label="Пароль для подтверждения платежей" autocomplete="current-password" required :disabled="busy" />

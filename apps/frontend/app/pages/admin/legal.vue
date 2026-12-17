@@ -7,7 +7,7 @@ import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import type { AdminPage } from '#shared/types/admin'
-import type { LegalInput, LegalIssues, LegalPreview, LegalRevision, LegalSlug, LegalVariable } from '#shared/types/legal'
+import type { LegalInput, LegalIssues, LegalPreview, LegalRefreshResult, LegalRevision, LegalSlug, LegalVariable } from '#shared/types/legal'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Юридические документы' })
@@ -40,6 +40,38 @@ const variableQuery = ref('')
 const variablesError = ref('')
 const variablesLoading = ref(false)
 const pasteBusy = ref(false)
+const refreshOpen = ref(false)
+const refreshBusy = ref(false)
+const refreshResult = ref<LegalRefreshResult | null>(null)
+const refreshError = ref('')
+const refreshLabels: Record<LegalSlug, string> = {
+  offer: 'Публичная оферта',
+  privacy: 'Конфиденциальность',
+  consent: 'Согласие на обработку данных',
+  cookies: 'Политика cookies',
+}
+async function runRefresh() {
+  if (refreshBusy.value) return
+  refreshBusy.value = true
+  refreshError.value = ''
+  refreshResult.value = null
+  try {
+    refreshResult.value = await $fetch<LegalRefreshResult>('/api/admin/legal/refresh-all', { method: 'POST' })
+  } catch {
+    refreshError.value = 'Не удалось обновить документы. Попробуйте ещё раз.'
+  } finally {
+    refreshBusy.value = false
+  }
+}
+function refreshWarnings() {
+  const warnings: string[] = []
+  for (const item of refreshResult.value?.items ?? []) {
+    if (item.status !== 'published') continue
+    if (!item.uses_tariff) warnings.push(refreshLabels[item.slug] + ': цена набрана в тексте вручную, без переменной «Тарифы публикации» — при перепубликации она не изменится.')
+    if (!item.uses_addons) warnings.push(refreshLabels[item.slug] + ': список услуг набран в тексте вручную, без переменной «Дополнительные услуги».')
+  }
+  return warnings
+}
 const groups = computed(() => {
   const query = variableQuery.value.trim().toLocaleLowerCase('ru')
   const result = new Map<string, LegalVariable[]>()
@@ -247,7 +279,28 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
 
 <template>
   <main class="admin-page">
-    <AdminPageHeader title="Юридические документы" description="Готовьте черновики и публикуйте отдельные неизменяемые редакции." :refresh="load" :refreshing="busy" refresh-label="Обновить" />
+    <AdminPageHeader
+      title="Юридические документы"
+      description="Готовьте черновики и публикуйте отдельные неизменяемые редакции."
+      :refresh="load"
+      :refreshing="busy"
+      refresh-label="Обновить"
+    >
+      <template #actions>
+        <BaseButton variant="secondary" @click="refreshOpen = true">Обновить все документы</BaseButton>
+      </template>
+    </AdminPageHeader>
+    <BaseNotice v-if="refreshError" kind="error">{{ refreshError }}</BaseNotice>
+    <BaseNotice v-if="refreshResult" :kind="refreshResult.items.some(item => item.status === 'failed') ? 'error' : 'success'">
+      <ul class="refresh-summary">
+        <li v-for="item in refreshResult.items" :key="item.slug">
+          {{ refreshLabels[item.slug] }}: {{ item.status === 'published' ? 'опубликована сегодняшней датой' : 'не обновлена' }}
+          <template v-if="item.detail"> — {{ item.detail }}</template>
+        </li>
+      </ul>
+      <p v-for="warning in refreshWarnings()" :key="warning">{{ warning }}</p>
+      <p v-if="refreshResult.items.every(item => item.status === 'published')">Все документы перепубликованы с текущими ценами и реквизитами; дата вступления в силу — сегодняшняя (UTC).</p>
+    </BaseNotice>
     <div class="legal-tabs">
       <BaseButton v-for="item in documents" :key="item.slug" variant="secondary" :aria-pressed="slug === item.slug" :disabled="busy" @click="changeDocument(item.slug)">{{ item.label }}</BaseButton>
     </div>
@@ -262,7 +315,7 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
         <NuxtLink class="back-link" to="/admin/executor">Реквизиты исполнителя</NuxtLink>
       </div>
       <label class="field">Заголовок<input v-model="form.title" class="ui-input" maxlength="200" placeholder="Название документа"></label>
-      <label class="field">Дата вступления в силу<input v-model="form.effective_on" class="ui-input" type="date"></label>
+      <label class="field">Дата вступления в силу<input v-model="form.effective_on" class="ui-input" type="date"><span class="field-hint">Дата действует с 00:00 по серверному времени (UTC). Чтобы все документы сразу заработали со свежими ценами, используйте «Обновить все документы».</span></label>
       <label class="field">Предупреждение / статус документа<textarea v-model="form.notice" class="ui-input" rows="3" maxlength="4000" placeholder="Дополнительная информация (необязательно)" /></label>
       <div class="field">
         <span class="field-label">Содержание</span>
@@ -332,6 +385,14 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
         <LegalArticle :document="previewResult.document" />
       </template>
     </BaseDialog>
+    <BaseDialog v-model="refreshOpen" title="Обновить все документы" :close-disabled="refreshBusy">
+      <p>Все четыре документа будут перепубликованы новыми редакциями: цены, реквизиты и переменные подставятся текущими, дата вступления в силу — сегодняшняя по серверному времени (UTC), поэтому документы заработают сразу.</p>
+      <p>Документы с ошибками проверки (неизвестные переменные, незаполненные реквизиты) останутся в текущем виде.</p>
+      <template #footer>
+        <BaseButton :loading="refreshBusy" @click="runRefresh">Обновить</BaseButton>
+        <BaseButton variant="secondary" :disabled="refreshBusy" @click="refreshOpen = false">Отмена</BaseButton>
+      </template>
+    </BaseDialog>
   </main>
 </template>
 
@@ -344,4 +405,5 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
 .legal-variables ul{display:grid;gap:6px}
 .legal-variables li{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;overflow-wrap:anywhere}
 .legal-variables li span{color:var(--muted);font-size:.875rem;min-width:0}
+.refresh-summary{display:grid;gap:4px;margin:0;padding-left:18px}
 </style>

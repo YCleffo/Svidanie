@@ -129,7 +129,7 @@ async function saveAddon(row: AddonTariff) {
     <section v-if="config && tariff" class="editor-panel editor-content">
       <h2>Тариф публикации</h2><p>Режим: {{ paymentModeLabels[config.mode] }} · {{ config.available ? 'Приём доступен' : 'Приём выключен' }}</p>
       <BaseNotice v-if="config.mode === 'yookassa_test'" kind="info">Подключён тестовый магазин ЮKassa. Заказы не являются реальными продажами.</BaseNotice>
-      <BaseNotice v-else-if="config.mode === 'disabled'" kind="info">Приём платежей выключен. Проверьте настройки магазина и окружения.</BaseNotice>
+      <BaseNotice v-else-if="config.mode === 'disabled'" kind="info">Приём платежей выключен: завершите установку в «Настройке сервиса» или проверьте настройки магазина и окружения.</BaseNotice>
       <form class="editor-content" :inert="busy" @submit.prevent="save">
         <label class="field">Название тарифа<input v-model="tariff.label" class="ui-input" required maxlength="100" placeholder="Например, Публикация открытки"></label>
         <label class="field">Настоящая цена, копейки<input v-model.number="tariff.amount_minor" type="number" min="100" max="70000000" step="1" required class="ui-input" placeholder="Например, 9900"></label>

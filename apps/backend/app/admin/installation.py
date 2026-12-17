@@ -60,6 +60,17 @@ class InstallationView(PublicInstallation):
     completed_at: datetime | None
 
 
+def approval_blockers(result: InstallationView) -> list[str]:
+    """Commercial payment approval is confirmed manually and does not track legal documents."""
+    checks = (
+        ("telegram_ready", result.telegram_ready),
+        ("payment_policy_ready", result.payment_policy_ready),
+        ("executor_ready", result.executor_ready),
+        ("tariffs_ready", result.tariffs_ready),
+    )
+    return [name for name, ready in checks if not ready]
+
+
 class TelegramInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
     token: Annotated[SecretStr, Field(min_length=8, max_length=256)]
@@ -277,14 +288,8 @@ async def complete(
         if installation_required(row):
             await lock_configuration(db, exclusive=True)
             result = await status_view(db, row, lock=True)
-            if not (
-                not result.required
-                and result.telegram_ready
-                and result.payment_policy_ready
-                and result.legal_ready
-                and result.executor_ready
-                and result.tariffs_ready
-            ):
+            blockers = approval_blockers(result)
+            if blockers or result.required:
                 raise HTTPException(409, "Installation prerequisites are incomplete")
             payment = await merchant_config(db)
             await verify_provider(

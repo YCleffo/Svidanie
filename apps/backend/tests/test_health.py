@@ -164,6 +164,8 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/admin/legal/{slug}/preview",
         "/api/admin/legal/{slug}/template",
         "/api/admin/legal-variables",
+        "/api/admin/legal-variables/{token}",
+        "/api/admin/legal/refresh-all",
         "/api/admin/legal-html",
         "/api/admin/legal/{slug}",
         "/api/legal/{slug}",

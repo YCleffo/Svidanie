@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, ShoppingBag, BookOpen, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft, Building2 } from '@lucide/vue'
+import { UserRound, LayoutDashboard, Palette, Users, History, Layers, LogOut, ExternalLink, Image, Mail, CreditCard, ShoppingBag, BookOpen, Star, ShieldCheck, Activity, MessagesSquare, ChartNoAxesCombined, FileText, MessageSquareHeart, ChevronLeft, Building2, Braces } from '@lucide/vue'
 import BaseLoader from '~/components/ui/BaseLoader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
@@ -57,6 +57,7 @@ const links = [
   { to: '/admin/support', label: 'Поддержка', icon: MessagesSquare },
   { to: '/admin/metrica', label: 'Яндекс Метрика', icon: ChartNoAxesCombined },
   { to: '/admin/legal', label: 'Юридические документы', icon: FileText },
+  { to: '/admin/legal-variables', label: 'Переменные документов', icon: Braces },
   { to: '/admin/executor', label: 'Реквизиты исполнителя', icon: Building2 },
   { to: '/admin/audit', label: 'Журнал изменений', icon: History },
 ]
