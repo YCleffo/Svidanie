@@ -12,6 +12,9 @@ for (const width of [390, 1280]) {
     const capsule = track.locator('.segmented-capsule')
     const selected = track.locator('label[data-selected="true"]')
     await track.scrollIntoViewIfNeeded()
+    // Этапы конструктора стартуют с верха страницы: дождитесь окончания прокрутки,
+    // иначе штатный scroll-reset магнитных эффектов сотрёт активацию наведённого элемента.
+    await page.waitForTimeout(300)
     await expect(capsule).toHaveCSS('transition-duration', '0.32s')
     const start = (await capsule.boundingBox())!
     const before = (await track.boundingBox())!
