@@ -11,9 +11,9 @@ for (const width of [390, 1280]) {
     const track = page.getByRole('radiogroup', { name: 'Кто выбирает: Дата' })
     const capsule = track.locator('.segmented-capsule')
     const selected = track.locator('label[data-selected="true"]')
-    await track.scrollIntoViewIfNeeded()
-    // Этапы конструктора стартуют с верха страницы: дождитесь окончания прокрутки,
-    // иначе штатный scroll-reset магнитных эффектов сотрёт активацию наведённого элемента.
+    await track.evaluate(el => el.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    // Центрирование, а не scrollIntoViewIfNeeded: фиксированная мобильная навигация
+    // перекрывала бы низ вьюпорта, и наведение попадало не в сегмент, а в её кнопки.
     await page.waitForTimeout(300)
     await expect(capsule).toHaveCSS('transition-duration', '0.32s')
     const start = (await capsule.boundingBox())!
