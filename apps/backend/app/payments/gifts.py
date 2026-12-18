@@ -177,7 +177,7 @@ async def buy_gift(payload: GiftCheckout, owner: Owner, response: Response) -> O
                 [
                     {
                         "loc": ["body", "customer_contact"],
-                        "msg": "Укажите email или телефон для фискального чека",
+                        "msg": "Укажите email для фискального чека",
                     }
                 ],
             )

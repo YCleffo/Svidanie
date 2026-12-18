@@ -80,7 +80,7 @@ def test_receipt_absent_without_contact() -> None:
 
 @pytest.mark.parametrize(
     "contact",
-    ["payer@example.com", "+7 900 000-00-00", None, "  payer@example.com  "],
+    ["payer@example.com", None, "  payer@example.com  "],
 )
 def test_checkout_accepts_valid_contact(contact: str | None) -> None:
     value = Checkout(
@@ -92,7 +92,7 @@ def test_checkout_accepts_valid_contact(contact: str | None) -> None:
     assert value.customer_contact == (contact.strip() if contact else None)
 
 
-@pytest.mark.parametrize("contact", ["bad@", "bad email", "+123", "a@b"])
+@pytest.mark.parametrize("contact", ["bad@", "bad email", "+123", "a@b", "+7 900 000-00-00"])
 def test_checkout_rejects_invalid_contact(contact: str) -> None:
     with pytest.raises(ValidationError):
         Checkout(

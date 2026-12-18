@@ -63,15 +63,12 @@ class PromoQuote(Contract):
 
 
 def valid_customer_contact(value: str | None) -> str | None:
-    """Email or phone of the payer, used for the fiscal receipt (54-FZ)."""
+    """Payer email, used for the fiscal receipt (54-FZ)."""
     if value is None:
         return None
     contact = value.strip()
-    if "@" in contact:
-        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact):
-            raise ValueError("Invalid email")
-    elif not re.fullmatch(r"\+?[0-9\s()-]{10,20}", contact):
-        raise ValueError("Invalid phone")
+    if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact):
+        raise ValueError("Invalid email")
     return contact
 
 

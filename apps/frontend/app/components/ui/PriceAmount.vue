@@ -24,6 +24,6 @@ const old = computed(() => {
 
 <style scoped>
 .price-amount{display:inline-flex;align-items:baseline;gap:5px;white-space:nowrap}
-.price-old{color:var(--muted);font-weight:500;text-decoration-thickness:1.5px}
+.price-old{color:var(--ink);font-weight:600;text-decoration-thickness:1.5px}
 .price-current{font-weight:inherit}
 </style>

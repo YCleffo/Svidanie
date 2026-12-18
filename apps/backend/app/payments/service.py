@@ -248,7 +248,7 @@ async def prepare_order(
             [
                 {
                     "loc": ["body", "customer_contact"],
-                    "msg": "Укажите email или телефон для фискального чека",
+                    "msg": "Укажите email для фискального чека",
                 }
             ],
         )

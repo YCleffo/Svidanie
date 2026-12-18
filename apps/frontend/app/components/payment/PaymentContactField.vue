@@ -8,9 +8,9 @@ withDefaults(defineProps<{ error?: string }>(), { error: '' })
 <template>
   <BaseField
     v-model="value"
-    label="Email или телефон для чека"
-    placeholder="name@example.com или +7 900 000-00-00"
-    hint="Нужен для фискального чека по 54-ФЗ при боевой оплате. Чек отправит ЮKassa после подтверждения платежа."
+    label="Email для чека"
+    placeholder="name@example.com"
+    hint="Нужен для фискального чека по 54-ФЗ при боевой оплате: ЮKassa отправит чек на этот email после подтверждения платежа."
     :max-length="254"
     :error="error"
   />

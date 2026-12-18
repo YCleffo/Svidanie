@@ -96,7 +96,7 @@ test('constructor fills the viewport and sign-in saves the draft straight into p
   expect((fixture.state.created?.content as { recipient: string, message: string }).message).toBe('Послание для оплаты')
   const pay = page.getByRole('button', { name: /Оплатить публикацию/ })
   await expect(pay).toBeEnabled()
-  await page.getByLabel('Email или телефон для чека').fill('payer@example.com')
+  await page.getByLabel('Email для чека').fill('payer@example.com')
   await pay.click()
   await page.waitForURL('https://pay.example/confirm/1')
   expect(fixture.requests.checkout).toBe(1)

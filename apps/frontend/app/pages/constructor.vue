@@ -1245,7 +1245,6 @@ function confirmRecoveredMedia() {
           </template>
           <template v-else-if="saved">
             <BaseNotice v-if="signedInNow" kind="success">Авторизация прошла успешно.</BaseNotice>
-            <BaseNotice kind="success">Открытка сохранена.</BaseNotice>
             <template v-if="savedPublished">
               <BaseNotice kind="success">Открытка опубликована.</BaseNotice>
               <template v-if="invitationLink">
@@ -1258,7 +1257,6 @@ function confirmRecoveredMedia() {
             </template>
             <template v-else>
               <div class="publication-checkout">
-                <p class="publication-checkout-lead">Остался один шаг — оплата публикации.</p>
                 <BaseNotice v-if="payError" kind="error">{{ payError }}</BaseNotice>
                 <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
                 <BaseNotice v-if="payment?.mode === 'yookassa_test'" kind="info">Тестовая оплата без списания денег.</BaseNotice>
@@ -1266,7 +1264,7 @@ function confirmRecoveredMedia() {
                   <p aria-live="polite">Уточняем стоимость публикации…</p>
                 </template>
                 <template v-else-if="publicationAvailable && payment">
-                  <BaseSegmented v-if="publicationOptions.length > 1" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen" @update:model-value="selectPublicationTier" />
+                  <BaseSegmented v-if="publicationOptions.length > 1" class="tariff-segmented" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen" @update:model-value="selectPublicationTier" />
                   <p v-if="publicationTier === 'premium'" class="demo-note">90 дней публикации · 3 платные правки уже включены</p>
                   <p v-else-if="payment.premium_available" class="demo-note">30 дней публикации · правки приобретаются отдельно</p>
                   <p v-if="publicationPrice" class="publication-price constructor-final-price">
@@ -1276,8 +1274,7 @@ function confirmRecoveredMedia() {
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
                   <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
                   <BaseButton v-if="!activeMockOrder && !hasPendingLink" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
-                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}</span>
-                    <span v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></span>
+                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}<template v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></template></span>
                   </BaseButton>
                   <template v-if="activeMockOrder">
                     <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -1311,9 +1308,11 @@ function confirmRecoveredMedia() {
                 </template>
                 <BaseNotice v-else-if="paymentStatus === 'error' || payment?.mode === 'disabled'" kind="info">Оплата временно недоступна. Открытка сохранена в «Мои открытки» — к ней можно вернуться позже.</BaseNotice>
                 <BaseNotice v-else kind="info">Актуальная стоимость будет показана перед оплатой.</BaseNotice>
+                <p class="publication-checkout-lead">Остался один шаг — оплата публикации.</p>
               </div>
               <NuxtLink to="/account" class="ui-button ui-button--secondary ui-button--block">Мои открытки</NuxtLink>
             </template>
+            <BaseNotice kind="success">Открытка сохранена.</BaseNotice>
           </template>
         </div>
         <div class="constructor-navigation" role="group" aria-label="Навигация конструктора">
@@ -1453,6 +1452,7 @@ function confirmRecoveredMedia() {
 }
 .publication-checkout{display:grid;gap:12px}
 .publication-checkout-lead{margin:0;color:var(--muted)}
+.tariff-segmented{width:100%}
 #constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
 .constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-progress-height,64px) + 10px)}
 .constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline-start:var(--constructor-stage-indent);transition:padding-inline-start var(--constructor-header-motion)}
