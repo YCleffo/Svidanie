@@ -1,0 +1,9 @@
+# Не обязательный оверрайд для отладки БД на сервере: открывает PostgreSQL только
+# на loopback хоста, чтобы SSH-туннель (`ssh -L 5432:127.0.0.1:5432 host`) доставал БД
+# с рабочего места. По умолчанию не подключается: production-Compose обязан публиковать
+# только Nginx (проверяет Production deployment smoke). Подключайте явно:
+# `docker compose -f compose.yml -f compose.production.yml -f infrastructure/compose.db-tunnel.yml …`
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"

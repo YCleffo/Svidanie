@@ -29,6 +29,8 @@ lovrenta config --quiet
 lovrenta ps
 ```
 
+Для разовой отладки БД с рабочего места подключайте необязательный оверрайд `infrastructure/compose.db-tunnel.yml`: он открывает PostgreSQL только на loopback хоста (`ssh -L 5432:127.0.0.1:5432 <хост>`). По умолчанию файл не входит в production-Compose и в алиас `lovrenta`: базовая конфигурация публикует только порт Nginx, и это проверяет job «Production deployment smoke». Временный туннель поднимайте отдельной командой с `-f /opt/lovrenta/infrastructure/compose.db-tunnel.yml` и после отладки пересоздавайте postgres без файла (`lovrenta up -d --wait postgres`), иначе port на loopback хоста останется открытым.
+
 Production использует защищённый файл `/srv/lovrenta/production.env`. Создавать `.env` в корне репозитория не требуется.
 
 ### Авторизация GitHub

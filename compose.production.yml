@@ -7,8 +7,6 @@ x-logs: &logs
     max-file: "5"
 services:
   postgres:
-    ports:
-      - "127.0.0.1:5432:5432"
     logging: *logs
     environment:
       POSTGRES_PASSWORD: !reset null
