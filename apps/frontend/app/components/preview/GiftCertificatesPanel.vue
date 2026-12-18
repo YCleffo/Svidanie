@@ -8,6 +8,7 @@ import BasePagination from '~/components/ui/BasePagination.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentAmount, paymentLabels, type GiftCertificate, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
 import { paymentContactProblem } from '#shared/utils/payment-contact'
+import { hasPaymentVisit, markPaymentVisit } from '#shared/utils/payment-visit'
 import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 const props = defineProps<{ config: PaymentConfig | null, disabled?: boolean, paymentBlocked?: boolean, telegram: boolean, orders: PaymentOrder[] }>()
 const emit = defineEmits<{ changed: [], refresh: [order: PaymentOrder], stars: [order: PaymentOrder], simulate: [order: PaymentOrder, outcome: 'succeeded' | 'canceled'] }>()
@@ -110,8 +111,8 @@ async function issue() {
         <template v-if="row.status === 'awaiting_payment'">
           <p>{{ paymentLabels[row.order.status] }}</p>
           <BaseButton v-if="row.order.status === 'pending' && row.order.confirmation_url && row.order.mode === 'telegram_stars' && telegram" :disabled="disabled" block @click="emit('stars', row.order)">Оплатить Stars</BaseButton>
-          <a v-else-if="row.order.status === 'pending' && row.order.confirmation_url && row.order.mode !== 'telegram_stars' && !telegram" :href="row.order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
-          <BaseButton variant="secondary" :disabled="disabled || busy" block @click="emit('refresh', row.order)">Проверить оплату</BaseButton>
+          <a v-else-if="row.order.status === 'pending' && row.order.confirmation_url && row.order.mode !== 'telegram_stars' && !telegram" :href="row.order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer" @click="markPaymentVisit(row.order.id)">Перейти к оплате</a>
+          <BaseButton v-if="['creating','pending'].includes(row.order.status) && (row.order.mode === 'telegram_stars' || hasPaymentVisit(row.order.id))" variant="secondary" :disabled="disabled || busy" block @click="emit('refresh', row.order)">Проверить оплату</BaseButton>
           <template v-if="config?.mode === 'mock' && row.order.mode === 'mock' && row.order.status === 'pending'">
             <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
             <BaseButton :disabled="disabled" block @click="emit('simulate', row.order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>

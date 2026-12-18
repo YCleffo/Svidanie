@@ -40,6 +40,7 @@ import { DraftHistory } from '#shared/utils/draft-history'
 import { deviceDraftKey, freshDraft, freshGuestClaim, guestClaimDraftKey, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
 import { problemText } from '#shared/utils/errors'
 import { paymentContactProblem } from '#shared/utils/payment-contact'
+import { hasPaymentVisit, markPaymentVisit } from '#shared/utils/payment-visit'
 import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 definePageMeta({ themedFooter: true })
 
@@ -436,6 +437,10 @@ const payContact = ref('')
 const payContactError = ref('')
 const paymentNotice = ref('')
 const pendingOrder = ref<PaymentOrder | null>(null)
+const hasPendingLink = computed(() => {
+  const order = pendingOrder.value
+  return !!order && order.status !== 'succeeded' && order.mode !== 'mock' && !!order.confirmation_url
+})
 const invoiceOpen = ref(false)
 const publicationTier = ref<PublicationTier>('standard')
 let invoiceGeneration = 0
@@ -1270,7 +1275,7 @@ function confirmRecoveredMedia() {
                   <p v-if="telegramPaymentBlocked" class="demo-note">Оплата Telegram Stars пока недоступна.</p>
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
                   <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
-                  <BaseButton v-if="!activeMockOrder" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
+                  <BaseButton v-if="!activeMockOrder && !hasPendingLink" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
                     <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}</span>
                     <span v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></span>
                   </BaseButton>
@@ -1280,9 +1285,28 @@ function confirmRecoveredMedia() {
                     <BaseButton variant="secondary" block :disabled="paying" @click="simulatePublicationPayment('canceled')">Отменить тестовую оплату</BaseButton>
                   </template>
                   <template v-else-if="pendingOrder && pendingOrder.status !== 'succeeded' && pendingOrder.mode !== 'mock'">
-                    <BaseButton :loading="paying" :disabled="paying || invoiceOpen" block @click="refreshPayment(pendingOrder)">Проверить оплату</BaseButton>
-                    <a v-if="pendingOrder.confirmation_url && pendingOrder.mode !== 'telegram_stars'" :href="pendingOrder.confirmation_url" class="ui-button ui-button--secondary ui-button--block" rel="noreferrer">Перейти к оплате</a>
-                    <BaseButton v-else-if="pendingOrder.confirmation_url && pendingOrder.mode === 'telegram_stars' && telegram.active.value" variant="secondary" block :disabled="paying || invoiceOpen" @click="openStarsInvoice(pendingOrder)">Оплатить Stars</BaseButton>
+                    <div class="payment-actions">
+                      <a
+                        v-if="pendingOrder.confirmation_url && pendingOrder.mode !== 'telegram_stars'"
+                        class="ui-button ui-button--primary"
+                        :href="pendingOrder.confirmation_url"
+                        rel="noreferrer"
+                        @click="markPaymentVisit(pendingOrder.id)"
+                      >Перейти к оплате</a>
+                      <BaseButton
+                        v-else-if="pendingOrder.confirmation_url && pendingOrder.mode === 'telegram_stars' && telegram.active.value"
+                        variant="secondary"
+                        :disabled="paying || invoiceOpen"
+                        @click="openStarsInvoice(pendingOrder)"
+                      >Оплатить Stars</BaseButton>
+                      <BaseButton
+                        v-if="['creating', 'pending'].includes(pendingOrder.status) && (pendingOrder.mode === 'telegram_stars' || hasPaymentVisit(pendingOrder.id))"
+                        variant="secondary"
+                        :loading="paying"
+                        :disabled="paying || invoiceOpen"
+                        @click="refreshPayment(pendingOrder)"
+                      >Проверить оплату</BaseButton>
+                    </div>
                   </template>
                 </template>
                 <BaseNotice v-else-if="paymentStatus === 'error' || payment?.mode === 'disabled'" kind="info">Оплата временно недоступна. Открытка сохранена в «Мои открытки» — к ней можно вернуться позже.</BaseNotice>
@@ -1561,4 +1585,6 @@ function confirmRecoveredMedia() {
 .constructor-final-details dt { font-weight: 700; }
 .constructor-final-details dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
 .constructor-final-price { margin: 0; padding: 0; border: 0; font-weight: 650; }
+.payment-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.payment-actions > * { flex: 1 1 180px; }
 </style>

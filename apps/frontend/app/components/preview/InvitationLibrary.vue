@@ -25,6 +25,7 @@ import GiftCertificatesPanel from './GiftCertificatesPanel.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentLabels, paymentAmount, starsPaymentConfig, type PublicationTier, type PromoQuote, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import { paymentContactProblem } from '#shared/utils/payment-contact'
+import { hasPaymentVisit, markPaymentVisit } from '#shared/utils/payment-visit'
 import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 import ScenarioEditor from './ScenarioEditor.vue'
 import MediaLayoutEditor from './MediaLayoutEditor.vue'
@@ -548,8 +549,10 @@ async function copy(row: Invitation) {
         <template v-else>
           <template v-for="order in orders.filter(item => item.invitation_id === row.id && item.status !== 'canceled')" :key="order.id">
             <p>{{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
-            <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
-            <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+            <div class="payment-actions">
+              <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer" @click="markPaymentVisit(order.id)">Перейти к оплате</a>
+              <BaseButton v-if="['creating','pending'].includes(order.status) && (order.mode === 'telegram_stars' || hasPaymentVisit(order.id))" variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+            </div>
             <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
               <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
               <BaseButton :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
@@ -567,8 +570,10 @@ async function copy(row: Invitation) {
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
-          <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer">Перейти к оплате</a>
-          <BaseButton v-if="['creating','pending'].includes(order.status)" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+          <div class="payment-actions">
+            <BaseButton v-if="order.status === 'pending' && order.confirmation_url && order.mode === 'telegram_stars' && telegram.active.value" :disabled="paymentLocked" @click="openStarsInvoice(order)">Оплатить Stars</BaseButton><a v-else-if="order.status === 'pending' && order.confirmation_url && order.mode !== 'telegram_stars' && (!telegram.active.value || order.mode === 'mock')" :href="order.confirmation_url" class="ui-button ui-button--primary" rel="noreferrer" @click="markPaymentVisit(order.id)">Перейти к оплате</a>
+            <BaseButton v-if="['creating','pending'].includes(order.status) && (order.mode === 'telegram_stars' || hasPaymentVisit(order.id))" variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="refreshPayment(order)">Проверить оплату</BaseButton>
+          </div>
           <template v-if="paymentConfig?.mode === 'mock' && order.mode === 'mock' && order.status === 'pending'">
             <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
             <BaseButton :disabled="busy || invoiceOpen || paymentSyncing" @click="simulatePayment(order, 'succeeded')">Подтвердить тестовую оплату</BaseButton>
@@ -577,11 +582,13 @@ async function copy(row: Invitation) {
         </template>
       </template>
       <template v-if="row.status === 'published' && row.token"><template v-if="!expired(row)"><p>Скопируйте ссылку и отправьте её получателю в своей переписке.</p><NuxtLink :to="'/invite/' + row.token" class="back-link" target="_blank" rel="noopener noreferrer">Открыть ссылку</NuxtLink><input class="ui-input" aria-label="Ссылка на открытку" :value="origin + '/invite/' + row.token" readonly><BaseButton @click="copy(row)">Копировать ссылку</BaseButton><BaseButton variant="secondary" :disabled="sharing" @click="showShare(row)">Поделиться приглашением</BaseButton><ShareQr v-if="origin" :url="invitationUrl(row)" :send-telegram="nativeTelegramShare ? () => shareTelegram(row, 'qr') : undefined" :sharing="sharing" /></template><BaseButton variant="secondary" :disabled="busy || row.pending_payment" @click="ask(row, 'revoke')">Отключить ссылку</BaseButton></template>
-      <BaseButton v-else variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
+      <div class="payment-actions">
+        <BaseButton v-if="!(row.status === 'published' && row.token)" variant="secondary" :disabled="busy || (row.status === 'draft' && !!activeOrder(row.id))" @click="ask(row, 'delete')">Удалить открытку</BaseButton>
+        <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="duplicateTarget = row; duplicateDialog = true"><Copy :size="17" aria-hidden="true" />Создать копию</BaseButton>
+      </div>
       <MeetingCalendar v-if="!row.meeting_agreement && row.response?.decision === 'accepted' && row.response.answers.date && row.response.answers.time && row.status === 'published' && !expired(row)" :details="{ date: row.response.answers.date, time: row.response.answers.time, place: row.response.answers.place ?? '', location: row.response.location ?? null }" :version="0" :reminder-endpoint="telegramLinked ? '/api/invitations/' + row.id + '/reminder' : undefined" />
       <MeetingAgreementPanel v-if="row.meeting_agreement && row.status === 'published' && !expired(row)" :initial="row.meeting_agreement" :endpoint="'/api/invitations/' + row.id + '/meeting'" side="author" :reminders-enabled="telegramLinked" />
       <ScheduledDelivery v-if="row.status === 'published' && !expired(row)" :invitation-id="row.id" :expires-at="row.expires_at" :disabled="busy || invoiceOpen || paymentSyncing" />
-      <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="duplicateTarget = row; duplicateDialog = true"><Copy :size="17" aria-hidden="true" />Создать копию</BaseButton>
       <form v-if="editing?.id === row.id" class="editor-content" @submit.prevent="save">
         <p v-if="row.status === 'published'">При успешном сохранении будет использована одна оплаченная правка.</p>
         <label class="field">Имя получателя<input v-model="editing.content.recipient" class="ui-input" maxlength="40" placeholder="Например, Саша"></label>
@@ -629,4 +636,5 @@ async function copy(row: Invitation) {
 </template>
 <style scoped>
 .share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-dialog{width:min(860px,calc(100% - 24px))}.share-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.share-compose,.share-preview{display:grid;gap:12px;min-width:0}.share-count{color:var(--muted);text-align:right;margin-top:-8px}.share-message-preview p{white-space:pre-wrap;overflow-wrap:anywhere}.share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.share-actions>.ui-button--block{grid-column:1/-1}.share-compose textarea{resize:vertical;min-height:110px}@media(max-width:640px){.share-layout{grid-template-columns:minmax(0,1fr);gap:16px}}
+.payment-actions{display:flex;flex-wrap:wrap;gap:8px}.payment-actions>*{flex:1 1 180px}
 </style>
