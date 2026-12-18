@@ -1,7 +1,16 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, DateTime, ForeignKey, Index, String, UniqueConstraint, text
+from sqlalchemy import (
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.db import Base
@@ -98,6 +107,7 @@ class PaymentOrder(Base):
     mode: Mapped[str] = mapped_column(String(20))
     shop_id: Mapped[str] = mapped_column(String(64))
     return_url: Mapped[str] = mapped_column(String(512))
+    customer_contact: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(String(12), index=True)
     provider_id: Mapped[UUID | None] = mapped_column(unique=True)
     confirmation_url: Mapped[str | None] = mapped_column(String(2048))

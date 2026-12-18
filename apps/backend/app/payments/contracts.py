@@ -1,8 +1,17 @@
+import re
 from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, model_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    HttpUrl,
+    field_validator,
+    model_validator,
+)
 
 from app.catalog.contracts import Contract
 
@@ -53,6 +62,19 @@ class PromoQuote(Contract):
     currency: Literal["RUB", "XTR"]
 
 
+def valid_customer_contact(value: str | None) -> str | None:
+    """Email or phone of the payer, used for the fiscal receipt (54-FZ)."""
+    if value is None:
+        return None
+    contact = value.strip()
+    if "@" in contact:
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", contact):
+            raise ValueError("Invalid email")
+    elif not re.fullmatch(r"\+?[0-9\s()-]{10,20}", contact):
+        raise ValueError("Invalid phone")
+    return contact
+
+
 class Checkout(Contract):
     product: Product = "publication"
     publication_tier: PublicationTier = "standard"
@@ -62,6 +84,9 @@ class Checkout(Contract):
     currency: Literal["RUB", "XTR"] = "RUB"
     promo_code: PromoCode | None = None
     expected_amount_minor: int | None = Field(default=None, ge=1)
+    customer_contact: str | None = Field(default=None, max_length=254)
+
+    _contact = field_validator("customer_contact")(valid_customer_contact)
 
     @model_validator(mode="after")
     def valid_promo(self) -> "Checkout":

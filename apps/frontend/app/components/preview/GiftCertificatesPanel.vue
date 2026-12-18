@@ -7,6 +7,8 @@ import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentAmount, paymentLabels, type GiftCertificate, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
+import { paymentContactProblem } from '#shared/utils/payment-contact'
+import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 const props = defineProps<{ config: PaymentConfig | null, disabled?: boolean, paymentBlocked?: boolean, telegram: boolean, orders: PaymentOrder[] }>()
 const emit = defineEmits<{ changed: [], refresh: [order: PaymentOrder], stars: [order: PaymentOrder], simulate: [order: PaymentOrder, outcome: 'succeeded' | 'canceled'] }>()
 const open = ref(false)
@@ -24,6 +26,8 @@ const buying = ref(false)
 const loaded = ref(false)
 const purchaseAvailable = ref(false)
 const requestId = ref('')
+const giftContact = ref('')
+const giftContactError = ref('')
 const request = { retry: 0, timeout: 15000 } as const
 const labels = { awaiting_payment: 'Ожидает оплаты', available: 'Готов к передаче', redeemed: 'Использован', revoked: 'Отозван', cancelled: 'Заказ отменён', review: 'Требует проверки' }
 const canBuy = computed(() => purchaseAvailable.value && loaded.value && !rows.value.some(row => row.status === 'awaiting_payment' || row.status === 'review') && props.config?.available && !props.paymentBlocked && !props.disabled && !props.orders.some(order => order.product === 'gift_certificate' && ['creating','pending','review'].includes(order.status)))
@@ -43,10 +47,16 @@ watch(open, value => { if (!value) { secret.value = ''; issuedFor.value = ''; is
 watch(() => props.orders.filter(row => row.product === 'gift_certificate').map(row => row.id + ':' + row.status + ':' + row.benefits_revoked).join('|'), () => { if (open.value && !busy.value) void load() })
 async function buy() {
   if (!canBuy.value || busy.value || !props.config) return
+  giftContactError.value = ''
+  if (props.config.mode === 'yookassa_live') {
+    const problem = paymentContactProblem(giftContact.value)
+    giftContactError.value = problem
+    if (problem) return
+  }
   busy.value = true; error.value = ''; notice.value = ''
   requestId.value ||= crypto.randomUUID()
   try {
-    await $fetch<PaymentOrder>('/api/payments/gifts/checkout', { ...request, method: 'POST', body: { order_id: requestId.value, tariff_revision: props.config.tariff.revision, currency: props.config.mode === 'telegram_stars' ? 'XTR' : 'RUB' } })
+    await $fetch<PaymentOrder>('/api/payments/gifts/checkout', { ...request, method: 'POST', body: { order_id: requestId.value, tariff_revision: props.config.tariff.revision, currency: props.config.mode === 'telegram_stars' ? 'XTR' : 'RUB', customer_contact: giftContact.value.trim() || null } })
     requestId.value = ''; buying.value = false; offset.value = 0
     notice.value = 'Заказ создан. Подтверди оплату, чтобы получить код.'
   } catch { error.value = 'Создание заказа не подтверждено. Обнови список перед повторной попыткой.' }
@@ -84,6 +94,7 @@ async function issue() {
       <template v-if="buying && config">
         <h3>Сертификат на публикацию</h3>
         <p>К оплате: <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" strong /></p>
+        <PaymentContactField v-if="config.mode === 'yookassa_live'" v-model="giftContact" :error="giftContactError" />
         <BaseButton :loading="busy" :disabled="!canBuy" block @click="buy">Создать заказ</BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="buying = false">Отмена</BaseButton>
       </template>

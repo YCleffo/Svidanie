@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     payment_live_approved: bool = False
     gift_certificates_live_enabled: bool = False
     payment_fiscal_external_confirmed: bool = False
+    payment_receipt_vat_code: int = 6
     auth_cookie_secure: bool = True
     auth_origins: str = "http://localhost:8077,http://127.0.0.1:8077"
 

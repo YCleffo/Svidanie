@@ -131,8 +131,28 @@ def mock_payment(order: PaymentOrder, status: str) -> ProviderPayment:
     )
 
 
-def payload(order: PaymentOrder) -> dict[str, object]:
+def receipt(order: PaymentOrder, config: Settings) -> dict[str, object] | None:
+    """Fiscal receipt for live YooKassa shops; payer contact is required by 54-FZ."""
+    if order.mode != "yookassa_live" or not order.customer_contact:
+        return None
+    contact = order.customer_contact
     return {
+        "customer": {"email": contact} if "@" in contact else {"phone": contact},
+        "items": [
+            {
+                "description": order.label[:128],
+                "quantity": "1.00",
+                "amount": {"value": amount_text(order.amount_minor), "currency": "RUB"},
+                "vat_code": config.payment_receipt_vat_code,
+                "payment_mode": "full_prepayment",
+                "payment_subject": "service",
+            }
+        ],
+    }
+
+
+def payload(order: PaymentOrder, config: Settings | None = None) -> dict[str, object]:
+    data: dict[str, object] = {
         "amount": {"value": amount_text(order.amount_minor), "currency": "RUB"},
         "capture": True,
         "payment_method_data": {"type": "sbp" if order.mode == "yookassa_live" else "bank_card"},
@@ -143,6 +163,10 @@ def payload(order: PaymentOrder) -> dict[str, object]:
         "description": order.label,
         "metadata": {"order_id": str(order.id)},
     }
+    fiscal = receipt(order, config or settings)
+    if fiscal is not None:
+        data["receipt"] = fiscal
+    return data
 
 
 async def call(
@@ -174,7 +198,7 @@ async def call(
             response = await client.request(
                 method,
                 API + ("/" + str(payment_id) if payment_id else ""),
-                json=payload(order) if method == "POST" else None,
+                json=payload(order, config) if method == "POST" else None,
                 headers={"Idempotence-Key": str(order.id)} if method == "POST" else None,
             )
             response.raise_for_status()

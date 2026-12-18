@@ -39,6 +39,8 @@ import { formFingerprint } from '#shared/utils/form-state'
 import { DraftHistory } from '#shared/utils/draft-history'
 import { deviceDraftKey, freshDraft, freshGuestClaim, guestClaimDraftKey, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
 import { problemText } from '#shared/utils/errors'
+import { paymentContactProblem } from '#shared/utils/payment-contact'
+import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 definePageMeta({ themedFooter: true })
 
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
@@ -430,6 +432,8 @@ const paymentRequest = { retry: 0, timeout: 15000 } as const
 const webapp = () => (window as Window & { Telegram?: { WebApp?: TelegramWebApp } }).Telegram?.WebApp
 const paying = ref(false)
 const payError = ref('')
+const payContact = ref('')
+const payContactError = ref('')
 const paymentNotice = ref('')
 const pendingOrder = ref<PaymentOrder | null>(null)
 const invoiceOpen = ref(false)
@@ -560,6 +564,12 @@ async function payPublication() {
   const row = saved.value
   const price = publicationPrice.value
   if (!config || !row || !price || paying.value || invoiceOpen.value || telegramPaymentBlocked.value || !selectedPublicationAvailable.value || config.mode === 'disabled') return
+  payContactError.value = ''
+  if (config.mode === 'yookassa_live') {
+    const problem = paymentContactProblem(payContact.value)
+    payContactError.value = problem
+    if (problem) return
+  }
   paying.value = true
   payError.value = ''
   paymentNotice.value = ''
@@ -574,6 +584,7 @@ async function payPublication() {
         publication_tier: publicationTier.value,
         currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB',
         product: 'publication',
+        customer_contact: payContact.value.trim() || null,
       },
     })
     pendingOrder.value = order
@@ -1258,6 +1269,7 @@ function confirmRecoveredMedia() {
                   </p>
                   <p v-if="telegramPaymentBlocked" class="demo-note">Оплата Telegram Stars пока недоступна.</p>
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
+                  <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
                   <BaseButton v-if="!activeMockOrder" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
                     <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}</span>
                     <span v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></span>

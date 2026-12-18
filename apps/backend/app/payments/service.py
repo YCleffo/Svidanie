@@ -242,6 +242,16 @@ async def prepare_order(
         raise HTTPException(409, "Payment currency changed; reload the tariff")
     if selected == "disabled":
         raise HTTPException(503, "Payments unavailable")
+    if selected == "yookassa_live" and not (payload.customer_contact or "").strip():
+        raise HTTPException(
+            422,
+            [
+                {
+                    "loc": ["body", "customer_contact"],
+                    "msg": "Укажите email или телефон для фискального чека",
+                }
+            ],
+        )
     invitation = await db.scalar(
         select(Invitation)
         .where(Invitation.id == payload.invitation_id, Invitation.creator_id == owner_id)
@@ -363,6 +373,7 @@ async def prepare_order(
                 if selected == STARS_MODE
                 else ("mock" if selected == "mock" else config.yookassa_shop_id),
                 return_url=config.payment_return_origin.rstrip("/") + "/account",
+                customer_contact=payload.customer_contact,
                 status="creating",
                 created_at=now,
                 updated_at=now,

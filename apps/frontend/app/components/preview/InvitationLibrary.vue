@@ -24,6 +24,8 @@ import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import GiftCertificatesPanel from './GiftCertificatesPanel.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
 import { paymentLabels, paymentAmount, starsPaymentConfig, type PublicationTier, type PromoQuote, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
+import { paymentContactProblem } from '#shared/utils/payment-contact'
+import PaymentContactField from '~/components/payment/PaymentContactField.vue'
 import ScenarioEditor from './ScenarioEditor.vue'
 import MediaLayoutEditor from './MediaLayoutEditor.vue'
 import { persistMediaLayout, type MediaLayout } from '#shared/utils/media-preview'
@@ -286,6 +288,8 @@ const removePin = ref(false)
 const busy = ref(false)
 const error = ref('')
 const success = ref('')
+const checkoutContact = ref('')
+const checkoutContactError = ref('')
 const burst = ref(0)
 const confirm = ref<{ row: Invitation, operation: 'revoke' | 'delete' } | null>(null)
 const dialog = ref(false)
@@ -355,11 +359,17 @@ async function startPayment() {
   const addon = checkoutAddon.value
   const price = addon ?? publicationPrice.value
   if (!price || promoBusy.value || (!addon && !promoValid.value) || paymentLocked.value || telegramPaymentBlocked.value || !row || !config || (addon ? config.mode === "disabled" || !addon.enabled : !selectedPublicationAvailable.value)) return
+  checkoutContactError.value = ''
+  if (config.mode === 'yookassa_live') {
+    const problem = paymentContactProblem(checkoutContact.value)
+    checkoutContactError.value = problem
+    if (problem) return
+  }
   busy.value = true; error.value = ''; success.value = ''
   checkoutDialog.value = false
   let created: PaymentOrder | null = null
   try {
-    created = await $fetch<PaymentOrder>('/api/payments/checkout', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: price.revision, publication_tier: addon ? 'standard' : publicationTier.value, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication", ...(!addon && promoQuote.value ? { promo_code: promoQuote.value.code, expected_amount_minor: promoQuote.value.amount_minor } : {}) } })
+    created = await $fetch<PaymentOrder>('/api/payments/checkout', { ...paymentRequest, method: 'POST', body: { invitation_id: row.id, revision: row.revision, tariff_revision: price.revision, publication_tier: addon ? 'standard' : publicationTier.value, currency: config.mode === 'telegram_stars' ? 'XTR' : 'RUB', product: addon?.product ?? "publication", customer_contact: checkoutContact.value.trim() || null, ...(!addon && promoQuote.value ? { promo_code: promoQuote.value.code, expected_amount_minor: promoQuote.value.amount_minor } : {}) } })
     await loadPayments()
     await load()
     success.value = 'Заказ создан.'
@@ -613,7 +623,7 @@ async function copy(row: Invitation) {
         <BaseNotice v-if="promoError" kind="error">{{ promoError }}</BaseNotice>
         <BaseButton v-if="normalizedPromo" variant="ghost" :disabled="promoBusy" @click="resetPromo">Без промокода</BaseButton>
         <p v-if="promoQuote" class="demo-note">Скидка подтверждена сервером. Цена будет повторно проверена при создании заказа.</p>
-      </template><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ publicationTier === 'premium' ? 90 : (paymentConfig?.validity_days ?? 30) }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><BaseButton :loading="busy" :disabled="paymentLocked || promoBusy || (!checkoutAddon && (!promoValid || !selectedPublicationAvailable))" @click="startPayment">Оплатить</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+      </template><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ publicationTier === 'premium' ? 90 : (paymentConfig?.validity_days ?? 30) }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><PaymentContactField v-if="paymentConfig?.mode === 'yookassa_live'" v-model="checkoutContact" :error="checkoutContactError" /><BaseButton :loading="busy" :disabled="paymentLocked || promoBusy || (!checkoutAddon && (!promoValid || !selectedPublicationAvailable))" @click="startPayment">Оплатить</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :loading="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>

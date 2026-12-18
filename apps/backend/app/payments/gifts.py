@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import Field
+from pydantic import Field, field_validator
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,7 @@ from app.identity.telegram_notifications import schedule_expiry
 from app.invitations.access import PUBLICATION_DAYS
 from app.invitations.models import Invitation
 from app.payments.addons import pending
-from app.payments.contracts import OrderView
+from app.payments.contracts import OrderView, valid_customer_contact
 from app.payments.credentials import lock_configuration, runtime_config
 from app.payments.models import GiftCertificate, PaymentOrder, RefundOperation, Tariff
 from app.payments.provider import configured_mode
@@ -37,6 +37,9 @@ class GiftCheckout(Contract):
     order_id: UUID
     tariff_revision: int = Field(ge=1)
     currency: Literal["RUB", "XTR"] = "RUB"
+    customer_contact: str | None = Field(default=None, max_length=254)
+
+    _contact = field_validator("customer_contact")(valid_customer_contact)
 
 
 class GiftView(Contract):
@@ -168,6 +171,16 @@ async def buy_gift(payload: GiftCheckout, owner: Owner, response: Response) -> O
         selected, test = await payment_channel(db, owner.miniapp)
         if payload.currency != ("XTR" if selected == STARS_MODE else "RUB"):
             raise HTTPException(409, "Currency changed")
+        if selected == "yookassa_live" and not (payload.customer_contact or "").strip():
+            raise HTTPException(
+                422,
+                [
+                    {
+                        "loc": ["body", "customer_contact"],
+                        "msg": "Укажите email или телефон для фискального чека",
+                    }
+                ],
+            )
         creator = await db.scalar(select(Creator).where(Creator.id == owner.id).with_for_update())
         if creator is None:
             raise HTTPException(401, "Authentication required")
@@ -226,6 +239,7 @@ async def buy_gift(payload: GiftCheckout, owner: Owner, response: Response) -> O
                     if selected == STARS_MODE
                     else ("mock" if selected == "mock" else config.yookassa_shop_id),
                     return_url=config.payment_return_origin.rstrip("/") + "/account",
+                    customer_contact=payload.customer_contact,
                     status="creating",
                     created_at=now,
                     updated_at=now,

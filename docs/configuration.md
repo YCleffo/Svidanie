@@ -11,7 +11,7 @@
 | Сессии | `AUTH_ORIGINS`, `AUTH_COOKIE_SECURE`; сервер использует канонический HTTPS origin и Secure cookies |
 | Секреты | `SECRET_DIR` (обычно `/srv/lovrenta/secrets`). TLS-ключи читаются только системным Nginx из хранилища Certbot |
 | Telegram | `TELEGRAM_AUTH_ENABLED`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_BOT_USERNAME`, `TELEGRAM_WEBAPP_URL`, `TELEGRAM_PROXY_URL`, `BOT_ENABLED`, `TELEGRAM_STARS_ENABLED`, `TELEGRAM_STARS_REFUNDS_ENABLED` |
-| Платежи | `PAYMENT_CREDENTIALS_KEY`, `PAYMENT_MODE`, `PAYMENT_RETURN_ORIGIN`, `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `PAYMENT_LIVE_APPROVED`, `PAYMENT_FISCAL_EXTERNAL_CONFIRMED`, `GIFT_CERTIFICATES_LIVE_ENABLED` |
+| Платежи | `PAYMENT_CREDENTIALS_KEY`, `PAYMENT_MODE`, `PAYMENT_RETURN_ORIGIN`, `YOOKASSA_SHOP_ID`, `YOOKASSA_SECRET_KEY`, `PAYMENT_LIVE_APPROVED`, `PAYMENT_FISCAL_EXTERNAL_CONFIRMED`, `GIFT_CERTIFICATES_LIVE_ENABLED`, `PAYMENT_RECEIPT_VAT_CODE` |
 | Метрика | OAuth через `/admin/setup`; `METRICA_CLIENT_ID` и необязательный `METRICA_CLIENT_SECRET` — резервная настройка при отсутствии OAuth-данных в БД; `METRICA_ENCRYPTION_KEY` — отдельный ключ шифрования, иначе используется `PAYMENT_CREDENTIALS_KEY` |
 | Карты | `GEOAPIFY_PUBLIC_KEY`, `PHOTON_REVERSE_URL` |
 
@@ -23,6 +23,6 @@
 
 [Telegram](telegram.md) · [Платежи](payments.md) · [Яндекс Метрика](administration.md#яндекс-метрика)
 
-Обычный `.env` и `.env.example` имеют одинаковую структуру. Для локального запуска выбирайте `PAYMENT_MODE=mock` (имитация без обращения к кассе) или `disabled` (оплата выключена). Production использует `yookassa_live` после завершения мастера. Все режимы используют обычную интеграцию Telegram без персонального ограничения. Для имитации не нужны другие боты, магазины или файлы окружения. Не переносите локальную БД с mock-заказами в production. Служебные параметры автоматических тестов задаёт CI, в клиентском ENV их нет.
+Обычный `.env` и `.env.example` имеют одинаковую структуру. Для локального запуска выбирайте `PAYMENT_MODE=mock` (имитация без обращения к кассе) или `disabled` (оплата выключена). Production использует `yookassa_live` после завершения мастера. `PAYMENT_RECEIPT_VAT_CODE` задаёт ставку НДС фискального чека ЮKassa в боевом режиме: 6 — без НДС (типично для УСН), 10 — самозанятые (НПД); значение влияет только на чек 54-ФЗ. Все режимы используют обычную интеграцию Telegram без персонального ограничения. Для имитации не нужны другие боты, магазины или файлы окружения. Не переносите локальную БД с mock-заказами в production. Служебные параметры автоматических тестов задаёт CI, в клиентском ENV их нет.
 
 Публичная индексация включается при открытой витрине, `SITE_INDEX_PUBLIC=true` и корректном HTTPS `SITE_ORIGIN` (на production — `PUBLIC_ORIGIN`). Витрину можно индексировать с момента открытия без оплаты. До открытия витрины `robots.txt` запрещает обход всего сайта. В режиме индексации `/robots.txt` ссылается на `/sitemap.xml`. В карте сайта перечислены главная, свидания, день рождения, 8 Марта, 23 Февраля, Валентинов день, Новый год и партнёрская программа. Публичные страницы получают canonical, Open Graph и при разрешённой индексации JSON-LD WebSite/WebPage. Приватные ссылки, кабинет, конструктор, админка и API исключены. При локальном запуске оставляйте индексацию выключенной.
