@@ -5,12 +5,12 @@ const tariff = { label: 'Публикация', amount_minor: 49900, old_amount_
 
 type CheckoutFixture = {
   page: Page
-  state: { confirmed: boolean, session: boolean, created: Record<string, unknown> | null }
+  state: { confirmed: boolean, session: boolean, created: Record<string, unknown> | null, checkout_body: Record<string, unknown> | null }
   requests: { invitations: number, checkout: number }
 }
 
 async function mockCheckout(page: Page): Promise<CheckoutFixture> {
-  const state: CheckoutFixture['state'] = { confirmed: false, session: false, created: null }
+  const state: CheckoutFixture['state'] = { confirmed: false, session: false, created: null, checkout_body: null }
   const requests = { invitations: 0, checkout: 0 }
   const creator = { id: 'creator-1', display_name: 'Тест', username: null }
   await page.route('**/api/identity/me', route => route.fulfill(state.session ? { json: creator } : { status: 401, json: {} }))
@@ -44,6 +44,7 @@ async function mockCheckout(page: Page): Promise<CheckoutFixture> {
   })
   await page.route('**/api/payments/checkout', route => {
     requests.checkout++
+    state.checkout_body = route.request().postDataJSON() as Record<string, unknown>
     return route.fulfill({
       json: {
         id: 'order-1', invitation_id: 'inv-1', product: 'publication', mode: 'yookassa_live', status: 'pending',
@@ -95,9 +96,11 @@ test('constructor fills the viewport and sign-in saves the draft straight into p
   expect((fixture.state.created?.content as { recipient: string, message: string }).message).toBe('Послание для оплаты')
   const pay = page.getByRole('button', { name: /Оплатить публикацию/ })
   await expect(pay).toBeEnabled()
+  await page.getByLabel('Email или телефон для чека').fill('payer@example.com')
   await pay.click()
   await page.waitForURL('https://pay.example/confirm/1')
   expect(fixture.requests.checkout).toBe(1)
+  expect((fixture.state.checkout_body as { customer_contact?: string }).customer_contact).toBe('payer@example.com')
 })
 
 test('Telegram return link restores the guest draft and opens payment', async ({ page, context }) => {
