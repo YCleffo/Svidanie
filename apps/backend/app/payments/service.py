@@ -199,9 +199,8 @@ async def reconcile(
                 data = await call("POST", order, config=config)
             await apply(db, order, invitation, data)
         except ProviderUnavailable as exc:
-            raise HTTPException(
-                503, "Payment provider temporarily unavailable; retry same order"
-            ) from exc
+            message = "Payment provider temporarily unavailable; retry same order"
+            raise HTTPException(503, f"{message}: {exc}" if str(exc) else message) from exc
         return view(order)
 
 

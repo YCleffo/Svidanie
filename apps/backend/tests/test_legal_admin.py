@@ -4,7 +4,16 @@ import pytest
 from pydantic import ValidationError
 
 from app.admin.installation import InstallationView, approval_blockers
-from app.legal import CustomVariableInput, LegalContent, LegalPreview, refresh_issues
+from app.legal import (
+    CustomVariableInput,
+    LegalContent,
+    LegalInput,
+    LegalPreview,
+    LegalVariable,
+    custom_registry,
+    refresh_issues,
+    render_document,
+)
 
 
 def view(**overrides: object) -> InstallationView:
@@ -59,6 +68,40 @@ def test_approval_blockers_ignore_legal_documents() -> None:
     assert approval_blockers(
         view(executor_ready=False, tariffs_ready=False, payment_policy_ready=False)
     ) == ["payment_policy_ready", "executor_ready", "tariffs_ready"]
+
+
+def test_render_document_substitutes_custom_variables() -> None:
+    variables = [
+        LegalVariable(
+            id="promo_discount",
+            label="promo_discount",
+            description="",
+            category="Свои переменные",
+            source="admin",
+            required=False,
+            absent="Значение не задано",
+            value="20 процентов скидки",
+            custom=True,
+        )
+    ]
+    payload = LegalInput(
+        title="T",
+        notice="",
+        body="<p>[[promo_discount]]</p>",
+        effective_on=date(2026, 12, 18),
+    )
+    result, snapshot = render_document(
+        payload,
+        {"promo_discount": "20 процентов скидки"},
+        [],
+        registry=custom_registry(variables),
+    )
+    assert "20 процентов скидки" in result.document.body
+    assert "[[promo_discount]]" not in result.document.body
+    assert result.unknown == []
+    assert snapshot["promo_discount"] == "20 процентов скидки"
+    builtin_only, _ = render_document(payload, {}, [])
+    assert builtin_only.unknown == ["promo_discount"]
 
 
 def test_refresh_issues_summarizes_validation() -> None:

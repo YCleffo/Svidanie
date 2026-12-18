@@ -1,3 +1,4 @@
+import logging
 from decimal import Decimal, InvalidOperation
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -10,11 +11,28 @@ from app.payments.contracts import Mode, ProviderPayment
 from app.payments.credentials import fixture_allowed, runtime_config
 from app.payments.models import PaymentOrder
 
+logger = logging.getLogger(__name__)
+
 API = "https://api.yookassa.ru/v3/payments"
 
 
 class ProviderUnavailable(Exception):
     pass
+
+
+def describe_failure(exc: Exception) -> str:
+    """Merchant-facing detail without credentials or payer data."""
+    if isinstance(exc, httpx.HTTPStatusError):
+        try:
+            payload: dict[str, object] = exc.response.json()
+        except ValueError:
+            payload = {}
+        parts = [str(exc.response.status_code)]
+        parts.extend(
+            str(payload[key]) for key in ("description", "code", "parameter") if payload.get(key)
+        )
+        return " ".join(parts)
+    return type(exc).__name__
 
 
 def configured_mode(config: Settings) -> Mode:
@@ -142,6 +160,9 @@ async def call(
         or order.mode not in ("yookassa_test", "yookassa_live")
         or order.shop_id != config.yookassa_shop_id
     ):
+        logger.warning(
+            "Provider call guard rejected order mode=%s shop=%s", order.mode, order.shop_id
+        )
         raise ProviderUnavailable
     try:
         async with httpx.AsyncClient(
@@ -162,4 +183,6 @@ async def call(
                 raise ProviderUnavailable
             return result
     except (httpx.HTTPError, ValidationError) as exc:
-        raise ProviderUnavailable from exc
+        detail = describe_failure(exc)
+        logger.warning("YooKassa provider call failed: %s", detail)
+        raise ProviderUnavailable(detail) from exc

@@ -38,6 +38,7 @@ import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { formFingerprint } from '#shared/utils/form-state'
 import { DraftHistory } from '#shared/utils/draft-history'
 import { deviceDraftKey, freshDraft, freshGuestClaim, guestClaimDraftKey, pruneDeviceDrafts, tabDraftKey as draftKey } from '#shared/utils/draft-storage'
+import { problemText } from '#shared/utils/errors'
 definePageMeta({ themedFooter: true })
 
 const { categories, templates, draft, scenario, matching, selected, selectCategory, selectTemplate, error: catalogError } = await useCatalog()
@@ -593,8 +594,11 @@ async function payPublication() {
       return
     }
     paymentNotice.value = 'Заказ создан. Проверьте статус оплаты.'
-  } catch {
-    payError.value = 'Не удалось перейти к оплате. Проверьте соединение и нажмите ещё раз.'
+  } catch (caught) {
+    const detail = problemText((caught as { data?: { detail?: unknown } }).data?.detail)
+    payError.value = detail
+      ? 'Не удалось перейти к оплате: ' + detail
+      : 'Не удалось перейти к оплате. Проверьте соединение и нажмите ещё раз.'
   } finally {
     paying.value = false
   }

@@ -288,6 +288,7 @@ onBeforeUnmount(() => document.removeEventListener('selectionchange', captureSel
       refresh-label="Обновить"
     >
       <template #actions>
+        <NuxtLink class="back-link" to="/admin/legal-variables">Переменные документов</NuxtLink>
         <BaseButton variant="secondary" @click="refreshOpen = true">Обновить все документы</BaseButton>
       </template>
     </AdminPageHeader>

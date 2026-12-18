@@ -4,7 +4,7 @@ import hashlib
 import json
 import re
 from collections import Counter
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 from html import escape
@@ -125,12 +125,17 @@ def safe_href(value: str) -> bool:
 
 
 class LegalHTML(HTMLParser):
-    def __init__(self, values: Mapping[str, str | None] | None = None) -> None:
+    def __init__(
+        self,
+        values: Mapping[str, str | None] | None = None,
+        registry: "Mapping[str, Variable] | None" = None,
+    ) -> None:
         super().__init__(convert_charrefs=True)
         self.output: list[str] = []
         self.stack: list[str] = []
         self.skipped: list[str] = []
         self.values = values
+        self.registry = REGISTRY if registry is None else registry
         self.tokens: Counter[str] = Counter()
         self.text_parts: list[str] = []
         self.link_tokens: set[str] = set()
@@ -189,7 +194,9 @@ class LegalHTML(HTMLParser):
         if not self.skipped:
             self.tokens.update(token_keys(data))
             self.text_parts.append(data)
-            self.output.append(escape(replace_tokens(data, self.values), quote=False))
+            self.output.append(
+                escape(replace_tokens(data, self.values, self.registry), quote=False)
+            )
 
     def result(self) -> str:
         self.close()
@@ -391,13 +398,18 @@ def token_keys(text: str) -> list[str]:
     return [match.group(1).strip() for match in TOKEN.finditer(text)]
 
 
-def replace_tokens(text: str, values: Mapping[str, str | None] | None) -> str:
+def replace_tokens(
+    text: str,
+    values: Mapping[str, str | None] | None,
+    registry: Mapping[str, Variable] | None = None,
+) -> str:
     if values is None:
         return text
+    known = REGISTRY if registry is None else registry
 
     def replace(match: re.Match[str]) -> str:
         key = match.group(1).strip()
-        variable = REGISTRY.get(key)
+        variable = known.get(key)
         if variable is None:
             return match.group()
         return values.get(key) or variable.absent
@@ -465,25 +477,47 @@ async def current_variables(
     return builtin + custom, executor.missing_fields
 
 
+def custom_registry(custom: Iterable[LegalVariable]) -> dict[str, Variable]:
+    """Built-in variables plus admin-defined ones, used for rendering and checks."""
+    return {
+        **REGISTRY,
+        **{
+            item.id: Variable(
+                label=item.label,
+                description=item.description,
+                category=item.category,
+                source=item.source,
+                absent=item.absent,
+            )
+            for item in custom
+            if item.custom
+        },
+    }
+
+
 def render_document(
-    payload: LegalInput, values: Mapping[str, str | None], missing: list[str]
+    payload: LegalInput,
+    values: Mapping[str, str | None],
+    missing: list[str],
+    registry: Mapping[str, Variable] | None = None,
 ) -> tuple[LegalPreview, dict[str, str | None]]:
-    parser = LegalHTML(values)
+    known = REGISTRY if registry is None else registry
+    parser = LegalHTML(values, known)
     parser.feed(payload.body)
     body = parser.result()
     split = set(Counter(token_keys("".join(parser.text_parts))) - parser.tokens)
     tokens = set(parser.tokens) | token_ids(payload.notice) | token_ids(payload.title)
     document = LegalContent(
         body=body,
-        title=replace_tokens(payload.title.strip(), values),
-        notice=replace_tokens(payload.notice.strip(), values),
+        title=replace_tokens(payload.title.strip(), values, known),
+        notice=replace_tokens(payload.notice.strip(), values, known),
         effective_on=payload.effective_on,
     )
     snapshot = {key: values[key] for key in sorted(tokens & values.keys())}
     encoded = json.dumps([document.model_dump(mode="json"), snapshot], sort_keys=True).encode()
     return LegalPreview(
         document=document,
-        unknown=sorted((tokens | parser.link_tokens | split) - REGISTRY.keys()),
+        unknown=sorted((tokens | parser.link_tokens | split) - known.keys()),
         invalid_links=sorted(parser.link_tokens),
         split_tokens=sorted(split),
         missing=missing,
@@ -656,7 +690,12 @@ async def clean_html(payload: HtmlInput, _: Actor) -> HtmlInput:
 async def preview(slug: Slug, payload: LegalInput, _: Actor) -> LegalPreview:
     async with sessions() as db:
         variables, missing = await current_variables(db)
-        return render_document(payload, {item.id: item.value for item in variables}, missing)[0]
+        return render_document(
+            payload,
+            {item.id: item.value for item in variables},
+            missing,
+            registry=custom_registry(variables),
+        )[0]
 
 
 @router.post(
@@ -746,6 +785,7 @@ async def publish(
                 LegalView.model_validate(item),
                 {variable.id: variable.value for variable in variables},
                 missing,
+                registry=custom_registry(variables),
             )
             if result.unknown or result.invalid_links or result.split_tokens or result.missing:
                 raise HTTPException(422, result.model_dump(exclude={"document", "fingerprint"}))
@@ -800,6 +840,7 @@ async def refresh_document(slug: Slug, actor: AccountView) -> LegalRefreshItem:
             ),
             {variable.id: variable.value for variable in variables},
             missing,
+            registry=custom_registry(variables),
         )
     used = token_ids(base.body)
     item = LegalRefreshItem(
