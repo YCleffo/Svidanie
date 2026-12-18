@@ -44,6 +44,11 @@ for (const width of [320, 1280]) {
           }
         }
       })
+      // Дожидаемся завершения всех активных анимаций и переходов логотипа,
+      // иначе замеры могут поймать хвост док-слайда и дать дробное смещение.
+      await expect
+        .poll(() => logo.evaluate(el => el.getAnimations().some(animation => animation.playState === 'running')))
+        .toBe(false)
       const [mark, row, labels] = await Promise.all([logo.boundingBox(), bar.boundingBox(), bar.locator('.step-list').boundingBox()])
       expect(mark!.width).toBeCloseTo(compact, 1)
       expect(mark!.x).toBeCloseTo(row!.x, 0)
