@@ -1274,7 +1274,7 @@ function confirmRecoveredMedia() {
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
                   <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
                   <BaseButton v-if="!activeMockOrder && !hasPendingLink" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
-                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}<template v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" /></template></span>
+                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}<template v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · <PriceAmount :amount="publicationPrice.amount_minor" :mode="payment.mode" /></template></span>
                   </BaseButton>
                   <template v-if="activeMockOrder">
                     <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>

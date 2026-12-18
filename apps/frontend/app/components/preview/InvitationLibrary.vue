@@ -547,7 +547,7 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)"><span>{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<template v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · <PriceAmount :amount="paymentConfig.tariff.amount_minor" :old-amount="paymentConfig.tariff.old_amount_minor" :mode="paymentConfig.mode" /></template></span></BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)"><span>{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<template v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · <PriceAmount :amount="paymentConfig.tariff.amount_minor" :mode="paymentConfig.mode" /></template></span></BaseButton>
           <BaseButton variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="showRedeem(row)">Использовать подарочный сертификат</BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !publicationAvailable">Оплата пока недоступна.</p>
         </template>
@@ -571,7 +571,7 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="ui-action-group">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)"><span>{{ addon.label }} · <PriceAmount :amount="addon.amount_minor" :old-amount="addon.old_amount_minor" :mode="paymentConfig.mode" /></span></BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)"><span>{{ addon.label }} · <PriceAmount :amount="addon.amount_minor" :mode="paymentConfig.mode" /></span></BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
