@@ -5,7 +5,10 @@ import BaseButton from '~/components/ui/BaseButton.vue'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
+import type { BrandingView } from '#shared/types/branding'
+import type { ExecutorView } from '#shared/types/executor'
 import type { CustomVariableInput, LegalVariable } from '#shared/types/legal'
+import { problemText } from '#shared/utils/errors'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Переменные документов' })
@@ -15,6 +18,10 @@ const loading = ref(false)
 const error = ref('')
 const busyToken = ref('')
 const copied = ref('')
+const executor = ref<ExecutorView | null>(null)
+const branding = ref<BrandingView | null>(null)
+const saveBusy = ref('')
+const drafts = reactive<Record<string, string>>({})
 let copyTimer: ReturnType<typeof setTimeout> | undefined
 
 const custom = computed(() => variables.value.filter(item => item.custom))
@@ -33,13 +40,33 @@ async function load() {
   error.value = ''
   try {
     variables.value = await $fetch<LegalVariable[]>('/api/admin/legal-variables')
+    syncDrafts()
   } catch {
     error.value = 'Не удалось получить переменные. Попробуйте ещё раз.'
   } finally {
     loading.value = false
   }
 }
-onMounted(() => void load())
+function editable(item: LegalVariable) {
+  return !item.custom && item.source !== 'tariffs'
+}
+function syncDrafts() {
+  for (const item of variables.value) {
+    if (editable(item)) drafts[item.id] = item.value ?? ''
+  }
+}
+async function loadSources() {
+  const [exec, brand] = await Promise.allSettled([
+    $fetch<ExecutorView>('/api/admin/executor'),
+    $fetch<BrandingView>('/api/admin/branding'),
+  ])
+  executor.value = exec.status === 'fulfilled' ? exec.value : null
+  branding.value = brand.status === 'fulfilled' ? brand.value : null
+}
+onMounted(() => {
+  void load()
+  void loadSources()
+})
 onBeforeUnmount(() => clearTimeout(copyTimer))
 
 async function copy(token: string) {
@@ -124,6 +151,60 @@ async function removeVariable(item: LegalVariable) {
   }
 }
 
+async function saveBuiltin(item: LegalVariable) {
+  if (saveBusy.value) return
+  const value = drafts[item.id] ?? ''
+  saveBusy.value = item.id
+  error.value = ''
+  try {
+    if (item.source === 'executor') {
+      const current = executor.value
+      if (!current) { error.value = 'Реквизиты не загружены. Обновите страницу.'; return }
+      let next = value.trim()
+      if (item.id === 'legal_type') {
+        const entry = Object.entries(current.legal_types).find(([, label]) => label === next)
+        if (!entry) { error.value = 'Выберите форму из списка.'; return }
+        next = entry[0]
+      }
+      const fields = {
+        legal_name: current.legal_name,
+        legal_short_name: current.legal_short_name,
+        legal_type: current.legal_type,
+        inn: current.inn,
+        ogrn: current.ogrn,
+        kpp: current.kpp,
+        legal_address: current.legal_address,
+        postal_address: current.postal_address,
+        email: current.email,
+        phone: current.phone,
+        support: current.support,
+        support_telegram: current.support_telegram,
+        website: current.website,
+        tax_regime: current.tax_regime,
+      }
+      executor.value = await $fetch<ExecutorView>('/api/admin/executor', {
+        method: 'PUT',
+        body: { ...fields, [item.id]: next === '' ? null : next, revision: current.revision },
+      })
+    } else if (item.source === 'branding') {
+      const current = branding.value
+      if (!current) { error.value = 'Брендинг не загружен. Обновите страницу.'; return }
+      branding.value = await $fetch<BrandingView>('/api/admin/branding', {
+        method: 'PUT',
+        body: { ...current, name: value, revision: current.revision },
+      })
+    }
+    await Promise.all([load(), loadSources()])
+  } catch (caught) {
+    const result = caught as { statusCode?: number, data?: { detail?: unknown } }
+    error.value = result.statusCode === 409
+      ? 'Значения изменились в другом месте. Обновите страницу и повторите.'
+      : problemText(result.data?.detail) || 'Не удалось сохранить значение.'
+  } finally {
+    saveBusy.value = ''
+  }
+}
+
 function valueText(item: LegalVariable) {
   return item.value ?? (item.required ? 'Нужно заполнить' : item.absent)
 }
@@ -171,7 +252,7 @@ function valueText(item: LegalVariable) {
     </section>
     <section class="editor-panel editor-content">
       <h2>Встроенные переменные</h2>
-      <p class="muted">Значения обновляются автоматически: реквизиты, бренд и цены подставляются при публикации.</p>
+      <p class="muted">Реквизиты и название сервиса можно править здесь: значение сохраняется в реквизитах или брендинге и подставится в документы при публикации. Цены редактируются в разделе «Платежи».</p>
       <div v-for="[category, items] in builtinGroups" :key="category" class="variable-group">
         <h3>{{ category }}</h3>
         <div v-for="item in items" :key="item.id" class="variable-static">
@@ -182,7 +263,18 @@ function valueText(item: LegalVariable) {
               <Check v-if="copied === item.id" :size="16" aria-hidden="true" /><Copy v-else :size="16" aria-hidden="true" />
             </BaseButton>
           </div>
-          <p :class="item.required && !item.value ? 'missing' : 'muted'">{{ valueText(item) }}</p>
+          <div v-if="item.source === 'tariffs'" class="variable-edit">
+            <p :class="item.required && !item.value ? 'missing' : 'muted'">{{ valueText(item) }}</p>
+            <BaseButton variant="secondary" @click="navigateTo('/admin/payments')">Править в «Платежах»</BaseButton>
+          </div>
+          <div v-else-if="editable(item)" class="variable-edit">
+            <select v-if="item.id === 'legal_type' && executor" v-model="drafts[item.id]" class="ui-input" :aria-label="'Значение: ' + item.label">
+              <option v-for="(label, key) in executor.legal_types" :key="key" :value="label">{{ label }}</option>
+            </select>
+            <BaseField v-else :model-value="drafts[item.id] ?? ''" :label="'Значение: ' + item.label" :max-length="600" @update:model-value="drafts[item.id] = $event" />
+            <BaseButton :loading="saveBusy === item.id" @click="saveBuiltin(item)">Сохранить</BaseButton>
+          </div>
+          <p v-else :class="item.required && !item.value ? 'missing' : 'muted'">{{ valueText(item) }}</p>
         </div>
       </div>
     </section>
@@ -214,4 +306,7 @@ function valueText(item: LegalVariable) {
 .variable-static { padding: 10px 0; border-bottom: 1px solid var(--line); }
 .variable-static:last-child { border-bottom: 0; }
 .variable-static p { margin: 4px 0 0; overflow-wrap: anywhere; }
+.variable-edit { display: flex; align-items: flex-end; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.variable-edit .field { flex: 1 1 240px; margin: 0; }
+.variable-edit select.ui-input { flex: 1 1 240px; }
 </style>

@@ -659,6 +659,18 @@ async def preview(slug: Slug, payload: LegalInput, _: Actor) -> LegalPreview:
         return render_document(payload, {item.id: item.value for item in variables}, missing)[0]
 
 
+@router.post(
+    "/admin/legal/refresh-all",
+    response_model=LegalRefreshResult,
+    dependencies=[Depends(same_origin)],
+)
+async def refresh_all(actor: Actor) -> LegalRefreshResult:
+    # Registered before the {slug} routes: FastAPI matches routes in order and
+    # would otherwise capture "refresh-all" as a slug and answer 422.
+    items = [await refresh_document(slug, actor) for slug in TEMPLATE_TITLES]
+    return LegalRefreshResult(items=items)
+
+
 @router.get("/admin/legal/{slug}", response_model=LegalPage | list[LegalView])
 async def history(
     slug: Slug,
@@ -819,13 +831,3 @@ async def refresh_document(slug: Slug, actor: AccountView) -> LegalRefreshItem:
         record(db, actor, "legal.refresh", f"{slug}:{revision.id}")
     item.status = "published"
     return item
-
-
-@router.post(
-    "/admin/legal/refresh-all",
-    response_model=LegalRefreshResult,
-    dependencies=[Depends(same_origin)],
-)
-async def refresh_all(actor: Actor) -> LegalRefreshResult:
-    items = [await refresh_document(slug, actor) for slug in TEMPLATE_TITLES]
-    return LegalRefreshResult(items=items)

@@ -31,6 +31,13 @@ def view(**overrides: object) -> InstallationView:
     return InstallationView.model_validate(base)
 
 
+def test_refresh_all_route_registered_before_slug_route() -> None:
+    from app.legal import router
+
+    paths = [getattr(route, "path", "") for route in router.routes]
+    assert paths.index("/api/admin/legal/refresh-all") < paths.index("/api/admin/legal/{slug}")
+
+
 def test_custom_variable_input_validation() -> None:
     valid = CustomVariableInput(token="promo_discount", value="10 процентов скидки")
     assert valid.value == "10 процентов скидки"

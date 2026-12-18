@@ -8,6 +8,7 @@ import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
 import type { AdminPage } from '#shared/types/admin'
 import type { LegalInput, LegalIssues, LegalPreview, LegalRefreshResult, LegalRevision, LegalSlug, LegalVariable } from '#shared/types/legal'
+import { problemText } from '#shared/utils/errors'
 
 definePageMeta({ layout: 'admin' })
 useHead({ title: 'Юридические документы' })
@@ -57,8 +58,8 @@ async function runRefresh() {
   refreshResult.value = null
   try {
     refreshResult.value = await $fetch<LegalRefreshResult>('/api/admin/legal/refresh-all', { method: 'POST' })
-  } catch {
-    refreshError.value = 'Не удалось обновить документы. Попробуйте ещё раз.'
+  } catch (caught) {
+    refreshError.value = problemText((caught as { data?: { detail?: unknown } }).data?.detail) || 'Не удалось обновить документы. Попробуйте ещё раз.'
   } finally {
     refreshBusy.value = false
   }
