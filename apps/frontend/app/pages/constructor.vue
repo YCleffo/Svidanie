@@ -404,10 +404,33 @@ watch(previewOpen, opened => {
 watch([mobile, previewOpen, step, motionPaused], ([smallScreen, opened, current, paused]) => {
   if (!smallScreen || opened || current === steps.length - 1 || paused) stopPreviewPulse()
 })
-watch(step, () => {
+let stepHistoryGuard = false
+watch(step, value => {
   if (!import.meta.client) return
-  stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
+  // Каждый этап начинается с верха страницы: никаких «скачков» к низу карточки.
+  window.scrollTo({ top: 0, behavior: 'instant' })
+  if (stepHistoryGuard) {
+    stepHistoryGuard = false
+    return
+  }
+  if (window.history.state?.constructorStep !== value) window.history.pushState({ ...window.history.state, constructorStep: value }, '')
 }, { flush: 'post' })
+function onConstructorPop(event: PopStateEvent) {
+  const value = (event.state as { constructorStep?: number } | null)?.constructorStep
+  if (typeof value === 'number' && value >= 0 && value < steps.length && value !== step.value) {
+    stepHistoryGuard = true
+    step.value = value
+  }
+}
+onMounted(() => {
+  if (!import.meta.client) return
+  window.history.replaceState({ ...window.history.state, constructorStep: step.value }, '')
+  window.addEventListener('popstate', onConstructorPop)
+})
+onBeforeUnmount(() => {
+  if (!import.meta.client) return
+  window.removeEventListener('popstate', onConstructorPop)
+})
 watch(previewMode, value => {
   if (value === 'card') autoScenario.value = false
   if (previewBody.value) previewBody.value.scrollTop = 0
@@ -639,7 +662,6 @@ async function goToPublication() {
     closePreview()
   } else {
     await nextTick()
-    stageAnchor.value?.scrollIntoView({ block: 'start', behavior: 'instant' })
     publicationPanel.value?.focus({ preventScroll: true })
   }
 }

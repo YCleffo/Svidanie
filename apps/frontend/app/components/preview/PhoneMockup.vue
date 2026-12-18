@@ -43,7 +43,7 @@ onBeforeUnmount(() => observer?.disconnect())
 
 <style scoped>
 .phone-mockup{width:min(100%,320px);min-width:0;margin-inline:auto}
-.phone-frame{position:relative;padding:9px;border-radius:44px;background:linear-gradient(155deg,#302b33 0%,#151318 48%,#272229 100%);box-shadow:0 24px 42px -26px color-mix(in srgb,var(--ink) 55%,transparent),0 0 0 1px color-mix(in srgb,#fff 18%,transparent) inset,0 -1px 0 color-mix(in srgb,#fff 10%,transparent) inset}
+.phone-frame{position:relative;padding:9px;border-radius:44px;background:linear-gradient(155deg,#302b33 0%,#151318 48%,#272229 100%);box-shadow:0 0 0 1px color-mix(in srgb,#fff 18%,transparent) inset,0 -1px 0 color-mix(in srgb,#fff 10%,transparent) inset}
 .phone-frame::before,.phone-frame::after{content:"";position:absolute;width:2px;border-radius:2px;background:color-mix(in srgb,#fff 22%,#302b33)}
 .phone-frame::before{inset-block:96px auto;inset-inline-start:-2px;height:34px}
 .phone-frame::after{inset-block:150px auto;inset-inline-start:-2px;height:58px}
