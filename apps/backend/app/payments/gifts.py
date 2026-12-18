@@ -238,7 +238,8 @@ async def buy_gift(payload: GiftCheckout, owner: Owner, response: Response) -> O
                     shop_id="telegram"
                     if selected == STARS_MODE
                     else ("mock" if selected == "mock" else config.yookassa_shop_id),
-                    return_url=config.payment_return_origin.rstrip("/") + "/account",
+                    return_url=config.payment_return_origin.rstrip("/")
+                    + f"/account?paid_order={payload.order_id}",
                     customer_contact=payload.customer_contact,
                     status="creating",
                     created_at=now,

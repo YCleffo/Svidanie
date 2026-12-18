@@ -35,7 +35,7 @@ import ExtraPagesEditor from './ExtraPagesEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
 import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError, keepPagePhotos, messageAttachments } from '#shared/utils/recipient-flow'
 
-const props = defineProps<{ telegramLinked: boolean }>()
+const props = defineProps<{ telegramLinked: boolean, highlightOrder?: string | null }>()
 const { displayName } = useBranding()
 const telegram = useTelegram()
 const sharing = ref(false)
@@ -221,6 +221,11 @@ const promoValid = computed(() => !normalizedPromo.value || promoQuote.value?.co
 function resetPromo() { promoInput.value = ''; promoQuote.value = null; promoError.value = '' }
 watch(() => [checkoutRow.value?.id, checkoutAddon.value?.product, publicationTier.value, publicationPrice.value?.revision, paymentConfig.value?.mode], resetPromo)
 watch(normalizedPromo, () => { promoQuote.value = null; promoError.value = '' })
+watch(() => props.highlightOrder, async id => {
+  if (!id) return
+  await nextTick()
+  document.querySelector(`[data-invitation-id="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+})
 async function applyPromo() {
   const row = checkoutRow.value, config = paymentConfig.value, code = normalizedPromo.value
   const tier = publicationTier.value, price = publicationPrice.value
@@ -524,7 +529,7 @@ async function copy(row: Invitation) {
     <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
     <BaseButton v-if="paymentPending || paymentNotice || !ordersVerified || checkoutUnconfirmed" variant="secondary" :loading="paymentSyncing" :disabled="busy || invoiceOpen" block @click="syncPaymentState">Обновить заказы</BaseButton><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <p v-if="!rows.length">Открыток пока нет.</p>
-    <article v-for="row in rows" :key="row.id" class="editor-content invitation-record">
+    <article v-for="row in rows" :key="row.id" class="editor-content invitation-record" :data-invitation-id="row.id" :class="{ 'invitation-highlight': row.id === props.highlightOrder }">
       <strong>{{ row.content.recipient || row.snapshot.template.title }}</strong><small>{{ row.status === 'published' && expired(row) ? 'Срок действия истёк' : statusLabels[row.status] }} · {{ row.snapshot.category_label }} · v{{ row.template_version }}</small>
       <p v-if="row.attachments?.length">Медиафайлов: {{ row.attachments.length }}</p>
       <p v-if="row.expires_at">Ссылка действует до {{ new Date(row.expires_at).toLocaleString('ru-RU') }}</p>
@@ -542,7 +547,7 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)">{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<span v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · <PriceAmount :amount="paymentConfig.tariff.amount_minor" :old-amount="paymentConfig.tariff.old_amount_minor" :mode="paymentConfig.mode" /></span></BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)"><span>{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<template v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · <PriceAmount :amount="paymentConfig.tariff.amount_minor" :old-amount="paymentConfig.tariff.old_amount_minor" :mode="paymentConfig.mode" /></template></span></BaseButton>
           <BaseButton variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="showRedeem(row)">Использовать подарочный сертификат</BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !publicationAvailable">Оплата пока недоступна.</p>
         </template>
@@ -566,7 +571,7 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="ui-action-group">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }} · <PriceAmount :amount="addon.amount_minor" :old-amount="addon.old_amount_minor" :mode="paymentConfig.mode" /></BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)"><span>{{ addon.label }} · <PriceAmount :amount="addon.amount_minor" :old-amount="addon.old_amount_minor" :mode="paymentConfig.mode" /></span></BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
@@ -637,4 +642,5 @@ async function copy(row: Invitation) {
 <style scoped>
 .share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-dialog{width:min(860px,calc(100% - 24px))}.share-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.share-compose,.share-preview{display:grid;gap:12px;min-width:0}.share-count{color:var(--muted);text-align:right;margin-top:-8px}.share-message-preview p{white-space:pre-wrap;overflow-wrap:anywhere}.share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.share-actions>.ui-button--block{grid-column:1/-1}.share-compose textarea{resize:vertical;min-height:110px}@media(max-width:640px){.share-layout{grid-template-columns:minmax(0,1fr);gap:16px}}
 .payment-actions{display:flex;flex-wrap:wrap;gap:8px}.payment-actions>*{flex:1 1 180px}
+.invitation-highlight{box-shadow:0 0 0 3px color-mix(in srgb, var(--brand-primary) 40%, transparent);border-radius:12px}
 </style>

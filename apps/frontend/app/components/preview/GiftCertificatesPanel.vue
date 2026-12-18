@@ -99,7 +99,7 @@ async function issue() {
         <BaseButton :loading="busy" :disabled="!canBuy" block @click="buy">Создать заказ</BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="buying = false">Отмена</BaseButton>
       </template>
-      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" />Купить сертификат · <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" /></BaseButton>
+      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" /><span>Купить сертификат · <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" /></span></BaseButton>
       <p v-if="!purchaseAvailable || !config?.available || paymentBlocked" class="demo-note">Покупка сейчас недоступна. Уже оплаченные сертификаты можно использовать.</p>
       <div class="gift-heading"><h3>Мои сертификаты</h3><BaseButton icon-only variant="secondary" :disabled="busy" title="Обновить сертификаты" aria-label="Обновить сертификаты" @click="load()"><RefreshCw :size="17" aria-hidden="true" /></BaseButton></div>
       <p v-if="loaded && !rows.length">Пока нет сертификатов.</p>

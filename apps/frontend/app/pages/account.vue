@@ -49,6 +49,33 @@ const enabled = ref(false)
 const login = useTelegramLogin()
 const { link, waiting } = login
 const route = useRoute()
+const router = useRouter()
+const paidOrderId = ref<string | null>(null)
+const paidNotice = ref('')
+const refreshRequest = { retry: 0, timeout: 15000 } as const
+async function followPaidOrder() {
+  const candidate = route.query.paid_order
+  if (typeof candidate !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(candidate)) return
+  paidOrderId.value = candidate
+  for (let attempt = 0; attempt < 10 && !disposed; attempt++) {
+    try {
+      const order = await $fetch<{ status: string }>('/api/payments/orders/' + candidate + '/refresh', { method: 'POST', ...refreshRequest })
+      if (order.status === 'succeeded') {
+        paidNotice.value = 'Оплата получена: открытка опубликована. Скопируйте ссылку на карточке ниже.'
+        router.replace({ query: { ...route.query, paid_order: undefined } })
+        return
+      }
+      if (order.status === 'canceled' || order.status === 'review') {
+        paidNotice.value = 'Платёж не завершён. Статус заказа — на карточке ниже.'
+        router.replace({ query: { ...route.query, paid_order: undefined } })
+        return
+      }
+    } catch {
+      return
+    }
+    await new Promise(resolve => setTimeout(resolve, 1500))
+  }
+}
 const reviewMode = computed(() => route.query.review === '1' && !telegram.active.value)
 const reviewLogin = ref('')
 const reviewPassword = ref('')
@@ -162,6 +189,7 @@ onMounted(async () => {
       await poll()
       if (waiting.value && !disposed && !error.value) login.startPolling(onLoginOutcome)
     }
+    if (creator.value) void followPaidOrder()
   } catch {
     error.value = 'Не удалось выполнить автоматический вход.'
     if (telegram.active.value) telegram.status.value = 'error'
@@ -212,7 +240,8 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
         <BaseNotice v-else kind="info">Telegram-вход пока не настроен. Конструктор доступен без регистрации.</BaseNotice>
         <NuxtLink to="/constructor" class="ui-button ui-button--secondary account-constructor-link">К конструктору</NuxtLink>
       </section>
-    <InvitationLibrary v-if="creator" :telegram-linked="creator.telegram_linked !== false" />
+    <BaseNotice v-if="paidNotice" kind="info">{{ paidNotice }}</BaseNotice>
+    <InvitationLibrary v-if="creator" :telegram-linked="creator.telegram_linked !== false" :highlight-order="paidOrderId" />
     <MediaLibrary v-if="creator && branding.mediaEnabled" />
     <CommunityAccount v-if="creator" />
     <section v-if="creator" class="editor-panel editor-content"><h2>Поддержка</h2><p>Создавайте обращения и получайте ответы в личном кабинете.</p><NuxtLink to="/support" class="ui-button ui-button--secondary">Мои обращения</NuxtLink></section>
