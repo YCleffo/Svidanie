@@ -11,6 +11,7 @@ import OccasionMascot from './OccasionMascot.vue'
 import OccasionDemo from './OccasionDemo.vue'
 import { occasionContent } from '#shared/utils/occasion-landing'
 import { occasionKind, occasionPalette, preferredTheme, occasionForAudience, categoryVisible } from '#shared/utils/occasion-palette'
+import type { PublicHomeFaq } from '#shared/types/home-faq'
 
 const route = useRoute()
 const occasion: Record<string, string> = { '/date': 'meeting', '/meeting': 'meeting', '/birthday': 'birthday', '/dr': 'birthday', '/march-8': 'spring', '/8marta': 'spring', '/february-23': 'february-23', '/valentine': 'valentine', '/new-year': 'new-year' }
@@ -70,7 +71,10 @@ const allVisuals = Object.values(occasionContent)
 const visual = computed(() => occasionContent[['winter','defender','valentine'].includes(mood.value) ? mood.value as 'winter' | 'defender' | 'valentine' : draft.icon])
 const stepIcons = [Sparkles, PenLine, Gift, Send]
 const steps = computed(() => visual.value.steps.map((step, index) => ({ ...step, number: String(index + 1).padStart(2, '0'), icon: stepIcons[visual.value.steps.length === 3 && index === 2 ? 3 : index] })))
-const questions = computed(() => [
+const { data: homeFaq } = await useAsyncData('public-home-faq', async () => {
+  try { return await $fetch<PublicHomeFaq>('/internal/home-faq', { timeout: 3000 }) } catch { return null }
+}, { default: () => null })
+const builtinQuestions = computed(() => [
   { q: 'Как работает онлайн-открытка?', a: 'Выбираешь оформление, добавляешь имя, текст и вложения, сохраняешь открытку. После подтверждённой оплаты получаешь ссылку для отправки.' },
   { q: 'Нужна ли регистрация?', a: 'Предпросмотр доступен без входа. Для сохранения и публикации нужен личный кабинет с авторизацией через Telegram.' },
   { q: 'Можно ли добавить свои фото и музыку?', a: 'Да, если медиавложения включены в настройках сервиса. Можно добавить до пяти поддерживаемых файлов в сохранённую открытку.' },
@@ -79,6 +83,12 @@ const questions = computed(() => [
   { q: 'Можно ли закрыть открытку от посторонних?', a: 'Можно установить PIN-код, выбрать время открытия или отозвать опубликованную ссылку в кабинете.' },
   { q: 'Как обратиться за помощью или возвратом?', a: 'Условия обращения описаны в разделе публичной оферты. Контакты исполнителя должны быть заполнены перед коммерческим запуском.' },
 ])
+// Admin-managed items replace the built-in set; an unavailable or empty API keeps the fallback.
+const questions = computed(() => {
+  const items = homeFaq.value?.items ?? []
+  if (items.length) return items.map(item => ({ key: item.id, q: item.question, a: item.answer }))
+  return builtinQuestions.value.map((item, index) => ({ key: 'builtin-' + index, q: item.q, a: item.a }))
+})
 const openQuestion = ref<number | null>(null)
 watch(mood, () => { openQuestion.value = null })
 </script>
@@ -151,7 +161,7 @@ watch(mood, () => { openQuestion.value = null })
       <section class="landing-section faq-section" aria-labelledby="faq-title">
         <div class="landing-section-heading"><h2 id="faq-title">Частые <em>вопросы</em></h2><p>Всё, что хочется узнать перед отправкой.</p></div>
         <div class="faq-list">
-          <article v-for="(item,index) in questions" :key="item.q" class="faq-item" :data-open="openQuestion === index" data-magnetic data-magnetic-group>
+          <article v-for="(item,index) in questions" :key="item.key" class="faq-item" :data-open="openQuestion === index" data-magnetic data-magnetic-group>
             <div class="faq-motion" data-magnetic-motion>
             <h3><button type="button" data-magnetic-anchor :aria-expanded="openQuestion === index" :aria-controls="'faq-answer-' + index" @click="openQuestion = openQuestion === index ? null : index">{{ item.q }}<ChevronDown :size="20" aria-hidden="true" /></button></h3>
             <div :id="'faq-answer-' + index" class="faq-answer" :inert="openQuestion !== index"><div><p>{{ item.a }}</p></div></div>

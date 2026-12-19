@@ -12,6 +12,7 @@ from app.config import settings
 from app.core.installation import InstallationState
 from app.db import Base, engine
 from app.engagement import Partner, Referral, Review
+from app.homefaq import HomeFaqItem
 from app.identity.models import Creator, CreatorSession, InitReplay, LoginChallenge
 from app.identity.telegram_notifications import TelegramNotification
 from app.invitations.delivery import ScheduledDelivery
@@ -37,6 +38,7 @@ assert (
     Partner.__table__ is not None
     and Referral.__table__ is not None
     and Review.__table__ is not None
+    and HomeFaqItem.__table__ is not None
     and MetricaIntegration.__table__ is not None
     and AuditEvent.__table__ is not None
     and Account.__table__ is not None

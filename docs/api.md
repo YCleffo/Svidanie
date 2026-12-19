@@ -5,7 +5,7 @@
 | Область | Маршруты |
 | --- | --- |
 | Состояние | `/api/health`, `/api/ready` |
-| Публичные настройки | `/api/branding`, `/api/catalog`, `/api/legal/{slug}` |
+| Публичные настройки | `/api/branding`, `/api/catalog`, `/api/legal/{slug}`, `/api/home-faq` |
 | Автор | `/api/identity/`, `/api/invitations`, `/api/media/`, `/api/community/` |
 | Получатель | `/api/public/invitations/` |
 | Платежи | `/api/payments/` |
@@ -91,6 +91,10 @@ Checkout поддерживает `publication_tier: standard|premium` (по у�
 
 `POST /api/admin/finance/orders/{order_id}/recover` accepts provider_id (UUID) and confirm: true. Admin session and same-origin are required. Uses authenticated provider GET only; returns AdminOrder, never creates a new payment. Existing captured review orders require separate financial reconciliation.
 
+
+### Вопросы и ответы главной страницы
+
+`GET /api/home-faq` возвращает `{items}` с включёнными пунктами блока «Частые вопросы» в порядке `position`; идентификатор пункта стабилен и используется фронтендом как ключ. Администратору доступны `GET /api/admin/home-faq` (все пункты с `position`, `active`, `created_at` и `updated_at`), `POST /api/admin/home-faq`, `PUT /api/admin/home-faq/{item_id}` с телом `{question, answer, position, active}` и `DELETE /api/admin/home-faq/{item_id}`. Вопрос — от 1 до 200 символов, ответ — от 1 до 4000, `position` — от 0 до 1000 или `null`: при создании `null` добавляет пункт в конец, при обновлении сохраняет текущий порядок. Превышение лимита в 50 пунктов отвечает `409`, отсутствующий пункт — `404`. Изменения требуют административной сессии, проверки Origin и записываются в журнал. Если активных пунктов нет или API недоступен, главная страница показывает встроенный набор вопросов.
 
 ### Обязательная инициализация production
 

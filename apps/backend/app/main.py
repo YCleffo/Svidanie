@@ -26,6 +26,7 @@ from app.core.installation_gate import installation_gate
 from app.core.worker_health import BACKEND, reset
 from app.db import engine
 from app.engagement import router as engagement_router
+from app.homefaq import router as homefaq_router
 from app.identity.privacy import router as privacy_router
 from app.identity.retention import retention_loop
 from app.identity.router import router as identity_router
@@ -108,6 +109,7 @@ app.include_router(stars_router)
 app.include_router(stars_refund_router)
 app.include_router(finance_router)
 app.include_router(engagement_router)
+app.include_router(homefaq_router)
 app.include_router(support_router)
 
 

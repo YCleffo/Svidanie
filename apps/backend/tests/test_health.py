@@ -188,6 +188,9 @@ async def test_openapi_routes(asgi_client: httpx.AsyncClient) -> None:
         "/api/admin/catalog/templates/{template_id}/publish",
         "/api/admin/catalog/templates/{template_id}/unpublish",
         "/api/admin/catalog/templates/{template_id}/versions",
+        "/api/home-faq",
+        "/api/admin/home-faq",
+        "/api/admin/home-faq/{item_id}",
     }
 
 

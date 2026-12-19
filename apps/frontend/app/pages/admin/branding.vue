@@ -76,7 +76,7 @@ async function save() {
 <template>
   <main class="admin-page">
     <AdminPageHeader title="Настройки бренда" :refresh="() => canLeave() && load()" :refreshing="pending" :refresh-disabled="saving" refresh-label="Обновить настройки">
-      <template #actions><BaseButton icon-only type="submit" form="branding-form" :loading="saving" :disabled="pending || !form" aria-label="Сохранить" title="Сохранить"><Save :size="19" aria-hidden="true" /></BaseButton></template>
+      <template #actions><NuxtLink class="back-link" to="/admin/home-faq">Вопросы и ответы</NuxtLink><BaseButton icon-only type="submit" form="branding-form" :loading="saving" :disabled="pending || !form" aria-label="Сохранить" title="Сохранить"><Save :size="19" aria-hidden="true" /></BaseButton></template>
     </AdminPageHeader>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <BaseNotice v-if="saved" kind="success">Настройки сохранены.</BaseNotice>
