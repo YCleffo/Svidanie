@@ -35,19 +35,9 @@ for (const width of [320, 1280]) {
       await expect.poll(headerOpacity).toBe('0')
       await expect.poll(() => bar.evaluate(el => getComputedStyle(el, '::after').opacity)).toBe('1')
       await expect(bar.getByRole('link', { name: 'На главную' })).toBeInViewport()
-      // Пауза покачивания на нулевом градусе: замеры геометрии не должны ловить поворот компактного логотипа.
-      await brand.evaluate(el => {
-        for (const animation of el.getAnimations()) {
-          if (animation.constructor.name === 'CSSAnimation') {
-            animation.pause()
-            animation.currentTime = 0
-          }
-        }
-      })
-      // Дожидаемся завершения всех активных анимаций и переходов логотипа,
-      // иначе замеры могут поймать хвост док-слайда и дать дробное смещение.
+      // Geometry is measured after the logo finishes its docking transition.
       await expect
-        .poll(() => logo.evaluate(el => el.getAnimations().some(animation => animation.playState === 'running')))
+        .poll(() => brand.evaluate(el => el.getAnimations().some(animation => animation.playState === 'running')))
         .toBe(false)
       const [mark, row, labels] = await Promise.all([logo.boundingBox(), bar.boundingBox(), bar.locator('.step-list').boundingBox()])
       expect(mark!.width).toBeCloseTo(compact, 1)
@@ -78,7 +68,7 @@ for (const width of [320, 1280]) {
         )
         if (!animation) continue
         const transitions = row.getAnimations({ subtree: true }).filter((entry): entry is CSSTransition => entry instanceof CSSTransition)
-        // Покачивание компактного логотипа дёргало бы замеры — здесь сверяется только геометрия перехода.
+        // Measure the geometry of the header transitions at the same progress.
         for (const entry of row.getAnimations({ subtree: true })) if (!(entry instanceof CSSTransition)) entry.cancel()
         const samples = [.1, .2, .4, .6, .8].map(progress => {
           for (const entry of transitions) entry.currentTime = Number(entry.effect?.getTiming().duration) * progress

@@ -11,6 +11,7 @@ export function useCreatorSession() {
   const creator = useState<CreatorProfile | null>('creator-profile', () => null)
   const revision = useState('creator-profile-revision', () => 0)
   const loggingOut = useState('creator-logging-out', () => false)
+  const logoutError = useState('creator-logout-error', () => '')
   const telegram = useTelegram()
   const login = useTelegramLogin()
 
@@ -26,22 +27,30 @@ export function useCreatorSession() {
     }
   }
 
-  function clear() {
+  function invalidate() {
     revision.value++
-    if (creator.value) clearCreatorRecovery(creator.value.id)
     creator.value = null
+  }
+
+  function clear() {
+    if (creator.value) clearCreatorRecovery(creator.value.id)
+    invalidate()
   }
 
   async function logout() {
     if (loggingOut.value) return
     loggingOut.value = true
+    logoutError.value = ''
     try {
       await $fetch('/api/identity/logout', { retry: 0, timeout: 10000, method: 'POST' })
       clear()
       login.forgetLogin()
       if (telegram.active.value) telegram.status.value = 'error'
+    } catch (error) {
+      logoutError.value = 'Не удалось выйти из аккаунта. Попробуйте ещё раз.'
+      throw error
     } finally { loggingOut.value = false }
   }
 
-  return { creator, load, clear, logout, loggingOut }
+  return { creator, load, clear, invalidate, logout, loggingOut, logoutError }
 }

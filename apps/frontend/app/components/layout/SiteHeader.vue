@@ -8,9 +8,8 @@ const { branding, displayName } = useBranding()
 const route = useRoute()
 const router = useRouter()
 const session = useCreatorSession()
-const { creator, loggingOut } = session
+const { creator, loggingOut, logoutError } = session
 const menuOpen = ref(false)
-const logoutError = ref('')
 onMounted(() => {
   if (route.path !== '/account' && route.path !== '/constructor') void session.load().catch(() => {})
 })
@@ -25,7 +24,6 @@ async function logout() {
     await session.logout()
     menuOpen.value = false
   } catch {
-    logoutError.value = 'Не удалось выйти из аккаунта. Попробуйте ещё раз.'
     menuOpen.value = true
   }
 }

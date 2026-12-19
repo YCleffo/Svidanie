@@ -15,7 +15,7 @@ import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 const telegram = useTelegram()
 function reloadMiniApp() { window.location.reload() }
 const session = useCreatorSession()
-const { creator, loggingOut } = session
+const { creator, loggingOut, logoutError } = session
 const notifications = ref<boolean | null>(null)
 const notificationBusy = ref(false)
 const identityRequest = { retry: 0, timeout: 10000 } as const
@@ -176,12 +176,13 @@ async function logout() {
     await session.logout()
     login.stopPolling()
     login.forgetLogin()
-  } catch { error.value = 'Не удалось выйти.' }
+  } catch { /* The shared session displays the logout error. */ }
 }
 onMounted(async () => {
   try {
     if (!reviewMode.value) enabled.value = await login.loadEnabled()
     if (telegram.active.value && telegram.status.value !== 'authenticated') {
+      session.invalidate()
       error.value = 'Не удалось выполнить автоматический вход. Откройте приложение заново из Telegram.'
       return
     }
@@ -210,6 +211,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
       <section class="editor-panel editor-content">
         <h1 class="auth-title">Личный кабинет</h1>
         <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
+        <BaseNotice v-if="logoutError" kind="error">{{ logoutError }}</BaseNotice>
         <BaseNotice v-if="deleted" kind="success">Аккаунт удалён. Ссылки больше не работают.</BaseNotice>
         <BaseLoader v-if="busy" icon-only />
         <template v-else-if="creator">

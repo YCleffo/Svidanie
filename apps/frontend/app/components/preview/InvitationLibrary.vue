@@ -532,11 +532,12 @@ async function copy(row: Invitation) {
     <h2>{{ view === 'purchases' ? 'История покупок' : 'Мои открытки' }}</h2>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <GiftCertificatesPanel :config="paymentConfig" :orders="orders" :disabled="paymentLocked" :payment-blocked="telegramPaymentBlocked" :telegram="telegram.active.value" @changed="refreshGifts" @refresh="refreshPayment" @stars="openStarsInvoice" @simulate="simulatePayment" />
-    <div v-show="view !== 'purchases'" class="editor-content">
     <BaseNotice v-if="paymentConfig?.mode === 'yookassa_test'" kind="info">Тестовая оплата ЮKassa. Используйте только тестовую карту, реальные деньги не списываются.</BaseNotice>
     <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
     <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
-    <BaseButton v-if="paymentPending || paymentNotice || !ordersVerified || checkoutUnconfirmed" variant="secondary" :loading="paymentSyncing" :disabled="busy || invoiceOpen" block @click="syncPaymentState">Обновить заказы</BaseButton><BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
+    <BaseButton v-if="paymentPending || paymentNotice || !ordersVerified || checkoutUnconfirmed" variant="secondary" :loading="paymentSyncing" :disabled="busy || invoiceOpen" block @click="syncPaymentState">Обновить заказы</BaseButton>
+    <div v-show="view !== 'purchases'" class="editor-content">
+    <BaseNotice v-if="success" kind="success">{{ success }}</BaseNotice>
     <p v-if="!rows.length">Открыток пока нет.</p>
     <article v-for="row in rows" :key="row.id" class="editor-content invitation-record" :data-invitation-id="row.id" :class="{ 'invitation-highlight': row.id === props.highlightOrder }">
       <strong>{{ row.content.recipient || row.snapshot.template.title }}</strong><small>{{ row.status === 'published' && expired(row) ? 'Срок действия истёк' : statusLabels[row.status] }} · {{ row.snapshot.category_label }} · v{{ row.template_version }}</small>
@@ -624,8 +625,7 @@ async function copy(row: Invitation) {
     </article>
     </div>
     <section v-show="view === 'purchases'" class="editor-content" aria-label="История покупок">
-      <BaseButton v-if="!ordersVerified" variant="secondary" :loading="paymentSyncing" block @click="syncPaymentState">Обновить историю</BaseButton>
-      <p v-else-if="!orders.length">У вас пока нет покупок.</p>
+      <p v-if="ordersVerified && !orders.length">У вас пока нет покупок.</p>
       <div v-for="order in visibleOrders" :key="order.id" class="purchase-history-row">
         <div><strong>{{ order.label }}</strong><small>{{ new Date(order.created_at).toLocaleDateString('ru-RU') }} · {{ paymentLabels[order.status] }}</small></div>
         <strong>{{ paymentAmount(order.amount_minor, order.mode) }}</strong>

@@ -254,7 +254,10 @@ onMounted(async () => {
   let scope: string | null = null
   let mediaLoaded = false
   try {
-    if (telegram.active.value && telegram.status.value !== 'authenticated') return
+    if (telegram.active.value && telegram.status.value !== 'authenticated') {
+      creatorSession.invalidate()
+      return
+    }
     const creator = await creatorSession.load(5000)
     authenticated.value = true
     scope = typeof creator.id === 'string' && creator.id ? 'creator:' + creator.id : null
@@ -487,12 +490,14 @@ const payContact = ref('')
 const payContactError = ref('')
 const paymentNotice = ref('')
 const pendingOrder = ref<PaymentOrder | null>(null)
+const activeOrder = computed(() => pendingOrder.value && ['creating', 'pending', 'review'].includes(pendingOrder.value.status) ? pendingOrder.value : null)
 const hasPendingLink = computed(() => {
   const order = pendingOrder.value
   return !!order && order.status !== 'succeeded' && order.mode !== 'mock' && !!order.confirmation_url
 })
 const invoiceOpen = ref(false)
 const publicationTier = ref<PublicationTier>('standard')
+const displayedPublicationTier = computed(() => activeOrder.value?.publication_tier ?? publicationTier.value)
 let invoiceGeneration = 0
 let invoiceTimer: ReturnType<typeof setTimeout> | undefined
 const publicationOptions = computed<{ value: PublicationTier, label: string }[]>(() => {
@@ -515,7 +520,7 @@ watch(payment, config => {
   }
 }, { immediate: true })
 function selectPublicationTier(value: PublicationTier) {
-  if (paying.value || invoiceOpen.value) return
+  if (paying.value || invoiceOpen.value || activeOrder.value) return
   publicationTier.value = value
   payError.value = ''
   paymentNotice.value = ''
@@ -1313,10 +1318,10 @@ function confirmRecoveredMedia() {
                   <p aria-live="polite">Уточняем стоимость публикации…</p>
                 </template>
                 <template v-else-if="publicationAvailable && payment">
-                  <BaseSegmented v-if="publicationOptions.length > 1" class="tariff-segmented" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen" @update:model-value="selectPublicationTier" />
-                  <p v-if="publicationTier === 'premium'" class="demo-note">90 дней публикации · 3 платные правки уже включены</p>
-                  <p v-else-if="payment.premium_available" class="demo-note">30 дней публикации · правки приобретаются отдельно</p>
-                  <CheckoutSummary v-if="publicationPrice" class="publication-price" :amount="pendingOrder?.amount_minor ?? publicationPrice.amount_minor" :old-amount="pendingOrder ? pendingOrder.original_amount_minor : publicationPrice.old_amount_minor" :mode="pendingOrder?.mode ?? payment.mode" />
+                  <BaseSegmented v-if="publicationOptions.length > 1" class="tariff-segmented" :model-value="displayedPublicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen || !!activeOrder" @update:model-value="selectPublicationTier" />
+                  <p v-if="displayedPublicationTier === 'premium'" class="demo-note">90 дней публикации · 3 платные правки уже включены</p>
+                  <p v-else-if="payment.premium_available" class="demo-note">{{ payment.validity_days }} дней публикации · правки приобретаются отдельно</p>
+                  <CheckoutSummary v-if="publicationPrice" class="publication-price" :label="activeOrder?.label" :amount="activeOrder?.amount_minor ?? publicationPrice.amount_minor" :old-amount="activeOrder ? activeOrder.original_amount_minor : publicationPrice.old_amount_minor" :mode="activeOrder?.mode ?? payment.mode" />
                   <p v-if="telegramPaymentBlocked" class="demo-note">Оплата Telegram Stars пока недоступна.</p>
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
                   <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
@@ -1444,11 +1449,11 @@ function confirmRecoveredMedia() {
   --constructor-header-expanded:116px;
   --constructor-logo-expanded:112;--constructor-logo-compact:52;--constructor-logo-gap:14px;
   --constructor-header-height:var(--constructor-header-expanded);
-  --constructor-stage-indent:0px;
+  --constructor-stage-indent:max(calc(var(--constructor-logo-compact) * 1px + var(--constructor-logo-gap)),calc(var(--ui-control-height) + 8px));
   --constructor-header-motion:.15s ease-out;
   overflow-anchor:none;background-color:var(--page);transition:background-color .45s ease,--constructor-header-height var(--constructor-header-motion)
 }
-.occasion-constructor[data-header-compact=true]{--constructor-header-height:0px;--constructor-stage-indent:calc(var(--constructor-logo-compact) * 1px + var(--constructor-logo-gap))}
+.occasion-constructor[data-header-compact=true]{--constructor-header-height:0px}
 .occasion-constructor[data-motion-paused=true]{--constructor-header-motion:0s}
 .constructor-header{position:absolute;inset:0;z-index:1;pointer-events:none}
 .constructor-header :deep(.header-inner){width:100%;height:100%;min-height:0;padding:0}
@@ -1464,18 +1469,18 @@ function confirmRecoveredMedia() {
 }
 .constructor-header :deep(.brand-icon){--constructor-logo-size:calc(var(--constructor-logo-expanded) * 1px);width:var(--constructor-logo-size);height:var(--constructor-logo-size);flex-basis:var(--constructor-logo-size)}
 .constructor-header.site-header--minimal :deep(.header-account-link){
-  position:absolute;inset-inline-end:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
+  position:absolute;inset-inline-start:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
+  max-width:calc((100% - var(--constructor-logo-expanded) * 1px) / 2 - 6px);
   translate:0 -50%;pointer-events:auto;transition:opacity var(--constructor-header-motion),visibility var(--constructor-header-motion)
 }
 .occasion-constructor[data-header-compact=true] .constructor-header.site-header--minimal :deep(.header-account-link){opacity:0;visibility:hidden;pointer-events:none}
 .constructor-header :deep(.header-menu-toggle){
-  position:absolute;inset-inline-start:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
-  translate:0 -50%;pointer-events:auto;
+  position:absolute;inset-inline-end:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
+  translate:0 -50%;pointer-events:auto;transition:inset-block-start var(--constructor-header-motion);
 }
 .occasion-constructor[data-header-compact=true] .constructor-header :deep(.header-menu-toggle){
-  inset-inline-start:auto;inset-inline-end:0;inset-block-start:50%;
+  inset-block-start:50%;
 }
-.occasion-constructor[data-header-compact=true] .constructor-progress{padding-inline-end:calc(var(--ui-control-height) + 8px)}
 @media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}.occasion-constructor .constructor-header :deep(.brand){animation:none}}
 .constructor-grid{--constructor-panel-padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
 .constructor-panel{min-width:0;padding:var(--constructor-panel-padding,0px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--surface-shadow)}
@@ -1498,7 +1503,7 @@ function confirmRecoveredMedia() {
 .publication-checkout{display:grid;gap:12px}
 .tariff-segmented{width:100%}
 #constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
-.constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline-start:var(--constructor-stage-indent);transition:padding-inline-start var(--constructor-header-motion)}
+.constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline:var(--constructor-stage-indent)}
 .constructor-progress::before,.constructor-header::before{
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
   background:var(--page);box-shadow:0 0 0 100vmax var(--page);clip-path:inset(0 -100vmax)
