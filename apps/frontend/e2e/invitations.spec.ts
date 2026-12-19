@@ -49,7 +49,7 @@ test('creator saves, edits and publishes invitation; recipient replies and owner
   expect((await page.request.delete('/api/media/' + asset.id, { headers: { Origin: baseURL } })).status()).toBe(409)
   await page.reload()
   await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
-  await page.getByRole('button', { name: 'Оплатить', exact: true }).click()
+  await page.getByRole('button', { name: 'Перейти к оплате', exact: true }).click()
   await page.getByRole('button', { name: 'Подтвердить тестовую оплату' }).click()
   await expect(page.getByText('Открытка опубликована.')).toBeVisible()
   const published = ((await (await page.request.get('/api/invitations')).json()) as Invitation[])[0]!

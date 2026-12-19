@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
-import { clearCreatorRecovery } from '#shared/utils/draft-storage'
 import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseLoader from '~/components/ui/BaseLoader.vue'
 import BaseButton from '~/components/ui/BaseButton.vue'
@@ -10,11 +9,13 @@ import CommunityAccount from '~/components/preview/CommunityAccount.vue'
 import SiteHeader from '~/components/layout/SiteHeader.vue'
 import MediaLibrary from '~/components/preview/MediaLibrary.vue'
 import InvitationLibrary from '~/components/preview/InvitationLibrary.vue'
+import PersonalPresets from '~/components/preview/PersonalPresets.vue'
+import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 
-interface Creator { id: string, display_name: string, username: string | null, telegram_linked: boolean }
 const telegram = useTelegram()
 function reloadMiniApp() { window.location.reload() }
-const creator = ref<Creator | null>(null)
+const session = useCreatorSession()
+const { creator, loggingOut } = session
 const notifications = ref<boolean | null>(null)
 const notificationBusy = ref(false)
 const identityRequest = { retry: 0, timeout: 10000 } as const
@@ -50,6 +51,12 @@ const login = useTelegramLogin()
 const { link, waiting } = login
 const route = useRoute()
 const router = useRouter()
+const accountOptions = [{ value: 'cards', label: 'Открытки' }, { value: 'purchases', label: 'Покупки' }, { value: 'templates', label: 'Шаблоны' }] as const
+type AccountView = typeof accountOptions[number]['value']
+const accountView = computed<AccountView>({
+  get: () => route.query.section === 'purchases' || route.query.section === 'templates' ? route.query.section : 'cards',
+  set: section => { void router.replace({ query: { ...route.query, section: section === 'cards' ? undefined : section } }) },
+})
 const paidOrderId = ref<string | null>(null)
 const paidNotice = ref('')
 const refreshRequest = { retry: 0, timeout: 15000 } as const
@@ -91,8 +98,8 @@ async function deleteAccount() {
   deleting.value = true; error.value = ''
   try {
     await $fetch('/api/identity/account', { method: 'DELETE', body: { confirm: 'DELETE' } })
-    if (creator.value) clearCreatorRecovery(creator.value.id)
-    creator.value = null; deleteDialog.value = false; confirmation.value = ''; deleted.value = true
+    session.clear()
+    deleteDialog.value = false; confirmation.value = ''; deleted.value = true
   } catch (err) {
     const status = (err as { statusCode?: number }).statusCode
     error.value = status === 409 ? 'Сначала завершите сверку незаконченных платежей через поддержку.' : 'Не удалось удалить аккаунт. Попробуйте снова.'
@@ -101,11 +108,10 @@ async function deleteAccount() {
 let disposed = false
 async function load() {
   try {
-    creator.value = await $fetch<Creator>('/api/identity/me', identityRequest)
+    await session.load()
     identityUnavailable.value = false
-    if (creator.value.telegram_linked !== false) await loadNotifications()
+    if (creator.value && creator.value.telegram_linked !== false) await loadNotifications()
   } catch (caught) {
-    creator.value = null
     if (telegram.active.value) telegram.status.value = 'error'
     else if (statusOf(caught) !== 401) {
       identityUnavailable.value = true
@@ -167,12 +173,9 @@ async function begin() {
 }
 async function logout() {
   try {
-    await $fetch('/api/identity/logout', { ...identityRequest, method: 'POST' })
-    if (creator.value) clearCreatorRecovery(creator.value.id)
-    creator.value = null
+    await session.logout()
     login.stopPolling()
     login.forgetLogin()
-    if (telegram.active.value) telegram.status.value = 'error'
   } catch { error.value = 'Не удалось выйти.' }
 }
 onMounted(async () => {
@@ -212,7 +215,7 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
         <template v-else-if="creator">
           <p>Здравствуйте, {{ creator.display_name }}!</p>
           <NuxtLink to="/constructor" class="ui-button ui-button--primary">Создать открытку</NuxtLink>
-          <BaseButton variant="secondary" @click="logout">Выйти из аккаунта</BaseButton>
+          <BaseButton variant="secondary" :loading="loggingOut" @click="logout">Выйти из аккаунта</BaseButton>
         </template>
         <form v-else-if="reviewMode" class="editor-content" @submit.prevent="signInForReview">
           <label class="field">
@@ -238,19 +241,24 @@ useHead({ title: 'Личный кабинет', meta: [{ name: 'robots', content
           <BaseButton :variant="waiting ? 'secondary' : 'primary'" @click="begin">{{ waiting ? 'Новый запрос' : 'Войти через Telegram' }}</BaseButton>
         </template>
         <BaseNotice v-else kind="info">Telegram-вход пока не настроен. Конструктор доступен без регистрации.</BaseNotice>
-        <NuxtLink to="/constructor" class="ui-button ui-button--secondary account-constructor-link">К конструктору</NuxtLink>
+        <NuxtLink v-if="!creator" to="/constructor" class="ui-button ui-button--secondary account-constructor-link">К конструктору</NuxtLink>
       </section>
+    <BaseSegmented v-if="creator" v-model="accountView" :options="[...accountOptions]" label="Раздел личного кабинета" block />
     <BaseNotice v-if="paidNotice" kind="info">{{ paidNotice }}</BaseNotice>
-    <InvitationLibrary v-if="creator" :telegram-linked="creator.telegram_linked !== false" :highlight-order="paidOrderId" />
-    <MediaLibrary v-if="creator && branding.mediaEnabled" />
-    <CommunityAccount v-if="creator" />
-    <section v-if="creator" class="editor-panel editor-content"><h2>Поддержка</h2><p>Создавайте обращения и получайте ответы в личном кабинете.</p><NuxtLink to="/support" class="ui-button ui-button--secondary">Мои обращения</NuxtLink></section>
-    <section v-if="creator && creator.telegram_linked !== false" class="editor-panel editor-content">
+    <InvitationLibrary v-if="creator" v-show="accountView !== 'templates'" :view="accountView === 'purchases' ? 'purchases' : 'cards'" :telegram-linked="creator.telegram_linked !== false" :highlight-order="paidOrderId" />
+    <section v-if="creator && accountView === 'templates'" class="editor-panel editor-content">
+      <h2>Мои шаблоны</h2>
+      <PersonalPresets />
+    </section>
+    <MediaLibrary v-if="creator && branding.mediaEnabled" v-show="accountView === 'cards'" />
+    <CommunityAccount v-if="creator" v-show="accountView === 'cards'" />
+    <section v-if="creator" v-show="accountView === 'cards'" class="editor-panel editor-content"><h2>Поддержка</h2><p>Создавайте обращения и получайте ответы в личном кабинете.</p><NuxtLink to="/support" class="ui-button ui-button--secondary">Мои обращения</NuxtLink></section>
+    <section v-if="creator && creator.telegram_linked !== false" v-show="accountView === 'cards'" class="editor-panel editor-content">
       <h2>Уведомления Telegram</h2>
       <p>Сообщения об оплате, открытии открытки, ответе получателя и сроке действия.</p>
       <BaseButton v-if="notifications !== null" variant="secondary" :disabled="notificationBusy" @click="toggleNotifications">{{ notifications ? 'Отключить уведомления' : 'Включить уведомления' }}</BaseButton>
     </section>
-    <section v-if="creator" class="editor-panel editor-content">
+    <section v-if="creator" v-show="accountView === 'cards'" class="editor-panel editor-content">
       <h2>Конфиденциальность</h2>
       <p>Удаление аккаунта закрывает все ссылки и удаляет личные послания, ответы, профиль и медиа. Финансовые записи без Telegram-профиля сохраняются для сверки.</p>
       <BaseButton variant="secondary" @click="confirmation = ''; deleteDialog = true">Удалить аккаунт</BaseButton>

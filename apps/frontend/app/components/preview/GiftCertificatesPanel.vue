@@ -5,7 +5,7 @@ import BaseDialog from '~/components/ui/BaseDialog.vue'
 import BaseNotice from '~/components/ui/BaseNotice.vue'
 import BaseCopyField from '~/components/ui/BaseCopyField.vue'
 import BasePagination from '~/components/ui/BasePagination.vue'
-import PriceAmount from '~/components/ui/PriceAmount.vue'
+import CheckoutSummary from '~/components/payment/CheckoutSummary.vue'
 import { paymentAmount, paymentLabels, type GiftCertificate, type PaymentConfig, type PaymentOrder } from '#shared/types/payments'
 import { paymentContactProblem } from '#shared/utils/payment-contact'
 import { hasPaymentVisit, markPaymentVisit } from '#shared/utils/payment-visit'
@@ -94,12 +94,12 @@ async function issue() {
       </template>
       <template v-if="buying && config">
         <h3>Сертификат на публикацию</h3>
-        <p>К оплате: <PriceAmount :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" strong /></p>
+        <CheckoutSummary :amount="config.tariff.amount_minor" :old-amount="config.tariff.old_amount_minor" :mode="config.mode" />
         <PaymentContactField v-if="config.mode === 'yookassa_live'" v-model="giftContact" :error="giftContactError" />
-        <BaseButton :loading="busy" :disabled="!canBuy" block @click="buy">Создать заказ</BaseButton>
+        <BaseButton :loading="busy" :disabled="!canBuy" block @click="buy">Перейти к оплате</BaseButton>
         <BaseButton variant="secondary" :disabled="busy" block @click="buying = false">Отмена</BaseButton>
       </template>
-      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" /><span>Купить сертификат · {{ paymentAmount(config.tariff.amount_minor, config.mode) }}</span></BaseButton>
+      <BaseButton v-else-if="config" :disabled="!canBuy || busy" block @click="buying = true"><Gift :size="17" aria-hidden="true" />Купить сертификат</BaseButton>
       <p v-if="!purchaseAvailable || !config?.available || paymentBlocked" class="demo-note">Покупка сейчас недоступна. Уже оплаченные сертификаты можно использовать.</p>
       <div class="gift-heading"><h3>Мои сертификаты</h3><BaseButton icon-only variant="secondary" :disabled="busy" title="Обновить сертификаты" aria-label="Обновить сертификаты" @click="load()"><RefreshCw :size="17" aria-hidden="true" /></BaseButton></div>
       <p v-if="loaded && !rows.length">Пока нет сертификатов.</p>

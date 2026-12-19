@@ -57,7 +57,7 @@ test('a published birthday gift keeps media on the chosen pages and receives a w
   await finishConstructorReview(page)
   await page.getByRole('button', { name: 'Сохранить открытку' }).click()
   await expect(page.getByText('Открытка сохранена.', { exact: true })).toBeVisible()
-  await page.getByRole('button', { name: /Оплатить публикацию/ }).click()
+  await page.getByRole('button', { name: 'Перейти к оплате', exact: true }).click()
   await page.getByRole('button', { name: 'Подтвердить тестовую оплату' }).click()
   const publishedLink = page.getByLabel('Ссылка на открытку')
   await expect(publishedLink).toHaveValue(/\/invite\/[A-Za-z0-9_-]{43}$/)

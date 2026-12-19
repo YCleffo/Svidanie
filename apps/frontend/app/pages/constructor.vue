@@ -32,8 +32,9 @@ import { defaultOpening, emptyCustomization, normalizeCustomization, openingErro
 import RecipientExperience from '~/components/preview/RecipientExperience.vue'
 import PhoneMockup from '~/components/preview/PhoneMockup.vue'
 import PriceAmount from '~/components/ui/PriceAmount.vue'
+import CheckoutSummary from '~/components/payment/CheckoutSummary.vue'
 import { animationLabels, cardColorVars, themeAllowed, themeLabels, themeOptions, vividTheme } from '#shared/types/catalog'
-import { paymentAmount, starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type PublicationTier } from '#shared/types/payments'
+import { starsPaymentConfig, type StarsConfig, type PaymentConfig, type PaymentOrder, type PublicationTier } from '#shared/types/payments'
 import type { TelegramLoginOutcome } from '~/composables/useTelegramLogin'
 import { formFingerprint } from '#shared/utils/form-state'
 import { DraftHistory } from '#shared/utils/draft-history'
@@ -48,6 +49,7 @@ const { categories, templates, draft, scenario, matching, selected, selectCatego
 const { branding } = useBranding()
 const motionPaused = useState('ambient-disabled', () => false)
 const route = useRoute()
+const creatorSession = useCreatorSession()
 const requestedAudience = route.query.recipient
 const audience = ref<'her' | 'him'>(requestedAudience === 'him' || (requestedAudience !== 'her' && route.query.category === 'february-23') ? 'him' : 'her')
 const mood = computed(() => occasionKind(draft.category, draft.icon))
@@ -76,17 +78,17 @@ const hydrated = ref(false)
 const previewDialog = useTemplateRef<HTMLDialogElement>('previewDialog')
 const previewBody = useTemplateRef<HTMLElement>('previewBody')
 const previewPanel = useTemplateRef<HTMLElement>('previewPanel')
-const stageAnchor = useTemplateRef<HTMLElement>('stageAnchor')
 const stageBar = useTemplateRef<HTMLElement>('stageBar')
 const headerCompact = ref(false)
-// При прокрутке от верха страницы шапка прячется: крупный логотип уезжает в маленький
-// логотип слева от закреплённой полосы этапов и слегка покачивается; у самого верха
-// шапка раскрывается обратно. Синхронизация идёт через rAF, чтобы не дёргать состояние на каждый scroll.
-const HEADER_COMPACT_SCROLL = 24
+const HEADER_COMPACT_SCROLL = 6
+let lastHeaderScroll = 0
 let headerScrollFrame = 0
 const syncHeaderCompact = () => {
   headerScrollFrame = 0
-  headerCompact.value = window.scrollY > HEADER_COMPACT_SCROLL
+  const y = Math.max(0, window.scrollY)
+  if (y > HEADER_COMPACT_SCROLL) headerCompact.value = true
+  else if (y === 0 && lastHeaderScroll > 0) headerCompact.value = false
+  lastHeaderScroll = y
 }
 const onHeaderScroll = () => {
   if (!headerScrollFrame) headerScrollFrame = requestAnimationFrame(syncHeaderCompact)
@@ -238,11 +240,12 @@ const pin = ref('')
 const opening = ref(defaultOpening())
 function applyPreset(value: VisualPreset) {
   const policy = selected.value?.content.background
-  if (value.template_id !== draft.templateId || saving.value || saved.value || creationKey.value || !policy || !themeAllowed(selected.value?.content.themes ?? [], value.theme) || !policy.effects.includes(value.background.effect) || value.background.density > policy.max_density || value.background.speed > policy.max_speed || value.background.opacity > policy.max_opacity) return
+  if (value.template_id !== draft.templateId || saving.value || saved.value || creationKey.value || !policy || !themeAllowed(selected.value?.content.themes ?? [], value.theme) || !policy.effects.includes(value.background.effect) || value.background.density > policy.max_density || value.background.speed > policy.max_speed || value.background.opacity > policy.max_opacity) return false
   draft.theme = value.theme
   draft.background = { ...value.background }
   opening.value = { ...opening.value, effect: value.opening_effect }
   backgroundView.value = 'effects'
+  return true
 }
 const openingIssue = computed(() => openingError(opening.value, opensAt.value, pin.value) || (scenario.value.mode === 'invitation' ? meetingPlanError(custom.value.meeting) : ''))
 watch(opening, value => { custom.value.opening = { ...value } }, { deep: true, immediate: true })
@@ -252,7 +255,7 @@ onMounted(async () => {
   let mediaLoaded = false
   try {
     if (telegram.active.value && telegram.status.value !== 'authenticated') return
-    const creator = await $fetch<{ id: string }>('/api/identity/me', { timeout: 5000, retry: 0 })
+    const creator = await creatorSession.load(5000)
     authenticated.value = true
     scope = typeof creator.id === 'string' && creator.id ? 'creator:' + creator.id : null
     try {
@@ -264,6 +267,13 @@ onMounted(async () => {
   } finally {
     if (!disposed) {
       await initializeDraft(scope, mediaLoaded)
+      if (authenticated.value && !draftStored.value && typeof route.query.preset === 'string') {
+        try {
+          const presets = await $fetch<VisualPreset[]>('/api/identity/presets', { retry: 0, timeout: 5000 })
+          const preset = presets.find(item => item.id === route.query.preset)
+          if (!preset || !applyPreset(preset)) draftNotice.value = 'Шаблон недоступен. Выберите оформление заново.'
+        } catch { draftNotice.value = 'Не удалось загрузить сохранённое оформление.' }
+      }
       hydrated.value = true
       if (draftStored.value && deviceWritable && !deviceStored.value) saveRecovery()
       if (creationKey.value && authenticated.value) void recoverCreation()
@@ -405,26 +415,43 @@ watch([mobile, previewOpen, step, motionPaused], ([smallScreen, opened, current,
   if (!smallScreen || opened || current === steps.length - 1 || paused) stopPreviewPulse()
 })
 let stepHistoryGuard = false
-watch(step, value => {
-  if (!import.meta.client) return
-  // Каждый этап начинается с верха страницы: никаких «скачков» к низу карточки.
+const constructorHistory = useRouter().options.history
+let stageScrollFrame = 0
+function resetStageScroll() {
+  if (headerScrollFrame) cancelAnimationFrame(headerScrollFrame)
+  headerScrollFrame = 0
+  lastHeaderScroll = 0
   window.scrollTo({ top: 0, behavior: 'instant' })
+}
+watch(step, value => {
+  if (!import.meta.client || !hydrated.value) return
+  resetStageScroll()
+  // The new stage may change the document height and the focused button after
+  // Vue renders. Keep the same compact header and settle at the start of the stage.
+  if (stageScrollFrame) cancelAnimationFrame(stageScrollFrame)
+  stageScrollFrame = requestAnimationFrame(() => {
+    stageScrollFrame = 0
+    resetStageScroll()
+  })
   if (stepHistoryGuard) {
     stepHistoryGuard = false
     return
   }
-  if (window.history.state?.constructorStep !== value) window.history.pushState({ ...window.history.state, constructorStep: value }, '')
+  if (constructorHistory.state.constructorStep !== value) constructorHistory.push(constructorHistory.location, { constructorStep: value })
 }, { flush: 'post' })
 function onConstructorPop(event: PopStateEvent) {
   const value = (event.state as { constructorStep?: number } | null)?.constructorStep
   if (typeof value === 'number' && value >= 0 && value < steps.length && value !== step.value) {
     stepHistoryGuard = true
+    if (previewOpen.value && value !== steps.length - 1) closePreview()
     step.value = value
   }
 }
+watch(hydrated, ready => {
+  if (ready && import.meta.client) constructorHistory.replace(constructorHistory.location, { constructorStep: step.value })
+}, { flush: 'post' })
 onMounted(() => {
   if (!import.meta.client) return
-  window.history.replaceState({ ...window.history.state, constructorStep: step.value }, '')
   window.addEventListener('popstate', onConstructorPop)
 })
 onBeforeUnmount(() => {
@@ -724,7 +751,7 @@ async function beginSignIn() {
 async function completeSignIn() {
   let creatorId = ''
   try {
-    const creator = await $fetch<{ id: string }>('/api/identity/me', { timeout: 5000, retry: 0 })
+    const creator = await creatorSession.load(5000)
     if (typeof creator.id === 'string') creatorId = creator.id
   } catch { /* keep dialog retryable */ }
   if (!creatorId) {
@@ -788,8 +815,8 @@ function continueEditing() {
 
 // Guests recover in the same tab. Verified creators also keep a device draft.
 // Never serialize PIN answers, credentials, Blob URLs or local file contents.
-const entry = JSON.stringify([route.query.category ?? null, route.query.template ?? null, route.query.recipient ?? null])
-const explicitEntry = route.query.category !== undefined || route.query.template !== undefined || route.query.recipient !== undefined
+const entry = JSON.stringify([route.query.category ?? null, route.query.template ?? null, route.query.recipient ?? null, ...(route.query.preset === undefined ? [] : [route.query.preset])])
+const explicitEntry = route.query.category !== undefined || route.query.template !== undefined || route.query.recipient !== undefined || route.query.preset !== undefined
 const draftNotice = ref('')
 const draftStored = ref(false)
 const lostMedia = ref(false)
@@ -1166,6 +1193,7 @@ onMounted(() => {
 onBeforeUnmount(() => {
   window.removeEventListener('scroll', onHeaderScroll)
   if (headerScrollFrame) cancelAnimationFrame(headerScrollFrame)
+  if (stageScrollFrame) cancelAnimationFrame(stageScrollFrame)
   disposed = true
   invoiceGeneration++
   clearInvoiceTimer()
@@ -1204,7 +1232,6 @@ function confirmRecoveredMedia() {
         <li v-for="(label, index) in steps" :key="label" :aria-current="step === index ? 'step' : undefined">{{ label }}</li>
       </ol>
     </div>
-    <div ref="stageAnchor" class="constructor-stage-anchor" aria-hidden="true" />
     <BaseNotice v-if="draftNotice" kind="info" dismissible @dismiss="draftNotice = ''">{{ draftNotice }}</BaseNotice>
     <BaseNotice v-if="creationKey && !saved && step !== steps.length - 1" kind="info">
       <p>Проверьте предыдущее сохранение.</p>
@@ -1289,14 +1316,12 @@ function confirmRecoveredMedia() {
                   <BaseSegmented v-if="publicationOptions.length > 1" class="tariff-segmented" :model-value="publicationTier" :options="publicationOptions" label="Тариф публикации" :disabled="paying || invoiceOpen" @update:model-value="selectPublicationTier" />
                   <p v-if="publicationTier === 'premium'" class="demo-note">90 дней публикации · 3 платные правки уже включены</p>
                   <p v-else-if="payment.premium_available" class="demo-note">30 дней публикации · правки приобретаются отдельно</p>
-                  <p v-if="publicationPrice" class="publication-price constructor-final-price">
-                    <PriceAmount :amount="publicationPrice.amount_minor" :old-amount="publicationPrice.old_amount_minor" :mode="payment.mode" strong />
-                  </p>
+                  <CheckoutSummary v-if="publicationPrice" class="publication-price" :amount="pendingOrder?.amount_minor ?? publicationPrice.amount_minor" :old-amount="pendingOrder ? pendingOrder.original_amount_minor : publicationPrice.old_amount_minor" :mode="pendingOrder?.mode ?? payment.mode" />
                   <p v-if="telegramPaymentBlocked" class="demo-note">Оплата Telegram Stars пока недоступна.</p>
                   <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
                   <PaymentContactField v-if="payment.mode === 'yookassa_live'" v-model="payContact" :error="payContactError" />
                   <BaseButton v-if="!activeMockOrder && !hasPendingLink" block :loading="paying || invoiceOpen" :disabled="paying || invoiceOpen || telegramPaymentBlocked || !selectedPublicationAvailable || !publicationPrice || payment.mode === 'disabled'" @click="payPublication">
-                    <span>{{ publicationTier === 'premium' ? 'Оплатить Premium' : 'Оплатить публикацию' }}<template v-if="publicationPrice && !telegramPaymentBlocked && payment.mode !== 'disabled'"> · {{ paymentAmount(publicationPrice.amount_minor, payment.mode) }}</template></span>
+                    Перейти к оплате
                   </BaseButton>
                   <template v-if="activeMockOrder">
                     <BaseNotice kind="info">Тестовый заказ. Деньги не списываются.</BaseNotice>
@@ -1330,7 +1355,6 @@ function confirmRecoveredMedia() {
                 </template>
                 <BaseNotice v-else-if="paymentStatus === 'error' || payment?.mode === 'disabled'" kind="info">Оплата временно недоступна. Открытка сохранена в «Мои открытки» — к ней можно вернуться позже.</BaseNotice>
                 <BaseNotice v-else kind="info">Актуальная стоимость будет показана перед оплатой.</BaseNotice>
-                <p class="publication-checkout-lead">Остался один шаг — оплата публикации.</p>
               </div>
               <NuxtLink to="/account" class="ui-button ui-button--secondary ui-button--block">Мои открытки</NuxtLink>
             </template>
@@ -1421,13 +1445,14 @@ function confirmRecoveredMedia() {
   --constructor-logo-expanded:112;--constructor-logo-compact:52;--constructor-logo-gap:14px;
   --constructor-header-height:var(--constructor-header-expanded);
   --constructor-stage-indent:0px;
-  --constructor-header-motion:.36s cubic-bezier(.4,0,.2,1);
+  --constructor-header-motion:.15s ease-out;
   overflow-anchor:none;background-color:var(--page);transition:background-color .45s ease,--constructor-header-height var(--constructor-header-motion)
 }
 .occasion-constructor[data-header-compact=true]{--constructor-header-height:0px;--constructor-stage-indent:calc(var(--constructor-logo-compact) * 1px + var(--constructor-logo-gap))}
 .occasion-constructor[data-motion-paused=true]{--constructor-header-motion:0s}
 .constructor-header{position:absolute;inset:0;z-index:1;pointer-events:none}
 .constructor-header :deep(.header-inner){width:100%;height:100%;min-height:0;padding:0}
+.constructor-header :deep(dialog){pointer-events:auto}
 .constructor-header :deep(.brand){
   position:absolute;inset-inline-start:50%;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
   width:max-content;pointer-events:auto;translate:-50% -50%;scale:1;
@@ -1435,24 +1460,22 @@ function confirmRecoveredMedia() {
 }
 .occasion-constructor[data-header-compact=true] .constructor-header :deep(.brand){
   inset-inline-start:calc(var(--constructor-logo-compact) * .5px);inset-block-start:50%;
-  scale:calc(var(--constructor-logo-compact) / var(--constructor-logo-expanded));
-  animation:constructor-brand-sway 3.6s ease-in-out infinite
+  scale:calc(var(--constructor-logo-compact) / var(--constructor-logo-expanded))
 }
-/* Компактный логотип слегка раскачивается из стороны в сторону с затуханием и затихает до конца цикла. */
-@keyframes constructor-brand-sway{
-  0%,70%,100%{rotate:0deg}
-  12%{rotate:6deg}
-  26%{rotate:-4.6deg}
-  40%{rotate:3.2deg}
-  55%{rotate:-2deg}
-}
-.occasion-constructor[data-motion-paused=true] .constructor-header :deep(.brand){animation:none}
 .constructor-header :deep(.brand-icon){--constructor-logo-size:calc(var(--constructor-logo-expanded) * 1px);width:var(--constructor-logo-size);height:var(--constructor-logo-size);flex-basis:var(--constructor-logo-size)}
 .constructor-header.site-header--minimal :deep(.header-account-link){
   position:absolute;inset-inline-end:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
   translate:0 -50%;pointer-events:auto;transition:opacity var(--constructor-header-motion),visibility var(--constructor-header-motion)
 }
 .occasion-constructor[data-header-compact=true] .constructor-header.site-header--minimal :deep(.header-account-link){opacity:0;visibility:hidden;pointer-events:none}
+.constructor-header :deep(.header-menu-toggle){
+  position:absolute;inset-inline-start:0;inset-block-start:calc(2px + var(--constructor-logo-expanded) * .5px - var(--constructor-header-expanded));
+  translate:0 -50%;pointer-events:auto;
+}
+.occasion-constructor[data-header-compact=true] .constructor-header :deep(.header-menu-toggle){
+  inset-inline-start:auto;inset-inline-end:0;inset-block-start:50%;
+}
+.occasion-constructor[data-header-compact=true] .constructor-progress{padding-inline-end:calc(var(--ui-control-height) + 8px)}
 @media(prefers-reduced-motion:reduce){.occasion-constructor{--constructor-header-motion:0s;transition:none}.occasion-constructor .constructor-header :deep(.brand){animation:none}}
 .constructor-grid{--constructor-panel-padding:22px;display:grid;grid-template-columns:minmax(0,1fr);gap:18px;align-items:start}
 .constructor-panel{min-width:0;padding:var(--constructor-panel-padding,0px);border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);box-shadow:var(--surface-shadow)}
@@ -1473,10 +1496,8 @@ function confirmRecoveredMedia() {
   padding-block-start:var(--constructor-header-expanded)
 }
 .publication-checkout{display:grid;gap:12px}
-.publication-checkout-lead{margin:0;color:var(--muted)}
 .tariff-segmented{width:100%}
 #constructor-editor :deep(:focus){scroll-margin-block-start:calc(var(--constructor-top) + var(--constructor-progress-height,64px) + 8px)}
-.constructor-stage-anchor{scroll-margin-block-start:calc(var(--constructor-safe-top) + var(--constructor-progress-height,64px) + 10px)}
 .constructor-progress{position:sticky;inset-block-start:var(--constructor-top);z-index:5;display:grid;grid-template-rows:30px auto;align-items:center;gap:3px;margin-block-end:10px;padding-block:9px 13px;padding-inline-start:var(--constructor-stage-indent);transition:padding-inline-start var(--constructor-header-motion)}
 .constructor-progress::before,.constructor-header::before{
   content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;

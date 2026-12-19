@@ -1,4 +1,37 @@
 import { expect, test } from '@playwright/test'
+import { loginMiniApp } from './helpers/auth'
+
+test('site menu gives the author access to purchases, saved templates and logout', async ({ page, baseURL }) => {
+  const token = process.env.TELEGRAM_BOT_TOKEN
+  test.skip(process.env.IDENTITY_TEST_PROJECT !== 'svidanie-ci' || token !== 'synthetic-test-token', 'Requires isolated synthetic identity')
+  if (!baseURL || !token) throw new Error('Missing isolated identity settings')
+  await loginMiniApp(page.request, { Origin: baseURL }, token, { id: Date.now(), first_name: 'Пользователь меню' })
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.goto('/constructor?category=meeting')
+  await page.getByRole('button', { name: 'Мои шаблоны', exact: true }).click()
+  const preset = page.getByRole('dialog', { name: 'Мои шаблоны' })
+  await preset.getByLabel('Название шаблона').fill('Моё оформление')
+  await preset.getByRole('button', { name: 'Сохранить текущее оформление' }).click()
+  await expect(preset.getByText('Шаблон сохранён.')).toBeVisible()
+  await preset.getByRole('button', { name: 'Закрыть' }).click()
+  await page.evaluate(() => window.scrollTo(0, 300))
+  await expect(page.locator('.occasion-constructor')).toHaveAttribute('data-header-compact', 'true')
+  const menuButton = page.getByRole('button', { name: 'Меню сайта' })
+  const menu = page.getByRole('dialog', { name: 'Меню сайта' })
+  await menuButton.click()
+  await expect(menu.getByText('Пользователь меню')).toBeVisible()
+  await menu.getByRole('link', { name: 'История покупок' }).click()
+  await expect(page.getByRole('heading', { name: 'История покупок' })).toBeVisible()
+  await expect(page.getByText('У вас пока нет покупок.')).toBeVisible()
+  await page.getByRole('radio', { name: 'Шаблоны', exact: true }).check()
+  await expect(page.getByText('Моё оформление')).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Открыть в конструкторе' })).toHaveAttribute('href', /\/constructor\?template=.*&preset=/)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
+  await page.getByRole('button', { name: 'Меню сайта' }).click()
+  await menu.getByRole('button', { name: 'Выйти из аккаунта' }).click()
+  await expect(page.getByRole('button', { name: 'Войти через Telegram', exact: true })).toBeVisible()
+  expect((await page.request.get('/api/identity/me')).status()).toBe(401)
+})
 
 test('minimal header opens the account from landing and constructor', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 844 })

@@ -22,7 +22,8 @@ import { themeLabels } from '#shared/types/catalog'
 import BaseField from '~/components/ui/BaseField.vue'
 import BaseSegmented from '~/components/ui/BaseSegmented.vue'
 import GiftCertificatesPanel from './GiftCertificatesPanel.vue'
-import PriceAmount from '~/components/ui/PriceAmount.vue'
+import CheckoutSummary from '~/components/payment/CheckoutSummary.vue'
+import BasePagination from '~/components/ui/BasePagination.vue'
 import { paymentLabels, paymentAmount, starsPaymentConfig, type PublicationTier, type PromoQuote, type StarsConfig, type PaymentConfig, type PaymentOrder, type AddonTariff } from '#shared/types/payments'
 import { paymentContactProblem } from '#shared/utils/payment-contact'
 import { hasPaymentVisit, markPaymentVisit } from '#shared/utils/payment-visit'
@@ -35,7 +36,7 @@ import ExtraPagesEditor from './ExtraPagesEditor.vue'
 import GiftPlanEditor from './GiftPlanEditor.vue'
 import { choiceFields, emptyCustomization, giftKinds, normalizeCustomization, openingError, meetingPlanError, keepPagePhotos, messageAttachments } from '#shared/utils/recipient-flow'
 
-const props = defineProps<{ telegramLinked: boolean, highlightOrder?: string | null }>()
+const props = defineProps<{ telegramLinked: boolean, highlightOrder?: string | null, view?: 'cards' | 'purchases' }>()
 const { displayName } = useBranding()
 const telegram = useTelegram()
 const sharing = ref(false)
@@ -134,6 +135,13 @@ const rows = ref<Invitation[]>([])
 const paymentConfig = ref<PaymentConfig | null>(null)
 const telegramPaymentBlocked = computed(() => telegram.active.value && (telegram.status.value !== 'authenticated' || (paymentConfig.value?.mode !== 'mock' && (paymentConfig.value?.mode !== 'telegram_stars' || !webapp()?.openInvoice))))
 const orders = ref<PaymentOrder[]>([])
+const orderOffset = ref(0)
+const orderLimit = ref(15)
+const orderedHistory = computed(() => [...orders.value].sort((a, b) => b.created_at.localeCompare(a.created_at)))
+const visibleOrders = computed(() => orderedHistory.value.slice(orderOffset.value, orderOffset.value + orderLimit.value))
+watch(() => orders.value.length, total => {
+  orderOffset.value = Math.min(orderOffset.value, Math.max(0, Math.ceil(total / orderLimit.value) - 1) * orderLimit.value)
+})
 const invoiceOpen = ref(false)
 const paymentSyncing = ref(false)
 const paymentNotice = ref('')
@@ -521,9 +529,10 @@ async function copy(row: Invitation) {
       <p v-else>Приглашение недоступно для отправки.</p>
     </BaseDialog>
     <CelebrationBurst :trigger="burst" fountain />
-    <h2>Мои открытки</h2>
+    <h2>{{ view === 'purchases' ? 'История покупок' : 'Мои открытки' }}</h2>
     <BaseNotice v-if="error" kind="error">{{ error }}</BaseNotice>
     <GiftCertificatesPanel :config="paymentConfig" :orders="orders" :disabled="paymentLocked" :payment-blocked="telegramPaymentBlocked" :telegram="telegram.active.value" @changed="refreshGifts" @refresh="refreshPayment" @stars="openStarsInvoice" @simulate="simulatePayment" />
+    <div v-show="view !== 'purchases'" class="editor-content">
     <BaseNotice v-if="paymentConfig?.mode === 'yookassa_test'" kind="info">Тестовая оплата ЮKassa. Используйте только тестовую карту, реальные деньги не списываются.</BaseNotice>
     <BaseNotice v-if="paymentNotice" kind="info">{{ paymentNotice }}</BaseNotice>
     <BaseNotice v-if="invoiceOpen" kind="info">Счёт открыт в Telegram. Дождитесь закрытия окна оплаты.</BaseNotice>
@@ -547,7 +556,7 @@ async function copy(row: Invitation) {
             <template v-if="row.status === 'draft'">
         <template v-if="!activeOrder(row.id)">
           <BaseButton variant="secondary" :disabled="busy || invoiceOpen || paymentSyncing" @click="edit(row)">Редактировать открытку</BaseButton>
-          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)"><span>{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}<template v-if="paymentConfig?.available && !paymentConfig.premium_available && !telegramPaymentBlocked"> · {{ paymentAmount(paymentConfig.tariff.amount_minor, paymentConfig.mode) }}</template></span></BaseButton>
+          <BaseButton :disabled="telegramPaymentBlocked || paymentLocked || editing?.id === row.id || !publicationAvailable" @click="publish(row)">{{ paymentConfig?.premium_available ? 'Выбрать тариф' : 'Оплатить публикацию' }}</BaseButton>
           <BaseButton variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="showRedeem(row)">Использовать подарочный сертификат</BaseButton>
           <p v-if="telegramPaymentBlocked">Оплата Telegram Stars пока недоступна.</p><p v-else-if="paymentConfig && !publicationAvailable">Оплата пока недоступна.</p>
         </template>
@@ -571,7 +580,7 @@ async function copy(row: Invitation) {
         <BaseButton v-if="row.edit_credits > 0 && !expired(row)" variant="secondary" :disabled="busy || row.pending_payment" @click="edit(row)">Редактировать опубликованную открытку</BaseButton>
         <p v-if="telegramPaymentBlocked || paymentConfig?.mode === 'disabled'">Дополнительные услуги пока недоступны.</p>
         <div v-else-if="paymentConfig && !row.pending_payment" class="ui-action-group">
-          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)"><span>{{ addon.label }} · {{ paymentAmount(addon.amount_minor, paymentConfig.mode) }}</span></BaseButton>
+          <BaseButton v-for="addon in paymentConfig.addons.filter(a => a.enabled && (a.extension_days > 0 || !expired(row)))" :key="addon.product" variant="secondary" :disabled="paymentLocked || editing?.id === row.id" @click="buyAddon(row, addon)">{{ addon.label }}</BaseButton>
         </div>
         <template v-for="order in addonOrders(row)" :key="order.id">
           <p>{{ order.label }} · {{ paymentLabels[order.status] }} · {{ paymentAmount(order.amount_minor, order.mode) }}</p>
@@ -613,7 +622,17 @@ async function copy(row: Invitation) {
         <BaseButton type="submit" :disabled="busy || invoiceOpen || paymentSyncing">Сохранить изменения</BaseButton><BaseButton variant="secondary" @click="editing = null">Отмена</BaseButton>
       </form>
     </article>
-    <section v-if="orders.length" class="editor-content"><h3>История платежей</h3><p v-for="order in orders" :key="order.id">{{ order.label }} · {{ paymentAmount(order.amount_minor, order.mode) }} · {{ paymentLabels[order.status] }} · {{ order.mode }}</p></section>
+    </div>
+    <section v-show="view === 'purchases'" class="editor-content" aria-label="История покупок">
+      <BaseButton v-if="!ordersVerified" variant="secondary" :loading="paymentSyncing" block @click="syncPaymentState">Обновить историю</BaseButton>
+      <p v-else-if="!orders.length">У вас пока нет покупок.</p>
+      <div v-for="order in visibleOrders" :key="order.id" class="purchase-history-row">
+        <div><strong>{{ order.label }}</strong><small>{{ new Date(order.created_at).toLocaleDateString('ru-RU') }} · {{ paymentLabels[order.status] }}</small></div>
+        <strong>{{ paymentAmount(order.amount_minor, order.mode) }}</strong>
+      </div>
+      <BasePagination :total="orders.length" :offset="orderOffset" :limit="orderLimit" @change="({ offset, limit }) => { orderOffset = offset; orderLimit = limit }" />
+      <p v-if="paymentPending" class="demo-note">Незавершённые заказы можно проверить в разделе «Мои открытки».</p>
+    </section>
     <BaseDialog v-model="redeemOpen" title="Подарочный сертификат" :close-disabled="busy">
       <p>Сертификат опубликует эту открытку. Код можно использовать только один раз.</p>
       <BaseField v-model="giftCode" label="Подарочный код" :max-length="43" :disabled="busy" autocomplete="off" />
@@ -628,19 +647,24 @@ async function copy(row: Invitation) {
         <p v-if="publicationTier === 'premium'">90 дней публикации · 3 платные правки уже включены</p>
         <p v-else>30 дней публикации · правки приобретаются отдельно</p>
       </template>
-      <p v-if="paymentConfig && checkoutPrice">{{ checkoutPrice.label }} · <template v-if="promoQuote && !checkoutAddon"><s>{{ paymentAmount(promoQuote.original_amount_minor, paymentConfig.mode) }}</s> <strong>{{ paymentAmount(promoQuote.amount_minor, paymentConfig.mode) }}</strong></template><PriceAmount v-else :amount="checkoutPrice.amount_minor" :old-amount="checkoutPrice.old_amount_minor" :mode="paymentConfig.mode" strong /></p>
+      <CheckoutSummary v-if="paymentConfig && checkoutPrice" :label="checkoutPrice.label" :amount="promoQuote && !checkoutAddon ? promoQuote.amount_minor : checkoutPrice.amount_minor" :old-amount="promoQuote && !checkoutAddon ? promoQuote.original_amount_minor : checkoutPrice.old_amount_minor" :mode="paymentConfig.mode" />
       <template v-if="!checkoutAddon">
         <BaseField v-model="promoInput" label="Промокод" :max-length="32" :disabled="promoBusy || busy" autocomplete="off" />
         <BaseButton v-if="!promoQuote" variant="secondary" :loading="promoBusy" :disabled="!normalizedPromo || !/^[A-Z0-9][A-Z0-9_-]{2,31}$/.test(normalizedPromo)" @click="applyPromo">Применить</BaseButton>
         <BaseNotice v-if="promoError" kind="error">{{ promoError }}</BaseNotice>
         <BaseButton v-if="normalizedPromo" variant="ghost" :disabled="promoBusy" @click="resetPromo">Без промокода</BaseButton>
         <p v-if="promoQuote" class="demo-note">Скидка подтверждена сервером. Цена будет повторно проверена при создании заказа.</p>
-      </template><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ publicationTier === 'premium' ? 90 : (paymentConfig?.validity_days ?? 30) }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><PaymentContactField v-if="paymentConfig?.mode === 'yookassa_live'" v-model="checkoutContact" :error="checkoutContactError" /><BaseButton :loading="busy" :disabled="paymentLocked || promoBusy || (!checkoutAddon && (!promoValid || !selectedPublicationAvailable))" @click="startPayment">Оплатить</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
+      </template><p v-if="checkoutAddon">Правок: {{ checkoutAddon.edit_credits }}. <template v-if="checkoutAddon.extension_days">Продление на {{ checkoutAddon.extension_days }} дней с конца текущего срока или с момента оплаты, если срок истёк.</template></p><p v-else>После подтверждения оплаты ссылка будет действовать {{ publicationTier === 'premium' ? 90 : (paymentConfig?.validity_days ?? 30) }} дней.</p><p class="demo-note"><NuxtLink to="/offer" target="_blank" rel="noopener">Условия публикации и возврата</NuxtLink> · <NuxtLink to="/privacy" target="_blank" rel="noopener">Конфиденциальность</NuxtLink></p><PaymentContactField v-if="paymentConfig?.mode === 'yookassa_live'" v-model="checkoutContact" :error="checkoutContactError" /><BaseButton :loading="busy" :disabled="paymentLocked || promoBusy || (!checkoutAddon && (!promoValid || !selectedPublicationAvailable))" @click="startPayment">Перейти к оплате</BaseButton><BaseButton variant="secondary" @click="checkoutDialog = false">Отмена</BaseButton></BaseDialog>
     <BaseDialog v-model="dialog" title="Подтвердите действие"><p>{{ confirm?.operation === 'revoke' ? 'Получатель больше не сможет открыть ссылку.' : 'Открытка и её ответ будут удалены.' }}</p><BaseButton :loading="busy" @click="execute">Подтвердить</BaseButton><BaseButton variant="secondary" @click="dialog = false">Отмена</BaseButton></BaseDialog>
   </section>
 </template>
 <style scoped>
 .share-social-preview{border:1px solid var(--line,#e6dce1);border-radius:16px;overflow:hidden;background:#fff;color:#352630}.share-social-preview img{width:100%;height:auto;display:block}.share-social-preview>div{padding:12px;display:grid;gap:5px}.share-social-preview small{color:#a8295e;font-size:.75rem}.share-social-preview strong{font-weight:800}.share-social-preview p,.share-note{font-size:.85rem;color:#756570}.share-message-preview{padding:14px;border-radius:14px;background:#faeff3;display:grid;gap:8px}.share-message-preview a{color:#a8295e;text-decoration:underline;font-weight:750}.share-dialog{width:min(860px,calc(100% - 24px))}.share-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;align-items:start}.share-compose,.share-preview{display:grid;gap:12px;min-width:0}.share-count{color:var(--muted);text-align:right;margin-top:-8px}.share-message-preview p{white-space:pre-wrap;overflow-wrap:anywhere}.share-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.share-actions>.ui-button--block{grid-column:1/-1}.share-compose textarea{resize:vertical;min-height:110px}@media(max-width:640px){.share-layout{grid-template-columns:minmax(0,1fr);gap:16px}}
 .payment-actions{display:flex;flex-wrap:wrap;gap:8px}.payment-actions>*{flex:1 1 180px}
+.purchase-history-row{display:flex;align-items:start;justify-content:space-between;flex-wrap:wrap;gap:6px 16px;padding:12px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+.purchase-history-row:last-of-type{border-bottom:0}
+.purchase-history-row>div{display:grid;gap:3px;min-width:0}
+.purchase-history-row small{color:var(--muted)}
+.purchase-history-row>strong{margin-inline-start:auto}
 .invitation-highlight{box-shadow:0 0 0 3px color-mix(in srgb, var(--brand-primary) 40%, transparent);border-radius:12px}
 </style>

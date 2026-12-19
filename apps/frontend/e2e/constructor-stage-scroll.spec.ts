@@ -108,10 +108,10 @@ for (const width of [320, 1280]) {
     await expect.poll(async () => (await shell.boundingBox())!.height).toBe(mainHeight)
     await page.evaluate(() => window.scrollTo(0, 0))
     await expectExpandedLogoAndBar()
-    // Docking again restarts the idle sway of the compact logo.
+    // The compact logo stays still after the short transition.
     await page.evaluate(() => window.scrollTo(0, 480))
-    await expect.poll(() => brand.evaluate(el => el.getAnimations().some(animation => animation.constructor.name === 'CSSAnimation' && animation.playState === 'running'))).toBe(true)
     await expectDockedLogoAndBar()
+    expect(await brand.evaluate(el => el.getAnimations().some(animation => animation.constructor.name === 'CSSAnimation'))).toBe(false)
     await expect(bar.locator('[aria-current=step]')).toHaveText('Оформление')
     if (width >= 760) {
       const preview = page.locator('#recipient-preview')
@@ -123,6 +123,7 @@ for (const width of [320, 1280]) {
     }
     await editor.getByRole('button', { name: 'Далее', exact: true }).click()
     await expect(bar.locator('[aria-current=step]')).toHaveText('Послание')
+    await expectDockedLogoAndBar()
     await expect(editor.locator('.opening-editor legend').first()).toBeInViewport()
     await page.evaluate(() => window.scrollBy(0, 480))
     await expectDockedLogoAndBar()
@@ -136,6 +137,30 @@ for (const width of [320, 1280]) {
     }
   })
 }
+
+test('browser history keeps the header compact and starts each stage at the top', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto('/constructor?category=meeting')
+  const wizard = page.locator('.occasion-constructor')
+  const step = page.locator('.step-list [aria-current=step]')
+  await expect(page.locator('.constructor-grid')).toHaveAttribute('aria-busy', 'false')
+  await page.evaluate(() => window.scrollTo(0, 8))
+  await expect(wizard).toHaveAttribute('data-header-compact', 'true')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await expect(step).toHaveText('Послание')
+  await page.getByLabel('Имя получателя').fill('Саша')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await expect(step).toHaveText('Предпросмотр')
+  await page.goBack()
+  await expect(step).toHaveText('Послание')
+  await expect(page.getByLabel('Имя получателя')).toHaveValue('Саша')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(wizard).toHaveAttribute('data-header-compact', 'true')
+  await page.goForward()
+  await expect(step).toHaveText('Предпросмотр')
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0)
+  await expect(wizard).toHaveAttribute('data-header-compact', 'true')
+})
 
 test('the docked logo stays keyboard-accessible without motion', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 720 })
