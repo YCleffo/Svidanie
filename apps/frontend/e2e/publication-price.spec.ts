@@ -80,3 +80,34 @@ test('mobile preview shows the card by default and keeps publication available',
   await expect(page.locator('.publication-price')).toHaveCount(1)
   await expect(page.getByRole('group', { name: 'Публикация', exact: true })).toBeFocused()
 })
+
+test('large discounted publication amounts wrap within the narrow preview', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 844 })
+  await page.route('**/api/payments/config', route => route.fulfill({ json: {
+    mode: 'disabled', tariff: { amount_minor: 35000000, old_amount_minor: 70000000, label: 'Публикация', enabled: true, revision: 1 },
+    available: false, validity_days: 30, addons: [],
+  } }))
+  await page.goto('/constructor?category=meeting')
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  await page.getByRole('button', { name: 'Далее', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Предпросмотр открытки' })
+  await expect(dialog.locator('.publication-price')).toContainText(/700\s*000,00\s*₽/)
+  await page.locator('html').evaluate(element => { element.style.fontSize = '140%' })
+  await page.evaluate(() => document.fonts.ready)
+  for (const price of [dialog.locator('.publication-price'), page.locator('#constructor-editor .publication-price')]) {
+    await expect(price).toContainText(/700\s*000,00\s*₽/)
+    await expect(price).toContainText(/350\s*000,00\s*₽/)
+    expect(await price.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy()
+    expect(await price.locator('.price-amount').evaluate(element => {
+      const bounds = element.parentElement!.getBoundingClientRect()
+      return [...element.children].every(child => {
+        const rect = child.getBoundingClientRect()
+        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1
+      })
+    })).toBeTruthy()
+    if (await dialog.isVisible()) {
+      await dialog.getByRole('button', { name: 'Вернуться к редактированию', exact: true }).click()
+      await expect(dialog).toBeHidden()
+    }
+  }
+})

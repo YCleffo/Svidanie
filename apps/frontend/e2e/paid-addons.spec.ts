@@ -2,7 +2,73 @@ import { publishedMeeting } from './helpers/catalog'
 import { createHmac, randomInt } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import type { Invitation, InvitationMedia } from '../shared/types/invitations'
-import type { AddonProduct, PaymentConfig, PaymentOrder, Tariff } from '../shared/types/payments'
+import { paymentAmount, type AddonProduct, type AddonTariff, type PaymentConfig, type PaymentOrder, type Tariff } from '../shared/types/payments'
+
+test('discounted addon buttons and checkout stay readable on narrow screens', async ({ page }) => {
+  const addons: AddonTariff[] = [
+    { product: 'edit', label: 'Одна правка открытки', amount_minor: 9900, old_amount_minor: 19800, extension_days: 0, edit_credits: 1, enabled: true, revision: 1 },
+    { product: 'extend30', label: 'Продление на 30 дней + 1 правка', amount_minor: 39000, old_amount_minor: 78000, extension_days: 30, edit_credits: 1, enabled: true, revision: 1 },
+    { product: 'extend90', label: 'Продление на 90 дней + 2 правки', amount_minor: 89000, old_amount_minor: 178000, extension_days: 90, edit_credits: 2, enabled: true, revision: 1 },
+    { product: 'extend365', label: 'Продление на 365 дней + 4 правки', amount_minor: 35000000, old_amount_minor: 70000000, extension_days: 365, edit_credits: 4, enabled: true, revision: 1 },
+  ]
+  const config: PaymentConfig = { mode: 'mock', available: true, tariff: { label: 'Публикация', amount_minor: 39900, enabled: true, revision: 1 }, addons, validity_days: 30 }
+  await page.route('**/api/identity/me', route => route.fulfill({ json: { id: 'addon-fixture', display_name: 'Тест', username: null } }))
+  await page.route('**/api/identity/status', route => route.fulfill({ json: { telegram_enabled: true } }))
+  await page.route('**/api/identity/notifications', route => route.fulfill({ json: { enabled: true } }))
+  await page.route('**/api/invitations', route => route.fulfill({ json: [{
+    id: 'card-1', template_id: 'meeting', template_version: 1, revision: 2, status: 'published', token: 'A'.repeat(43),
+    snapshot: { category_id: 'meeting', category_label: 'Свидание', icon: 'heart', template: { title: 'Свидание' } },
+    content: { recipient: 'Саша', message: '', theme: 'rose', mode: 'invitation' }, attachments: [], pin_enabled: false,
+    opens_at: null, expires_at: '2099-01-01T00:00:00Z', response: null, pending_payment: false, edit_credits: 0,
+  }] }))
+  await page.route('**/api/media', route => route.fulfill({ json: [] }))
+  await page.route('**/api/payments/orders', route => route.fulfill({ json: [] }))
+  await page.route('**/api/payments/config', route => route.fulfill({ json: config }))
+  await page.goto('/account')
+  const card = page.locator('.invitation-record')
+  const group = card.locator('.ui-action-group')
+  await expect(card.getByText('Доступно правок: 0')).toBeVisible()
+  await expect(group.getByRole('button')).toHaveCount(addons.length)
+  await page.evaluate(() => document.fonts.ready)
+
+  for (const width of [320, 375, 390, 430, 768, 1920]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const fontSize of ['100%', '140%']) {
+      await page.locator('html').evaluate((element, size) => { element.style.fontSize = size }, fontSize)
+      for (const addon of addons) {
+        const button = group.getByRole('button', { name: addon.label, exact: true })
+        await expect(button).toBeEnabled()
+        const brokenWords = await button.locator('.ui-button-content').evaluate(element => {
+          const node = element.firstChild!
+          const text = node.textContent ?? ''
+          return [...text.matchAll(/\S+/g)].filter(word => {
+            const range = document.createRange()
+            range.setStart(node, word.index!)
+            range.setEnd(node, word.index! + word[0].length)
+            return range.getClientRects().length > 1
+          }).map(word => word[0])
+        })
+        expect(brokenWords, `${width}px, ${fontSize}, ${addon.label}`).toEqual([])
+      }
+      await expect(group).not.toContainText('₽')
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width)
+
+      const addon = addons[width === 390 ? 0 : 3]!
+      const button = group.getByRole('button', { name: addon.label, exact: true })
+      await button.press('Enter')
+      const dialog = page.getByRole('dialog', { name: 'Подтвердите заказ' })
+      const summary = dialog.locator('.checkout-summary')
+      await expect(summary).toContainText(addon.label)
+      await expect(summary.locator('s')).toHaveText(paymentAmount(addon.old_amount_minor!, config.mode))
+      await expect(summary.locator('strong')).toHaveText(paymentAmount(addon.amount_minor, config.mode))
+      expect(await dialog.locator('.dialog-body').evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBeTruthy()
+      await expect(dialog.getByRole('button', { name: 'Перейти к оплате' })).toBeEnabled()
+      await dialog.getByRole('button', { name: 'Отмена' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(button).toBeFocused()
+    }
+  }
+})
 
 test('paid addons: snapshots, concurrent credit consumption, extension, refund and ownership', async ({ page, browser, baseURL, request }) => {
   const token = process.env.TELEGRAM_BOT_TOKEN
