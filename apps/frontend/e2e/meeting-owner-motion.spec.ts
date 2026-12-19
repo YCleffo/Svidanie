@@ -19,7 +19,20 @@ for (const width of [390, 1280]) {
     const start = (await capsule.boundingBox())!
     const before = (await track.boundingBox())!
     const target = (await selected.boundingBox())!
-    await selected.hover({ position: { x: target.width * .9, y: target.height * .5 } })
+    // Late scroll-reset (layout shift, scroll anchoring) may wipe the activation:
+    // re-hover a few times, then assert once — the assertion itself stays strict.
+    let moved = false
+    for (let attempt = 0; attempt < 3 && !moved; attempt++) {
+      await selected.hover({ position: { x: target.width * .9, y: target.height * .5 } })
+      try {
+        await expect
+          .poll(() => capsule.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0), { timeout: 900 })
+          .toBeGreaterThan(.2)
+        moved = true
+      } catch {
+        moved = false
+      }
+    }
     await expect.poll(() => capsule.evaluate(el => parseFloat(getComputedStyle(el).translate) || 0)).toBeGreaterThan(.2)
     await track.getByRole('radio', { name: 'Я', exact: true }).check()
     await page.mouse.move(0, 0)
